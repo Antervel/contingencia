@@ -179,6 +179,25 @@ their sections here.
   version 1.2.3-3). The full end-to-end proof (signature verifies per domain) is done in
   E2-05 once the milter is attached to Postfix.
 
+## E2-03: Key generation, storage, permissions and the selector
+
+- Key generation: the Debian package `dkimpy-milter` ships **no key generator** (no
+  `dkim-genkey`); the `dkimpy` Python library provides the signing/verify/key-parsing
+  functions used by the milter. The prototype key generation procedure therefore used
+  `openssl genrsa -out <key> 2048` (PKCS#8 PEM, `-----BEGIN PRIVATE KEY-----`), RSA 2048
+  (EPIC fixture size), and the milter started cleanly with those keys (no key errors) —
+  confirming the PEM format is compatible with `dkimpy`.
+- Key storage: plain files, one folder per signing domain. Prototype: keys at
+  `prototype/config/dkim/<domain>.key`, bind-mounted read-only into the container at
+  `/config/dkim/` (and referenced from `keytable` as `/config/dkim/<domain>.key`); final
+  design: `/data/config/dkim/<domain>/` behind the admin service.
+- Permissions: the milter loads private keys into memory **before** dropping privileges
+  (started as root, `UserID dkimpy-milter` → uid 100/gid 101, then milter loop), so a
+  mode-600 key owned by another user does not block startup; the design keeps keys readable
+  only by the signer (E2-03 ownership decision, fallback G3 available).
+- Selector: fixed `backup` for appliance signing (EPIC E2 section 4); used in the KeyTable
+  entries (`<key> <domain>:<selector>:<keyfile>`).
+
 ## Outputs
 
 - `dkim/Dockerfile`, `dkim/entrypoint.sh`, `prototype/config/dkim/dkimpy-milter.conf`,
@@ -187,6 +206,8 @@ their sections here.
 - E2-02 additions: chosen multi-domain configuration model written up here, hand-written
   configuration for the two fixture domains (`prototype/config/dkim/`), evidence in
   `docs/evidence/E2-02/`.
+- E2-03 additions: key generation/storage/permissions/selector findings, throwaway RSA-2048
+  keys for the fixture domains.
 
 ## Next tickets
 

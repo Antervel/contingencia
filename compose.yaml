@@ -58,6 +58,25 @@ services:
     environment:
       MP_DATABASE: /data/mailpit.db
 
+  # dkim (Epic 2, ticket E2-01): dkimpy-milter signing container. The milter
+  # listens on the private network only (container port 8892, not published to
+  # the host); Postfix attaches to it in a later ticket. No mta -> dkim wiring
+  # yet: the mta keeps its marked spot in master.cf.
+  dkim:
+    build:
+      context: .
+      dockerfile: dkim/Dockerfile
+    networks:
+      - appliance
+    volumes:
+      - ./prototype/config/dkim:/config/dkim:ro
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8892'"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
 volumes:
   mail:
   queue:

@@ -402,7 +402,75 @@ Header-injection probes (all through the raw send request):
 - `webmail/config/30-identity.inc.php`, `webmail/config/10-connection.inc.php` (SMTP auth part),
   `prototype/tests/lib/sender-check.sh`, `docs/FINDINGS-E3.md`, `docs/evidence/E3-06/`.
 
+## E3-07: Error handling and what users see (W7)
+
+### 0. Browser flow used (ticket E3-07)
+
+- `prototype/tests/e2e/terminator-flow.mjs` (headless chromium through the test terminator,
+  `docker compose --profile test run --rm browser node /scripts/terminator-flow.mjs`): goto
+  `https://terminator/` -> login (alice@client.test) -> goto compose -> fill (`_from`, `_to`,
+  `_subject`, `_message`) -> click `#rcmbtn112` (Send) -> poll visible text -> dump.
+- Evidence: `docs/evidence/E3-07/`.
+
+### 1. Control: healthy stack, browser send
+
+- Browser send (imap up, mta up, dkim up): `sentOk: true`, final URL back on mail task,
+  `Message sent successfully.`, ~1 s; delivered (sink +1, queue 0, Sent copy saved).
+
+### 2. Failures reproduced through the browser
+
+#### F1 — signer stopped (`docker compose stop dkim`)
+
+1. What: browser send (alice -> friend@outside.test) with the dkim milter down.
+2. What the user sees: `SMTP Error (454): Authentication failed.` (Roundcube error text).
+3. How long: ~1 s to the error.
+4. Sent folder: no new copy (failed send).
+5. Sink/queue: nothing sent (queue 0; sink unchanged).
+- Server side: `milter-reject: CONNECT ... 451 4.7.1 Service unavailable - try again later`.
+
+#### F4 — `mta` stopped (`docker compose stop mta`)
+
+1. What: browser send with the mta down.
+2. What the user sees: `SMTP Error (): Connection to server failed.` (Code: -1).
+3. How long: ~1 s.
+4. Sent folder / sink / queue: nothing sent (queue 0, sink clean).
+
+#### F5 — imap stopped while a session is logged in (dangerous case)
+
+1. What: browser flow logged in (imap up) -> imap stopped during compose -> Send pressed.
+2. What the user sees: `Connection to storage server failed.` /
+   `Server Error: Could not connect to imap:143: php_network_getaddresses: getaddrinfo for imap
+   failed: Temporary failure in name resolution` and `IMAP Error: Could not save message in Sent in
+   .../rcmail_sendmail.php on line 571`.
+3. How long: ~3 s.
+4. Sent folder / sink / queue: the SMTP send itself succeeded (message delivered, sink +1, queue
+   0); the Sent copy could not be saved (imap down).
+
+#### F5-a — acceptance check (dangerous double case)
+
+- The user was **not** told the message was sent; the visible error is an IMAP/storage error while
+  the delivery had already succeeded. The user could press Send again (double send risk).
+
+### 3. Making it understandable (ticket E3-07, step 14)
+
+- Real texts recorded: `SMTP Error (454): Authentication failed.`, `SMTP Error (): Connection to
+  server failed.`, `Connection to storage server failed.`,
+  `Server Error: Could not connect to imap:143: ... Could not save message in Sent in ...`.
+- Override mechanism: Roundcube custom strings live in `program/languages/<lang>/rcmail.inc.php`
+  (install directory); the mounted `webmail/config/` folder is not the override location in v1.
+  -> fallback F7: keep real texts and put the agreed wording into the user guide (E3-12).
+
+### Result of hypothesis W7 (ticket E3-07)
+
+- **W7: PARTIAL** — F1, F4, F5 (plus control) reproduced through the browser and recorded; the
+  dangerous-case acceptance text ("the message was sent, but a copy could not be saved in Sent") was
+  not shown to the user.
+
+### Outputs
+
+- `prototype/tests/e2e/terminator-flow.mjs` (browser flow), `docs/evidence/E3-07/`, `docs/FINDINGS-E3.md`.
+
 ## Next tickets
 
-- E2-13 epic closed with GO; Epic 3 tickets E3-01 … E3-06 implemented.
-- E3-07: Error handling and what users see (W7).
+- E2-13 epic closed with GO; Epic 3 tickets E3-01 … E3-07 implemented.
+- E3-08: Size and time limits (W8).

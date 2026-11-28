@@ -126,10 +126,39 @@ services:
       disable: true
     restart: "no"
 
+  # webmail (Epic 3, ticket E3-01): official Roundcube image (Apache variant), pinned by
+  # tag in this file and by digest in compose.release.yaml. No webmail Dockerfile: the
+  # official image is used as-is, configured through environment variables and the mounted
+  # webmail/config/ folder. SQLite database on the persistent `webmail-db` volume, logs to
+  # the container output, health check on port 80, web server workers as www-data.
+  webmail:
+    image: roundcube/roundcubemail:1.7.7-apache
+    depends_on:
+      imap:
+        condition: service_healthy
+      mta:
+        condition: service_healthy
+    networks:
+      - appliance
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - webmail-db:/var/roundcube/db
+      - ./webmail/config:/var/roundcube/config:ro
+    environment:
+      - ROUNDCUBEMAIL_DB_TYPE=sqlite
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
 volumes:
   mail:
   queue:
   mailpit:
+  webmail-db:
 
 networks:
   appliance:

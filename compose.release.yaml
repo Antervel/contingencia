@@ -107,13 +107,36 @@ services:
       disable: true
     restart: "no"
 
-  # Webmail (upstream Roundcube) is added in Epic 3 with a pinned image. A placeholder
-  # entry is enough until then (technical.md section 12.5, ticket E1-13).
+  # Webmail (Epic 3, ticket E3-01): upstream Roundcube image (Apache variant), pinned by
+  # digest. Not built by us: pulled from Docker Hub. No published port in the final system
+  # (the external SSL terminator reaches the container by the network); the prototype
+  # publishes 127.0.0.1:8080:80 in compose.yaml.
+  webmail:
+    image: roundcube/roundcubemail@sha256:65a1481cbf7517c35c1eb8e3ff533839fcce05dfb0c88de27bc6b1d1d09b1894
+    depends_on:
+      imap:
+        condition: service_healthy
+      mta:
+        condition: service_healthy
+    networks:
+      - appliance
+    volumes:
+      - webmail-db:/var/roundcube/db
+      - ./webmail/config:/var/roundcube/config:ro
+    environment:
+      - ROUNDCUBEMAIL_DB_TYPE=sqlite
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
 volumes:
   mail:
   queue:
   mailpit:
+  webmail-db:
 
 networks:
   appliance:

@@ -26,24 +26,28 @@ def main() -> int:
     p.add_argument("--auth-type", default="plain", choices=["plain", "login", "cram-md5"])
     p.add_argument("--header-from", default=None, help="From header value (defaults to --from; allows From != envelope sender)")
     p.add_argument("--body-type", default="text", choices=["text", "html"], help="Body Content-Type (text or html)")
+    p.add_argument("--raw", default=None, help="Send raw message from file instead of building from fields")
     args = p.parse_args()
 
     host, port_str = args.server.rsplit(":", 1)
     port = int(port_str)
 
-    from_hdr = args.header_from or args.sender
-    body_ctype = "text/html" if args.body_type == "html" else "text/plain"
-    msg = (
-        f"From: {from_hdr}\r\n"
-        f"To: {args.to}\r\n"
-        f"Subject: {args.subject}\r\n"
-        f"Date: {formatdate(usegmt=True)}\r\n"
-        f"Message-ID: <{args.message_id or 'scenario-' + formatdate(usegmt=True).replace(' ', '-')}@{from_hdr.split('@')[1]}>\r\n"
-        f"MIME-Version: 1.0\r\n"
-        f"Content-Type: {body_ctype}; charset=UTF-8\r\n"
-        "\r\n"
-        f"{args.body}\r\n"
-    )
+    if args.raw:
+        msg = open(args.raw, "rb").read()
+    else:
+        from_hdr = args.header_from or args.sender
+        body_ctype = "text/html" if args.body_type == "html" else "text/plain"
+        msg = (
+            f"From: {from_hdr}\r\n"
+            f"To: {args.to}\r\n"
+            f"Subject: {args.subject}\r\n"
+            f"Date: {formatdate(usegmt=True)}\r\n"
+            f"Message-ID: <{args.message_id or 'scenario-' + formatdate(usegmt=True).replace(' ', '-')}@{from_hdr.split('@')[1]}>\r\n"
+            f"MIME-Version: 1.0\r\n"
+            f"Content-Type: {body_ctype}; charset=UTF-8\r\n"
+            "\r\n"
+            f"{args.body}\r\n"
+        )
 
     with smtplib.SMTP(host, port, timeout=30) as s:
         s.ehlo("sender.test")

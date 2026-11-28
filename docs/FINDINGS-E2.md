@@ -432,6 +432,31 @@ trustworthy and ready for E2-05 (first end-to-end signed message through the mil
 - **D7: PASS** — unconfigured sender domain handled by the known safe policy (no signature,
   no crash, unsigned pass-through).
 
+## E2-07: Receiving and relaying stay unsigned and unaffected (D6)
+
+### Port 25 relay: no signature added by us (ticket E2-07, step 1)
+
+- Port 25 plain relay (unauthenticated) → delivered to sink with **no DKIM-Signature** →
+  **no signing on the receiving/relaying path** ✓.
+
+### Sender signature survives relay (ticket E2-07, step 2)
+
+- Port 25 relay of an offline-signed message (client.test key, selector `backup`) → the sender's
+  signature still verifies after the relay with both independent verifiers (dkimpy + opendkim) →
+  **PASS** ✓.
+
+### BCC copies (ticket E2-07, step 3)
+
+- Authenticated submission (milter-signed) → BCC personal copy in alice's INBOX carries the
+  DKIM signature and verifies (both PASS).
+- Port 25 relay to an internal address → BCC copy carries **no** signature (no signing on relay
+  path).
+
+### Result of hypothesis D6
+
+- **D6: PASS** — relayed mail carries no signature added by us, sender-added signatures survive
+  the relay and verify, BCC copy behaviour recorded.
+
 ## Outputs
 
 - `dkim/Dockerfile`, `dkim/entrypoint.sh`, `prototype/config/dkim/dkimpy-milter.conf`,
@@ -451,7 +476,9 @@ trustworthy and ready for E2-05 (first end-to-end signed message through the mil
 - E2-06 additions: signing-policy scenarios (unconfigured domain → no signature; From-header
   signing domain), message-content scenarios (HTML signed+verifies; tamper fails), evidence in
   `docs/evidence/E2-06/`.
+- E2-07 additions: receiving/relaying scenarios (port 25 no signing; sender signature survives
+  relay; BCC copies), evidence in `docs/evidence/E2-07/`.
 
 ## Next tickets
 
-- E2-07: Receiving and relaying stay unsigned and unaffected (port 25 relay + BCC copies).
+- E2-08: Failure behavior: signer down, slow, restarted.

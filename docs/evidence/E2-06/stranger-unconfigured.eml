@@ -1,15 +1,15 @@
 Return-Path: <alice@client.test>
 Received: from backup.client.test (contingencia-mta-1.contingencia_appliance. [172.18.0.5])
         by 3670ff6a8326 (Mailpit) with SMTP
-        for <friend@outside.test>; Sat, 28 Nov 2026 14:30:39 +0000 (UTC)
+        for <friend@outside.test>; Sat, 28 Nov 2026 14:54:38 +0000 (UTC)
 Received: from sender.test (unknown [172.18.0.1])
-	by backup.client.test (Postfix) with ESMTPA id 82D8923E99
-	for <friend@outside.test>; Sat, 28 Nov 2026 14:30:39 +0000 (UTC)
+	by backup.client.test (Postfix) with ESMTPA id 1A94F23E98
+	for <friend@outside.test>; Sat, 28 Nov 2026 14:54:38 +0000 (UTC)
 From: stranger@unknown.test
 To: friend@outside.test
 Subject: E2-06 unconfigured domain
-Date: Sat, 28 Nov 2026 14:30:39 GMT
-Message-ID: <scenario-Sat,-28-Nov-2026-14:30:39-GMT@unknown.test>
+Date: Sat, 28 Nov 2026 14:54:38 GMT
+Message-ID: <scenario-Sat,-28-Nov-2026-14:54:38-GMT@unknown.test>
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 

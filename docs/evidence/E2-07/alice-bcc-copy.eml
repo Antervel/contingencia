@@ -1,0 +1,28 @@
+Return-Path: <carol@other.test>
+Delivered-To: alice@copies.invalid
+Received: from backup.client.test ([172.18.0.5])
+	by cd9243386d3b with LMTP
+	id gf5VN0DrCmtLIgEACKoTmQ
+	(envelope-from <carol@other.test>)
+	for <alice@copies.invalid>; Sat, 28 Nov 2026 14:54:56 +0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/simple; d=other.test;
+ i=@other.test; q=dns/txt; s=backup; t=1795877696; h=from : to :
+ subject : date : message-id : mime-version : content-type : from;
+ bh=FnNLOwtzDK0EQ9fBx73NR7QsLyFj0W74TR/eiJYQSE4=;
+ b=c14/b11HhhrtNB72eT3yFBnavquZN5KqvCP0cF2JmMHdoelP2QDZAEqx312m4WFscCG6u
+ XoUPOIYlg6QaiJf5F3v+4N/Kcs3arzwKo856/y4kgHrIwH7hU9ExN7kxROr7cSiMe9dLGBg
+ IMaTNRK8iRgp77UmRAN7MiyhhJoA62P7XCgPe/b+lPM2y304k1HQ+48vtjX6pi96vVGIcBi
+ m9A9UZ9l1WTVUwuJM1qIFdQtRmfzltbx2X43+6sg3p0eUO2SRU2J2Xpp4CLV2fY6qARlVu6
+ QWkEEmdqKKWcQ/KpXnvAcnisfNO+/ZcVOCZDhQbUlcRZ2Z1QMDgoJ1hXyoKA==
+Received: from sender.test (unknown [172.18.0.1])
+	by backup.client.test (Postfix) with ESMTPA id B6E0223E98
+	for <alice@client.test>; Sat, 28 Nov 2026 14:54:56 +0000 (UTC)
+From: carol@other.test
+To: alice@client.test
+Subject: E2-07 bcc copy
+Date: Sat, 28 Nov 2026 14:54:56 GMT
+Message-ID: <scenario-Sat,-28-Nov-2026-14:54:56-GMT@other.test>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+
+hello bcc

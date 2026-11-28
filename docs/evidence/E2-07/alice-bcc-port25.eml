@@ -1,0 +1,19 @@
+Return-Path: <alice@client.test>
+Delivered-To: alice@copies.invalid
+Received: from backup.client.test ([172.18.0.5])
+	by cd9243386d3b with LMTP
+	id mxfZJEXrCmtwIgEACKoTmQ
+	(envelope-from <alice@client.test>)
+	for <alice@copies.invalid>; Sat, 28 Nov 2026 14:55:01 +0000
+Received: from sender.test (unknown [172.18.0.1])
+	by backup.client.test (Postfix) with ESMTP id 8B16423E98
+	for <alice@client.test>; Sat, 28 Nov 2026 14:55:01 +0000 (UTC)
+From: alice@client.test
+To: alice@client.test
+Subject: E2-07 bcc port25
+Date: Sat, 28 Nov 2026 14:55:01 GMT
+Message-ID: <scenario-Sat,-28-Nov-2026-14:55:01-GMT@client.test>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+
+hello bcc port25

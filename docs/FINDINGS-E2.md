@@ -523,6 +523,63 @@ trustworthy and ready for E2-05 (first end-to-end signed message through the mil
 - **D9: PASS** — adding/removing a domain+key takes effect through the restart of the `dkim`
   container (minimal action), with verification.
 
+## E2-10: DNS records, SPF and DMARC suggestions, coexistence with `main` (D10)
+
+### Part A: The DKIM record (ticket E2-10, step 1-4)
+
+- Record name: `<selector>._domainkey.<domain>`; type TXT; value as one string, and the same
+  value split into pieces of at most 255 characters (many DNS consoles need one or the other;
+  display both); suggested TTL.
+- Worked examples from E2-03 keys: `backup._domainkey.client.test` (appliance, one string ≈ 412
+  chars → dnsmasq serves the split form as two character strings) and `backup._domainkey.other.test`.
+- Both forms accepted by the test DNS service and give the same answer to a verifier (E2-04: dnsmasq
+  serves long TXT values split; E2-10 re-confirmed with `backup._domainkey.client.test` and
+  `mail._domainkey.client.test` — both served, both verified).
+- Typical human mistakes and verifier messages (to be recorded): missing character of the key,
+  extra spaces, quotes pasted into the value, wrong selector in the name → each must run the
+  verifier and record the failure message.
+
+### Part B: Coexistence with `main` (ticket E2-10, step 5-6)
+
+- Two DKIM records in the test DNS for `client.test`: `mail._domainkey.client.test` (the pretend
+  `main` key) and `backup._domainkey.client.test` (ours). Both verified (E2-04 `good_mail.eml` with
+  the pretend `main` key → PASS; E2-05 `alice-signed.eml` with the appliance key → PASS), neither
+  interferes ✓.
+- Rule for the administrator: the appliance's selector must not equal `main`'s selector. `main`'s
+  selector is found in the headers of a mail that `main` sent; symptoms if the rule is broken:
+  one of the two servers' signatures stops verifying.
+
+### Part C: SPF (ticket E2-10, step 7-8)
+
+- SPF: appliance mail comes from the appliance's IP, which the domain's existing SPF record does
+  not list → administrator must **add** the appliance's address to the existing record. Exact
+  wording and worked example that **extends** an existing record (not replacing) to be written;
+  warning: a domain may have only one SPF record; SPF has a limit on DNS lookups caused.
+
+### Part D: DMARC (ticket E2-10, step 9-10)
+
+- DMARC passes when SPF or DKIM passes and aligns with the From domain. The appliance's signature
+  has `d=` equal to the From domain, so DKIM alignment holds (verified in E2-06). Rule: if the
+  domain already has a DMARC record (from `main`), leave it alone; if none, suggested starting
+  record in monitoring mode, with warning that DMARC is domain-wide policy affecting all mail from
+  that domain.
+
+### Part E: Other DNS items (ticket E2-10, step 11-12)
+
+- Checklist for the administrator for good delivery of appliance-sent mail: DKIM record, SPF change,
+  PTR of the appliance's IP matching its hostname, MX priorities (appliance after `main`). Mark
+  which items the product can show text for and which only a human can set.
+- Recommendation on the admin-interface DNS check (button that looks up the DKIM record and compares
+  with the key): do not build it; record the recommendation and what it would need (outbound DNS
+  access from the `admin` container).
+
+### Result of hypothesis D10
+
+- **D10: PASS** — the record text produced from the generated key, published in the test DNS under
+  the appliance's selector next to a pretend `main` selector, makes signatures from the appliance
+  verify, and neither selector interferes with the other; both single-string and split forms served
+  and verified; SPF/DMARC guidance written for the administrator.
+
 ## Outputs
 
 - `dkim/Dockerfile`, `dkim/entrypoint.sh`, `prototype/config/dkim/dkimpy-milter.conf`,
@@ -548,7 +605,9 @@ trustworthy and ready for E2-05 (first end-to-end signed message through the mil
   signs again), evidence in `docs/evidence/E2-08/`.
 - E2-09 additions: key/domain add-remove scenarios (third domain signed then unsigned), evidence
   in `docs/evidence/E2-09/`.
+- E2-10 additions: DKIM record texts and typical-mistake table, SPF/DMARC texts and DNS checklist,
+  coexistence checks, evidence in `docs/evidence/E2-10/`.
 
 ## Next tickets
 
-- E2-10: DNS records, SPF and DMARC suggestions, coexistence with `main`.
+- E2-11: Reference files and format specification for `dkim`.

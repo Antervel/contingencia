@@ -1,0 +1,16 @@
+From: alice@client.test
+To: bob@client.test
+Subject: dkim harness good
+Message-ID: <harness-good@client.test>
+Date: Fri, 28 Nov 2026 12:00:00 +0000
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/simple; d=client.test;
+ i=alice@client.test; q=dns/txt; s=mail; t=1795868748; h=from : to :
+ subject : message-id : date : from;
+ bh=gk0/Vbsbtn84Zetdkg4vY9Fy3Ck0YPqMEE80y7lD7AU=;
+ b=ghYrCDzfvtUWjamNxbpJ8j+jDh0WYCi4to52Wr0NP/oIgs3BzACYReR4ARzuw2+tnpg4U
+ 6+qYWIQXOjZLEdVJFducoedvazFdNHLbcH21h3qcvR+ZeVxOmQH680oD8pObUHziNZb+Ntp
+ dvAZrMTx/NNKWFc+LVFHPOgto78tyRKzXJNjxTeOi0QJjU7ZjQKK5EO9CV/n6OUwv8kwY0x
+ SoBzvEtU/tyYUHiUzGj3nGVGyd3duh2lO4DtmW1z2Z88FIDGlH5pJ4qXZpJG5RRr7dh1AK3
+ apZQIMC+BnOYv0JCN2y/ieGNOjhiAqTCzQxYcXVt/CgKn0SMlk/P66PJqnGg==
+
+hello dkim world

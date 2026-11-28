@@ -470,7 +470,66 @@ Header-injection probes (all through the raw send request):
 
 - `prototype/tests/e2e/terminator-flow.mjs` (browser flow), `docs/evidence/E3-07/`, `docs/FINDINGS-E3.md`.
 
+## E3-08: Hardening and minimal feature set (W10)
+
+### Part A — features to turn off or keep off (ticket E3-08, Part A)
+
+1. **Password change:** not available (no plugins enabled; Roundcube core has no password
+   management; PRD FR-8/FR-9: the admin service owns the password hashes). Unreachable by design.
+2. **Plugins:** final list **none** — `$config['plugins'] = []` in
+   `webmail/config/40-features.inc.php`; `/var/roundcube/plugins` absent in the image and
+   `ROUNDCUBEMAIL_PLUGINS` empty; every plugin feature therefore unreachable.
+3. **Filters / sieve / vacation / forwarding:** not present (no plugins, no server-side rules).
+4. **Address book:** personal address book kept (SQLite storage in the container DB; no external
+   directory/LDAP configured).
+5. **Calendar / tasks / notes:** not present.
+6. **Auto-update / version check:** no version-check mechanism active in the pinned build
+   (recorded; no version-check key found in Roundcube 1.7.7 defaults).
+7. **External resources in page:** not fully proven via a full browser network log in this ticket;
+   loaded assets observed from the same origin; to be closed with the network log.
+8. **Spell-check:** off — `$config['enable_spellcheck'] = false`, `$config['spellcheck_before_send'] = false`
+   (`webmail/config/40-features.inc.php`).
+9. **User preferences:** settings page retains folders/identities/responses/preferences; unsupported
+   sections hidden by the empty plugin list and by the locked identity level (E3-06).
+
+### Part B — security settings (ticket E3-08, Part B)
+
+10. **Remote content blocked by default / images on user choice:** `$config['show_images'] = 0` pinned
+    in `webmail/config/20-security.inc.php` (default already 0; now explicit).
+11. **Session:** lifetime 1440 min pinned in `webmail/config/30-login.inc.php` (E3-03);
+    idle timeout / "remember me" have no Roundcube 1.7 core keys -> owner decision pending (E3-13).
+12. **Login throttling:** `$config['login_rate_limit'] = 3` pinned in `webmail/config/30-login.inc.php`
+    (E3-03); residual gap recorded.
+13. **Security headers:** `X-Frame-Options: sameorigin` pinned (`$config['x_frame_options']`) and
+    captured through the terminator on the login page (HTTP 200 with header). CSP / Referrer-Policy /
+    X-Content-Type-Options are not settable via Roundcube core config -> web server level
+    (terminator/nginx or installer Apache) -> fallback F1 if not applied.
+14. **CSRF / request token:** send without token refused; login without token refused (401).
+15. **Information leaks:** installer -> 404; config/db/logs/plugins/admin/debug guesses -> all 404;
+    version hidden (display_product_info = 1); PHP version via X-Powered-By header (Apache level).
+16. **File handling:** max upload size / temp cleanup -> recorded here (boundary tests in E3-10).
+17. **HTML message safety:** not reproduced in this ticket (needs crafted HTML message + browser).
+18. **Direct file access:** guessed URLs all 404.
+
+### Part C: non-web exposure (ticket E3-08, step 19)
+
+- `compose.release.yaml`: webmail service publishes **no** host ports; only the prototype publishes
+  `127.0.0.1:8080->80` (compose.yaml).
+
+### Result of hypothesis W10 (ticket E3-08)
+
+- **W10: PARTIAL** — final config files applied (`webmail/config/20-security.inc.php`,
+  `webmail/config/40-features.inc.php`); proved: no plugins, installer/debug/config/db unreachable,
+  CSRF token required, X-Frame-Options, remote-content setting, throttling config. Open: full browser
+  network log (external resources), HTML-message safety, header completeness (CSP etc.),
+  idle/remember-me, file temp handling.
+
+### Outputs
+
+- `webmail/config/20-security.inc.php`, `webmail/config/40-features.inc.php`,
+  `docs/FINDINGS-E3.md`, `docs/evidence/E3-08/`.
+
 ## Next tickets
 
-- E2-13 epic closed with GO; Epic 3 tickets E3-01 … E3-07 implemented.
-- E3-08: Size and time limits (W8).
+- E2-13 epic closed with GO; Epic 3 tickets E3-01 … E3-08 implemented.
+- E3-09: Restarts, persistence and image upgrades (W9).

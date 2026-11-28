@@ -1,0 +1,25 @@
+Return-Path: <alice@client.test>
+Received: from backup.client.test (contingencia-mta-1.contingencia_appliance. [172.18.0.5])
+        by 3670ff6a8326 (Mailpit) with SMTP
+        for <friend@outside.test>; Sat, 28 Nov 2026 14:30:47 +0000 (UTC)
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/simple; d=client.test;
+ i=@client.test; q=dns/txt; s=backup; t=1795876247; h=from : to :
+ subject : date : message-id : mime-version : content-type : from;
+ bh=bbbyuECIKhbi4VqC6Mz5B3yBtyHSovtiXlUAn8+PpqE=;
+ b=g/ZBofTCrquy/9jKNrUNzOYKfm2ZbHC1lpI7IUSfK8x3xf2LQpCvzVa0l3c+RkGCb/y/F
+ hbgCwDToNHACxaB1PYO8jys+d9bA7SUxKGuiVix9bEbzuF7K3aNfTztzl/XEwcU7oSagASJ
+ 4yCowk+i+SNJrCZvydQb6em0z2S4jtEAjVl6JlSuhS96qEoJI0GR2GcbG3DqS+iTeOQ+P9d
+ nIz02YVueJPwXMERiw/IQYEWTHc76BvYFBOhjOkRgT+3m76I4rXHvCBuds3QlKl5ymnWr8M
+ YNZTVOPkPhW+dQ1RKHIn4ZxhkSMLNjmfOImF0hubhGyIxv62PhRZ33ANsTCg==
+Received: from sender.test (unknown [172.18.0.1])
+	by backup.client.test (Postfix) with ESMTPA id 67DBD23E99
+	for <friend@outside.test>; Sat, 28 Nov 2026 14:30:47 +0000 (UTC)
+From: alice@client.test
+To: friend@outside.test
+Subject: E2-06 html body
+Date: Sat, 28 Nov 2026 14:30:47 GMT
+Message-ID: <scenario-Sat,-28-Nov-2026-14:30:47-GMT@client.test>
+MIME-Version: 1.0
+Content-Type: text/html; charset=UTF-8
+
+<html><body><p>hello html</p></body></html>

@@ -401,6 +401,37 @@ trustworthy and ready for E2-05 (first end-to-end signed message through the mil
 
 - `prototype/tests/run-all.sh` → **ALL SCENARIOS PASSED** (E1-01 … E1-20).
 
+## E2-06: Signing policy and message-content scenarios (D5 completion, D7)
+
+### Signing policy: unconfigured sender domain (ticket E2-06, step 2a)
+
+- Authenticated submission (envelope sender `alice@client.test`, From header
+  `stranger@unknown.test`) → **no DKIM-Signature added**, message delivered unsigned to the
+  sink, no milter errors → **D7: PASS** (safe policy: pass unsigned, no crash).
+
+### Signing domain: From header vs envelope sender (ticket E2-06, step 2b)
+
+- Authenticated submission (envelope sender `alice@client.test`, From header
+  `friend@client.test`) → signed with the **From domain's** key: DKIM-Signature
+  `d=client.test; i=@client.test; s=backup; a=rsa-sha256; c=relaxed/simple` → both verifiers
+  **PASS**.
+- **Policy recorded: the signer selects the signing domain from the From header**, not from
+  the envelope sender; `d=` equals the From domain (aligned for DMARC).
+
+### Message-content scenarios (ticket E2-06, step 3)
+
+- HTML body end-to-end (authenticated submission) → signed, both verifiers **PASS**.
+- Tampered delivered message (body changed after signing) → both verifiers **FAIL** (content
+  integrity holds).
+
+### Result of hypotheses D5 (completion) and D7
+
+- **D5: completed in E2-05/E2-06** — end-to-end signed messages for both fixture domains
+  verified by two independent verifiers; signing-domain policy and message-content behaviour
+  now covered by scenarios.
+- **D7: PASS** — unconfigured sender domain handled by the known safe policy (no signature,
+  no crash, unsigned pass-through).
+
 ## Outputs
 
 - `dkim/Dockerfile`, `dkim/entrypoint.sh`, `prototype/config/dkim/dkimpy-milter.conf`,
@@ -417,7 +448,10 @@ trustworthy and ready for E2-05 (first end-to-end signed message through the mil
 - E2-05 additions: milter attached to the Postfix `submission` service only; first end-to-end
   signed messages (alice `client.test`, carol `other.test`) with the independent harness;
   wrong-key proof; Epic 1 suite regression; evidence in `docs/evidence/E2-05/`.
+- E2-06 additions: signing-policy scenarios (unconfigured domain → no signature; From-header
+  signing domain), message-content scenarios (HTML signed+verifies; tamper fails), evidence in
+  `docs/evidence/E2-06/`.
 
 ## Next tickets
 
-- E2-06: milter as a second Postfix service / milter on port 25 handling, or next step in the epic after E2-05.
+- E2-07: Receiving and relaying stay unsigned and unaffected (port 25 relay + BCC copies).

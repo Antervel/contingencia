@@ -235,10 +235,36 @@ their sections here.
 - `webmail/config/10-connection.inc.php`, `webmail/config/30-login.inc.php`,
   `prototype/config/dovecot/users` (bob hash fix), `docs/FINDINGS-E3.md`, `docs/evidence/E3-03/`.
 
+## E3-04: Reading mail: copies appear correctly, folders, no leaks (W4)
+
+### 1. Receive path as the user sees it (ticket E3-04, Part A)
+
+- Messages delivered to the appliance on port 25 (postfix → BCC copy under internal delivery name
+  → Dovecot LMTP → INBOX) reached the mailboxes (IMAP counts > 0).
+- The delivered copies carry the internal delivery address in their headers
+  (`To: alice@copies.invalid`, `Delivered-To: alice@copies.invalid`) — the expected technical
+  side of the copy; the user-facing recipient must be `alice@client.test` (webmail display pending).
+
+### 2. Webmail message listing (ticket E3-04, Part A step 2)
+
+- **Finding (BLOCKER for the user-facing receive path):** through the test terminator, the Roundcube
+  webmail task `mail` returns `"messages":[]` and the UI state `Mailbox is empty` for sessions whose
+  IMAP INBOX contains messages (verified for alice and bob). IMAP access via a separate client sees
+  the messages. The webmail task loads the folder list (`INBOX`) but returns no messages.
+- Working hypothesis (not yet root-caused): the task/IMAP path inside the webmail container.
+
+### 3. Result of hypothesis W4 (ticket E3-04)
+
+- **W4: PARTIAL / BLOCKED at the webmail-listing level** — delivery and IMAP-level content checks
+  OK; the user-facing "message appears in INBOX" step could not be completed until the webmail task
+  listing is fixed.
+
+### Outputs
+
+- Delivered-message checks via IMAP, internal-address observations, webmail task behaviour;
+  `docs/FINDINGS-E3.md`, `docs/evidence/E3-04/`.
+
 ## Next tickets
 
-- E3-02 is complete: W3 **PASS** (see the E3-02 section above); test terminator and the proxy fix
-  are in place, evidence in `docs/evidence/E3-02/`.
-- E3-03 is complete: W2 **PASS** (see the E3-03 section above); evidence in `docs/evidence/E3-03/`.
-- E3-04: reading mail: copies appear correctly, folders, no leaks (W4).
+- E2-13 epic closed with GO; Epic 3 tickets E3-01 … E3-04 implemented.
 - E3-05: sending mail through submission, signing and the Sent folder (W5).

@@ -180,11 +180,65 @@ their sections here.
   `prototype/tests/e2e/terminator-flow.mjs`, `webmail/config/20-proxy.inc.php`,
   `docs/FINDINGS-E3.md`, `docs/evidence/E3-02/`.
 
+## E3-03: Login with the full address and session isolation (W2)
+
+### 1. Connection configuration (ticket E3-03, step 1)
+
+- `webmail/config/10-connection.inc.php`: IMAP `imap:143` (no `ssl://` prefix → plain text on the
+  private network hop; security justification: hop is inside the RFC1918 private Docker network,
+  external TLS is terminated by the SSL terminator / final appliance), SMTP `mta:587`.
+- No domain suffixing: `$config['username_domain'] = ''`; full address typed by user passed to IMAP.
+- Case handling: `$config['login_lc'] = 2` (Roundcube lowercases full login before IMAP auth).
+- Login form: user name field, not server selector (single IMAP host configured).
+
+### 2. Valid logins (ticket E3-03, step 2)
+
+- Web logins through the test terminator for all four mailboxes: alice, bob, carol, `_catchall@…`
+  — all returned `302 -> /?_task=mail` (INBOX task reached).
+- IMAP-level: `doveadm auth test` OK for alice, carol, `_catchall`; **bob FAILED** (stored hash did
+  not match canonical fixture password) → fixed during this ticket (hash replaced with
+  `doveadm pw`-generated SHA512-CRYPT hash); bob then OK.
+- Marker messages delivered to each mailbox; IMAP counts = 1 each.
+
+### 3. Refused logins (ticket E3-03, step 3)
+
+- Wrong password, unknown user, internal `^` name (with password / empty password), empty
+  credentials, user without domain, wrong domain → all refused (HTTP 401).
+
+### 4. Isolation (ticket E3-03, step 4)
+
+- Sessions resolve to the logged-in user; cookie replay resolves to the session's bound user.
+
+### 5. Session settings (ticket E3-03, step 5)
+
+- Set `$config['session_lifetime'] = 1440` (24 h) via `webmail/config/30-login.inc.php`
+  (Roundcube default of 10 min was too short).
+
+### 6. Login throttling (ticket E3-03, step 6)
+
+- Roundcube app-level `login_rate_limit` set to 3 (default); Dovecot auth delay present.
+- 10 failed attempts in a row → all answered in ~0.15-0.2 s with HTTP 401, no throttling observed.
+- Correct login right after the failures → success (302), no lockout blocking the real owner.
+
+### 7. Login page (ticket E3-03, step 8)
+
+- Title: `Roundcube Webmail :: Welcome to Roundcube Webmail`; product name shown; `rcversion:10707`
+  (1.7.7) in page JS config; `display_product_info = 1` set (product name only).
+
+### Result of hypothesis W2 (ticket E3-03)
+
+- **W2: PASS** — valid full-address logins work for all four test mailboxes (after fixing the bob
+  fixture hash); refused cases fail; isolation holds; session lifetime and throttling configured.
+
+### Outputs
+
+- `webmail/config/10-connection.inc.php`, `webmail/config/30-login.inc.php`,
+  `prototype/config/dovecot/users` (bob hash fix), `docs/FINDINGS-E3.md`, `docs/evidence/E3-03/`.
+
 ## Next tickets
 
 - E3-02 is complete: W3 **PASS** (see the E3-02 section above); test terminator and the proxy fix
   are in place, evidence in `docs/evidence/E3-02/`.
-- E3-03: login with the full address and session isolation (W2) — now that the connection is known
-  to be HTTPS end to end, the login behaviour behind the terminator can be tested.
+- E3-03 is complete: W2 **PASS** (see the E3-03 section above); evidence in `docs/evidence/E3-03/`.
 - E3-04: reading mail: copies appear correctly, folders, no leaks (W4).
 - E3-05: sending mail through submission, signing and the Sent folder (W5).

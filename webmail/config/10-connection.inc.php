@@ -16,6 +16,9 @@
 
 // IMAP: mailbox server on the private network. Plain HTTP on this hop is accepted by
 // design (the TLS decision for the internal hop is taken in a later ticket).
+// No "ssl://" prefix and port 143 -> implicit plain text IMAP on the private network hop.
+// Acceptable here: the hop is inside the private Docker network (RFC1918), where TLS is
+// not required by the design; the external TLS terminator covers user-facing traffic.
 $config['imap_host'] = 'imap';
 $config['imap_port'] = 143;
 
@@ -28,4 +31,11 @@ $config['smtp_port'] = 587;
 // it unchanged (no domain suffixing). The username_domain setting must stay empty (the
 // default); the full-address behaviour is proved in ticket E3-03.
 //
-// $config['username_domain'] = '';
+// No automatic domain suffixing: leave it empty so the typed address is the IMAP login.
+$config['username_domain'] = '';
+
+// Login name handling: Roundcube lowercases the full login (local part + domain, value 2)
+// before passing it to the IMAP server. Our mailbox names are lowercase and Dovecot treats
+// user names case-insensitively, so "Alice@Client.Test" must resolve to alice@client.test.
+// The value is set explicitly; the actual behaviour is proved in ticket E3-03.
+$config['login_lc'] = 2;

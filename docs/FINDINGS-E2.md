@@ -341,6 +341,66 @@ trustworthy and ready for E2-05 (first end-to-end signed message through the mil
 - **D10: PASS** — DNS TXT records for the fixture domains are served by the test-only dnsmasq
   service and are used by both verifiers to validate signatures.
 
+## E2-05: Milter attached to the submission service; first end-to-end signed message (D4, D5 first half)
+
+### Postfix milter wiring (ticket E2-05, steps 1-4)
+
+- The milter was attached **only** to the Postfix `submission` service in
+  `prototype/config/postfix/master.cf` (the marked spot), NOT to the global `main.cf`:
+  - `-o smtpd_milters=inet:dkim:8892` — SMTP-submitted mail is routed through the
+    `dkim` milter on the private network.
+  - `-o milter_default_action=tempfail` — signer unreachable → temporary failure
+    (deferred), so nothing is ever sent unsigned.
+  - `-o milter_protocol=6`, `-o milter_connect_timeout=10s`, `-o milter_command_timeout=10s`,
+    `-o milter_content_timeout=60s` — conservative milter timeouts (Postfix defaults were
+    connect 30s / command 30s / content 300s; content 300s would hold a hung signer for
+    minutes, hence 60s).
+  - `-o non_smtpd_milters=` — empty; locally generated mail (bounces, notices) is not
+    routed through the signer.
+  - `-o milter_macro_daemon_name=ORIGINATING` kept (from E1-08).
+- Effective settings confirmed with `postconf -P` (submission entries only; no global
+  milter in `postconf -n`) — evidence in `docs/evidence/E2-05/`.
+- **Operational finding**: Postfix reads `master.cf`/`main.cf` from `/etc/postfix` **inside
+  the image**, while the table files are read from the bind-mounted `/config`. Editing
+  `prototype/config/postfix/master.cf` therefore requires rebuilding the `mta` image and then
+  reloading (`postfix reload`) before the change is live.
+
+### First end-to-end signed messages (ticket E2-05, steps 5-6)
+
+- alice@client.test → friend@outside.test via port 587 (authenticated): delivered to the
+  sink with DKIM-Signature `d=client.test; s=backup; i=@client.test; a=rsa-sha256; c=relaxed/simple`.
+  E2-04 harness: **dkimpy PASS, opendkim PASS** → **D5 first half: PASS**.
+- carol@other.test → friend@outside.test via port 587 (authenticated): delivered to the sink
+  with DKIM-Signature `d=other.test; s=backup; i=@other.test; ...`. E2-04 harness:
+  **dkimpy PASS, opendkim PASS** → **D5 first half: PASS**.
+- **Signing-only confirmed**: the delivered messages carry no `Authentication-Results`
+  header; the milter runs with `Mode s` and does not verify submitted mail.
+
+### Wrong-key proof (ticket E2-05, step 6)
+
+- Pointing the `other.test` DNS TXT record at client.test's public key made the carol-signed
+  message **fail** verification with both verifiers → per-domain keys are in effect ✓.
+- Record restored; re-verification passes.
+
+### Signing-table finding (knock-on from E2-05)
+
+- The prototype `SigningTable` originally had two rows both keyed `%` (`% clientkey`,
+  `% otherkey`); the duplicate key collapsed so that messages were signed with the last
+  entry's key (e.g. an alice@client.test message was signed with other.test's key, `d=other.test`).
+- Fixed by using distinct sender patterns: `*@client.test  clientkey` and `*@other.test  otherkey`.
+- After the fix, per-domain signing behaved correctly (alice → client.test key, carol →
+  other.test key).
+
+### Signer behaviour (ticket E2-05, step 8)
+
+- The signer needed **no authentication knowledge** to decide to sign: with `Mode s`, the
+  milter signs when the message's From domain is configured and the connection is not flagged
+  external via `MacroListVerify` (not set). No extra macro was required.
+
+### Epic 1 regression (ticket E2-05, step 10)
+
+- `prototype/tests/run-all.sh` → **ALL SCENARIOS PASSED** (E1-01 … E1-20).
+
 ## Outputs
 
 - `dkim/Dockerfile`, `dkim/entrypoint.sh`, `prototype/config/dkim/dkimpy-milter.conf`,
@@ -354,8 +414,10 @@ trustworthy and ready for E2-05 (first end-to-end signed message through the mil
 - E2-04 additions: test DNS service (`dns`, profile `test`), independent verifier container
   (`verify`, profile `test`), DKIM harness helpers, calibration evidence in
   `docs/evidence/E2-04/`.
+- E2-05 additions: milter attached to the Postfix `submission` service only; first end-to-end
+  signed messages (alice `client.test`, carol `other.test`) with the independent harness;
+  wrong-key proof; Epic 1 suite regression; evidence in `docs/evidence/E2-05/`.
 
 ## Next tickets
 
-- E2-05: connect the milter to Postfix and produce the first end-to-end signed message;
-  validate it with the E2-04 harness.
+- E2-06: milter as a second Postfix service / milter on port 25 handling, or next step in the epic after E2-05.

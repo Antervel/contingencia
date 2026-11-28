@@ -27,7 +27,24 @@ submission inet n       -       y       -       -       smtpd
   -o smtpd_sender_login_maps=texthash:/config/postfix/sender_login
   -o smtpd_client_message_rate_limit=1
   -o milter_macro_daemon_name=ORIGINATING
-  # DKIM (Epic 2): add the milter option here, e.g.: -o smtpd_milters=inet:inet.dns
+  # DKIM (Epic 2, ticket E2-05): signing-only milter for authenticated submission.
+  #   -o smtpd_milters=inet:dkim:8892          : route SMTP-submitted mail through the dkim milter
+  #   -o milter_default_action=tempfail       : signer unreachable -> temporary failure (deferred),
+  #                                            so nothing is ever sent unsigned
+  #   -o milter_protocol=6                     : milter protocol 6 (default, kept explicit)
+  #   -o milter_connect_timeout=10s           : conservative connect timeout
+  #   -o milter_command_timeout=10s          : conservative per-command timeout
+  #   -o milter_content_timeout=60s          : conservative content-phase timeout (default 300s
+  #                                            would hold a hung signer for minutes)
+  #   -o non_smtpd_milters=                   : empty -> locally generated mail (bounces, notices)
+  #                                            is not routed through the signer
+  -o smtpd_milters=inet:dkim:8892
+  -o milter_default_action=tempfail
+  -o milter_protocol=6
+  -o milter_connect_timeout=10s
+  -o milter_command_timeout=10s
+  -o milter_content_timeout=60s
+  -o non_smtpd_milters=
 # Choose one: enable submissions for loopback clients only, or for any client.
 #127.0.0.1:submissions inet n  -       y       -       -       smtpd
 #submissions     inet  n       -       y       -       -       smtpd

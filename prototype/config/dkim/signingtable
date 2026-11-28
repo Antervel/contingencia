@@ -1,2 +1,2 @@
-%	clientkey
-%	otherkey
+*@client.test	clientkey
+*@other.test	otherkey

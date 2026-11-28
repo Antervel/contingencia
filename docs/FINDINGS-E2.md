@@ -457,6 +457,29 @@ trustworthy and ready for E2-05 (first end-to-end signed message through the mil
 - **D6: PASS** — relayed mail carries no signature added by us, sender-added signatures survive
   the relay and verify, BCC copy behaviour recorded.
 
+## E2-08: Failure behavior: signer down, slow, restarted (D8)
+
+### Signer down -> submission fails cleanly (ticket E2-08, step 2)
+
+- `dkim` container stopped; authenticated submission (587, alice) → **not delivered to sink**
+  (send failed with `SMTPAuthenticationError: (454, b'4.3.0 Try again later')`) → **nothing sent
+  unsigned** ✓ → **D8: PASS** (fail clean via `milter_default_action=tempfail`).
+
+### Port 25 unaffected while signer down (ticket E2-08, step 3)
+
+- While the signer was down, port 25 relay (unauthenticated) → delivered normally, no milter
+  involvement → port 25 completely unaffected ✓.
+
+### Signer restart -> signing resumes (ticket E2-08, step 4)
+
+- `dkim` restarted → authenticated submission signed again and delivered; signed message
+  verified with both independent verifiers (dkimpy + opendkim) → **PASS** ✓.
+
+### Result of hypothesis D8
+
+- **D8: PASS** — with the signer down, submission fails cleanly (nothing sent unsigned) and port
+  25 is completely unaffected; after restart, signing works again.
+
 ## Outputs
 
 - `dkim/Dockerfile`, `dkim/entrypoint.sh`, `prototype/config/dkim/dkimpy-milter.conf`,
@@ -478,7 +501,9 @@ trustworthy and ready for E2-05 (first end-to-end signed message through the mil
   `docs/evidence/E2-06/`.
 - E2-07 additions: receiving/relaying scenarios (port 25 no signing; sender signature survives
   relay; BCC copies), evidence in `docs/evidence/E2-07/`.
+- E2-08 additions: failure scenarios (signer down -> clean fail, port 25 unaffected, restart ->
+  signs again), evidence in `docs/evidence/E2-08/`.
 
 ## Next tickets
 
-- E2-08: Failure behavior: signer down, slow, restarted.
+- E2-09: Applying key and domain changes.

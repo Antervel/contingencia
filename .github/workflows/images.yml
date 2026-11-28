@@ -29,6 +29,8 @@ jobs:
             dockerfile: mta/Dockerfile
           - image: imap
             dockerfile: imap/Dockerfile
+          - image: dkim
+            dockerfile: dkim/Dockerfile
     permissions:
       contents: read
       packages: write
@@ -103,6 +105,7 @@ jobs:
           set -euo pipefail
           docker pull "ghcr.io/${{ steps.repo.outputs.name }}/mta:${CONTINGENCY_TAG}"
           docker pull "ghcr.io/${{ steps.repo.outputs.name }}/imap:${CONTINGENCY_TAG}"
+          docker pull "ghcr.io/${{ steps.repo.outputs.name }}/dkim:${CONTINGENCY_TAG}"
 
       - name: Start stack from freshly built images and wait for healthy state
         run: |
@@ -110,7 +113,8 @@ jobs:
           attempt=1
           max_attempts=2
           while [ "$attempt" -le "$max_attempts" ]; do
-            if docker compose -f "$COMPOSE_FILE" up -d --wait; then
+            # --profile test: the DKIM scenarios need the test-only dns + verify services.
+            if docker compose -f "$COMPOSE_FILE" --profile test up -d --wait; then
               echo "stack started from freshly built images on attempt ${attempt}"
               exit 0
             fi
@@ -126,7 +130,7 @@ jobs:
           set -euo pipefail
           # The gate is only meaningful if it tests the artifacts that will be
           # published, not a cached or locally built image.
-          for svc in mta imap; do
+          for svc in mta imap dkim; do
             want="$(docker image inspect --format '{{.Id}}' \
               "ghcr.io/${{ steps.repo.outputs.name }}/${svc}:${CONTINGENCY_TAG}")"
             cid="$(docker compose -f "$COMPOSE_FILE" ps -q "$svc")"
@@ -164,7 +168,7 @@ jobs:
             docker compose -f "$COMPOSE_FILE" exec -T mta mailq || true
             echo
             echo '=== container logs ==='
-            docker compose -f "$COMPOSE_FILE" logs --no-color mta imap main || true
+            docker compose -f "$COMPOSE_FILE" logs --no-color mta imap dkim main || true
           } > /tmp/e1-13-diagnostics.txt 2>&1
 
       - name: Upload diagnostics on failure
@@ -212,7 +216,7 @@ jobs:
       - name: Publish images (full commit hash and latest)
         run: |
           set -euo pipefail
-          for image in mta imap; do
+          for image in mta imap dkim; do
             tmp="ghcr.io/${{ steps.repo.outputs.name }}/${image}:e1-13-tmp-${{ github.sha }}"
             final="ghcr.io/${{ steps.repo.outputs.name }}/${image}"
             docker pull "$tmp"

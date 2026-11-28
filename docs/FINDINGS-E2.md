@@ -648,7 +648,52 @@ trustworthy and ready for E2-05 (first end-to-end signed message through the mil
 - E2-11 additions: generated signer configuration and formats, keys layout, DNS output texts,
   static mta settings, extended FORMAT.md and apply sequence, full-suite re-run against the
   normalized files (green).
+- E2-12 additions: new DKIM scenarios (25-28), deliberate-break proof, CI/CD updates (dkim image
+  in build/test/publish, release compose), full-suite re-run green (8m22s, ALL SCENARIOS PASSED).
+
+## E2-12: Automated scenarios and the CI/CD pipeline
+
+### Scenarios (ticket E2-12, Part A)
+
+- `run-all.sh` now starts the test-profile services (`dns`, `verify`) when the selected scenarios
+  are DKIM scenarios (numbers 21-29) and stops them afterwards unless `--keep` is given.
+- New DKIM scenarios added to the suite:
+  - Scenario 25 (E2-05): carol@other.test authenticated submission signed with the other.test key;
+    both independent verifiers PASS; signature uses `d=other.test`.
+  - Scenario 26 (E2-06): large attachment (~10 MB, `prototype/tests/data/10mb.bin`) end-to-end
+    signing; signed message verifies with both verifiers and carries exactly one DKIM-Signature.
+    The scenario temporarily raises Postfix `message_size_limit` (default 10240000 = 10 MB refused
+    the ~10 MB message; set via `postconf -e` + container restart, since main.cf lives in the mta
+    image at `/etc/postfix`).
+  - Scenario 27 (E2-06): UTF-8 content end-to-end signing; verifies with both verifiers.
+  - Scenario 28 (E2-05/E2-08): effective Postfix settings — `submission/inet/smtpd_milters =
+    inet:dkim:8892`, `milter_default_action = tempfail`, `milter_protocol = 6`; port 25
+    (`smtp/inet`) has no milter; no global milter in main.cf.
+
+### Deliberate break (ticket E2-12, step 5)
+
+- Removed `-o smtpd_milters=inet:dkim:8892` from the `submission` service of master.cf (after a
+  rebuild of the `mta` image and a `--force-recreate`, because master.cf lives in the image at
+  `/etc/postfix` and a plain restart re-reads the old file), then ran scenario 21: it FAILED at
+  "From-header message did not verify" (the milter was gone, so the From-header message was
+  delivered unsigned). Restored the setting, rebuilt and re-created the mta container, and re-ran
+  scenario 21: it PASSED again. The break was therefore caught by the automated suite with a
+  readable failure.
+
+### CI/CD (ticket E2-12, Part B)
+
+- `.github/workflows/images.yml`: `dkim` added to the build matrix, to the test stage (pull,
+  fresh-image verification loop extended to `mta imap dkim`, `--profile test` for the stack start,
+  diagnostics include the `dkim` logs) and to the publish stage.
+- `compose.release.yaml`: added the `dkim` image service (same `CONTINGENCY_TAG` variable) and the
+  test-profile services (`dns`, `verify`).
+
+### Timings (ticket E2-12, step 4 and 6)
+
+- Full suite on the final configuration: **8m22s**, `RESULT: ALL SCENARIOS PASSED` (scenarios
+  01-28; last run after the E2-11 normalized files and the scenario 24 fix).
+- Scenario 26 (large attachment): ~42s end-to-end (send, delivery, verification).
 
 ## Next tickets
 
-- E2-12: Automated scenarios and the CI/CD pipeline.
+- E2-13: Findings report and go/no-go.

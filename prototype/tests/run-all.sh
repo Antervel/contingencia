@@ -42,6 +42,27 @@ done
 echo "stack: $COMPOSE_FILE"
 echo
 
+# E2-12: when the selected scenarios belong to the DKIM epic (numbers 21-29 in
+# the current suite), start the test-only services (dns, verify) before the run
+# and stop them afterwards, unless --keep was given. Individual scenarios also
+# start them idempotently; this keeps the lifecycle in one place.
+DKIM_RUN=0
+if [ -n "$ONLY" ]; then
+    case "$ONLY" in
+        2[1-9]*) DKIM_RUN=1 ;;
+    esac
+else
+    for f in $(ls "$SCENARIOS_DIR"/[0-9]*_*.sh 2>/dev/null | sort); do
+        n=$(basename "$f" | sed -n 's/^\([0-9]*\)_.*/\1/p')
+        case "$n" in
+            2[1-9]*) DKIM_RUN=1 ;;
+        esac
+    done
+fi
+if [ "$DKIM_RUN" = "1" ]; then
+    $COMPOSE --profile test up -d dns verify >/dev/null 2>&1 || true
+fi
+
 FAIL=0
 FAILED_NAMES=""
 
@@ -92,4 +113,8 @@ echo "======================================================="
 
 if [ "$FAIL" -ne 0 ]; then
     exit 1
+fi
+
+if [ "$DKIM_RUN" = "1" ] && [ "$KEEP" = "0" ]; then
+    $COMPOSE --profile test stop dns verify >/dev/null 2>&1 || true
 fi

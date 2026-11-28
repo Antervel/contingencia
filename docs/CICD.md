@@ -3,7 +3,7 @@
 Implements the PRD requirement **IR-8** and acceptance criterion **AC-13** of Epic 1: the
 container images the appliance builds (`mta`, `imap`) are built and published **automatically by
 GitHub's CI/CD on every push to `main`**, only when the checks pass, and each image is traceable
-to its commit.
+to its commit. Epic 2 (E2-12) added the `dkim` image to the same pipeline.
 
 Design details live in `technical.md` section 12 (Build and publish / CI/CD).
 
@@ -23,21 +23,25 @@ cancelled when a newer run starts; runs on `main` are never cancelled mid-publis
 
 ## Pipeline stages
 
-1. **Build** (`build-mta`, `build-imap`): checkout, Docker Buildx, login to GitHub Container
-   Registry (`ghcr.io`), build from the component Dockerfile, push under temporary tag
+1. **Build** (`build-mta`, `build-imap`, `build-dkim`): checkout, Docker Buildx, login to GitHub
+   Container Registry (`ghcr.io`), build from the component Dockerfile, push under temporary tag
    `e1-13-tmp-<full-commit-hash>`. Image labels are set: source repository, commit hash, build
    time.
-2. **Test** (`needs: build`): pull both temporary-tagged images, start the release Compose stack
-   from them (`CONTINGENCY_TAG=e1-13-tmp-<sha> docker compose -f compose.release.yaml up -d
-   --wait`), then verify and exercise it:
-   - assert that the running `mta`/`imap` containers use the freshly built image IDs (the gate must
-     test the artifacts that will be published, not a cached image);
+2. **Test** (`needs: build`): pull the temporary-tagged images of the built matrix entries
+   (`mta`, `imap`, `dkim` since Epic 2), start the release Compose stack from them
+   (`CONTINGENCY_TAG=e1-13-tmp-<sha> docker compose -f compose.release.yaml up -d --wait
+   --profile test`), then verify and exercise it:
+   - assert that the running `mta`/`imap`/`dkim` containers use the freshly built image IDs (the
+     gate must test the artifacts that will be published, not a cached image);
    - `postfix check` inside `mta`;
    - Dovecot configuration check inside `imap`;
    - both containers reach the healthy state (within timeout);
-   - scenario suite `prototype/tests/run-all.sh` (ticket E1-11), run with
+   - scenario suite `prototype/tests/run-all.sh` (ticket E1-11; DKIM scenarios added in
+     Epic 2, tickets E2-05 to E2-12), run with
      `COMPOSE_FILE=compose.release.yaml` and `COMPOSE_PROJECT_NAME=contingencia-ci` so the suite
-     drives exactly the stack under test.
+     drives exactly the stack under test; the suite starts the `test`-profile services
+     (`dns`, `verify`) itself when it runs DKIM scenarios, and includes the DKIM scenarios
+     21-28 since Epic 2.
 
    The suite starts every service before each scenario (`ensure_services`), so a scenario that
    stops a service and then fails cannot cascade into later scenarios. Queue checks use
@@ -64,9 +68,10 @@ publishing (temporary tag → retag).
 - Image labels (every build): source repository, commit hash, build time — so a running container
   can be traced to its commit.
 
-Currently built and published: `mta` (Debian + Postfix) and `imap` (Debian + Dovecot). The
-`webmail` image is the upstream Roundcube image and is not built by this pipeline; it is pinned in
-the Compose files instead (placeholder until Epic 3).
+Currently built and published: `mta` (Debian + Postfix), `imap` (Debian + Dovecot) and, since
+Epic 2 (E2-12), `dkim` (Debian + dkimpy-milter). The `webmail` image is the upstream Roundcube
+image and is not built by this pipeline; it is pinned in the Compose files instead (placeholder
+until Epic 3).
 
 ## How to find which commit a running container was built from
 
@@ -100,7 +105,7 @@ Add one line to the `build` job matrix in `.github/workflows/images.yml`:
           - image: imap
             dockerfile: imap/Dockerfile
           - image: dkim
-            dockerfile: dkim/Dockerfile   # future epic
+            dockerfile: dkim/Dockerfile
 ```
 
 Then add the pull + test + publish steps for the new image (or extend the matrix-driven steps).
@@ -128,6 +133,8 @@ Then add the pull + test + publish steps for the new image (or extend the matrix
   `main`.
 - The test gate runs the full scenario suite on the runner. The suite waits on observable
   conditions with timeouts (E1-11); the two scenarios that restart Postfix with a temporary
-  configuration allow a bounded settle time before asserting.
+  configuration allow a bounded settle time before asserting. Since Epic 2 (E2-12) the gate also
+  builds, tests and publishes the `dkim` image and runs the DKIM scenarios (21-28) against the
+  freshly built images on the `test` profile.
 - Keep the gate meaningful: it must test the same image that is published, with the same compose
   file (`COMPOSE_FILE`) and project. Fix real defects instead of loosening assertions.

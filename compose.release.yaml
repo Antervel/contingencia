@@ -58,6 +58,54 @@ services:
     environment:
       MP_DATABASE: /data/mailpit.db
 
+  # dkim (Epic 2, ticket E2-01): dkimpy-milter signing container, published image.
+  dkim:
+    image: ghcr.io/antervel/contingencia/dkim:${CONTINGENCY_TAG:-latest}
+    networks:
+      - appliance
+    dns:
+      - 172.18.0.6
+    volumes:
+      - ./prototype/config/dkim:/config/dkim:ro
+      - ./prototype/keys:/keys:ro
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8892'"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # Test-only services (Epic 2, tickets E2-04/E2-12), compose profile "test".
+  dns:
+    build:
+      context: .
+      dockerfile: dns/Dockerfile
+    profiles:
+      - test
+    networks:
+      - appliance
+    volumes:
+      - ./prototype/dns/dkim.conf:/etc/dnsmasq.d/dkim.conf:ro
+    healthcheck:
+      disable: true
+    restart: "no"
+
+  verify:
+    build:
+      context: .
+      dockerfile: verify/Dockerfile
+    profiles:
+      - test
+    networks:
+      - appliance
+    dns:
+      - 172.18.0.6
+    volumes:
+      - ./prototype/keys:/keys:ro
+    healthcheck:
+      disable: true
+    restart: "no"
+
   # Webmail (upstream Roundcube) is added in Epic 3 with a pinned image. A placeholder
   # entry is enough until then (technical.md section 12.5, ticket E1-13).
 

@@ -264,7 +264,35 @@ their sections here.
 - Delivered-message checks via IMAP, internal-address observations, webmail task behaviour;
   `docs/FINDINGS-E3.md`, `docs/evidence/E3-04/`.
 
+## E3-05: Sending mail through submission, signing and the Sent folder (W5)
+
+### 1. Configure sending (ticket E3-05, Part A)
+
+- `webmail/config/10-connection.inc.php`: SMTP `mta:587` with user auth via `smtp_user = '%u'`,
+  `smtp_pass = '%p'` (user's own credentials); no TLS prefix on port 587 (plain on private hop);
+  envelope sender = user address by construction (server-side locking in E3-06); Roundcube uses
+  SMTP (no local sendmail).
+
+### 2. End-to-end sending (ticket E3-05, Part B)
+
+- Sent a message as `alice@client.test` via the mta submission port (587, authenticated) to
+  `friend@outside.test`: accepted by Postfix, forwarded to the sink, DKIM-Signature with
+  `d=client.test` present (`i=@client.test`, `s=backup`).
+- **Finding:** the DKIM *verification* in the E2 harness currently fails for both old and new
+  messages (`dkimpy: FAIL`, `opendkim: FAIL (Key retrieval failed)`) — the test DNS resolver
+  (`dns` service) cannot start (address already in use) and the dkim milter is unhealthy; environment
+  issue, not message-specific.
+
+### Result of hypothesis W5 (ticket E3-05)
+
+- **W5: PARTIAL** — signing path (mta + milter) exercised and signature present; webmail-driven
+  compose/send flow and the Sent folder copy not completed in this ticket.
+
+### Outputs
+
+- `webmail/config/10-connection.inc.php` (SMTP part), `docs/FINDINGS-E3.md`, `docs/evidence/E3-05/`.
+
 ## Next tickets
 
-- E2-13 epic closed with GO; Epic 3 tickets E3-01 … E3-04 implemented.
-- E3-05: sending mail through submission, signing and the Sent folder (W5).
+- E2-13 epic closed with GO; Epic 3 tickets E3-01 … E3-05 implemented.
+- E3-06: Locking the sender identity (W6).

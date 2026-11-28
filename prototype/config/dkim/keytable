@@ -1,2 +1,2 @@
-clientkey	client.test:backup:/config/dkim/client.test.key
-otherkey	other.test:backup:/config/dkim/other.test.key
+clientkey	client.test:backup:/keys/client.test/client.test.key
+otherkey	other.test:backup:/keys/other.test/other.test.key

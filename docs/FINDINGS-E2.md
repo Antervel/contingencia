@@ -181,28 +181,101 @@ their sections here.
 
 ## E2-03: Key generation, storage, permissions and the selector
 
-- Key generation: the Debian package `dkimpy-milter` ships **no key generator** (no
-  `dkim-genkey`); the `dkimpy` Python library provides the signing/verify/key-parsing
-  functions used by the milter. The prototype key generation procedure therefore used
-  `openssl genrsa -out <key> 2048` (PKCS#8 PEM, `-----BEGIN PRIVATE KEY-----`), RSA 2048
-  (EPIC fixture size), and the milter started cleanly with those keys (no key errors) —
-  confirming the PEM format is compatible with `dkimpy`.
-- Key storage: plain files, one folder per signing domain. Prototype: keys at
-  `prototype/config/dkim/<domain>.key`, bind-mounted read-only into the container at
-  `/config/dkim/` (and referenced from `keytable` as `/config/dkim/<domain>.key`); final
-  design: `/data/config/dkim/<domain>/` behind the admin service.
+### Key generation (Part A)
+
+- The Debian package `dkimpy-milter` ships **no key generator** (no `dkim-genkey`); the
+  `dkimpy` Python library provides the signing/verify/key-parsing functions used by the
+  milter. The `dkim` container image also ships **no `openssl` CLI**, so the prototype key
+  generation procedure ran `openssl genrsa -out <key> 2048` (PKCS#8 PEM,
+  `-----BEGIN PRIVATE KEY-----`), RSA 2048 (EPIC fixture size), in about 0.1 s, with
+  randomness from the OS CSPRNG. The milter started cleanly with those keys (no key
+  errors) — confirming the PKCS#8 PEM format is compatible with `dkimpy`. The final
+  appliance will own the generation step (admin service generates the key and captures the
+  private key plus the public record).
+
+### Key storage and permissions (Part B)
+
+- Decision: **separate keys volume** (the epic default; fallback G3): private keys are
+  plain files, one folder per signing domain, readable only by the signer. Prototype
+  layout: `prototype/keys/<domain>/<domain>.key` (throwaway test keys, fixed file names),
+  bind-mounted **read-only** into the `dkim` container at `/keys/<domain>/<domain>.key`
+  (referenced from the KeyTable as `<keyname> <domain>:<selector>:/keys/<domain>/<domain>.key`);
+  final design: `/data/config/dkim/<domain>/` (private key + public record) behind the
+  admin service.
+- The keys were moved out of the shared config directory: the `mta` and `imap` services
+  mount `./prototype/config:/config:ro`, so the keys now live in `prototype/keys/`, which
+  is mounted only into `dkim`.
 - Permissions: the milter loads private keys into memory **before** dropping privileges
   (started as root, `UserID dkimpy-milter` → uid 100/gid 101, then milter loop), so a
-  mode-600 key owned by another user does not block startup; the design keeps keys readable
-  only by the signer (E2-03 ownership decision, fallback G3 available).
-- Selector: fixed `backup` for appliance signing (EPIC E2 section 4); used in the KeyTable
+  mode-600 key does not block startup; from that point the milter holds the private key in
+  memory. The design keeps keys readable only by the signer.
+
+### Isolation checks (Part B, step 8)
+
+- From inside the `mta` container: `ls /keys` → not found; full filesystem search for
+  `*.key` / `*.pem` → no signing keys found.
+- From inside the `imap` container: same → no signing keys (only Dovecot TLS material).
+- Result: **keys are not visible in the other containers** ✓.
+
+### Selector (Part C)
+
+- Fixed selector: `backup` for appliance signing (EPIC E2 section 4); used in the KeyTable
   entries (`<key> <domain>:<selector>:<keyfile>`).
+- Selector rules (RFC 6376): the selector is a DNS label — 1-63 characters, alphanumeric
+  plus hyphen, not starting/ending with a hyphen; `backup` is valid; it must differ from the
+  selector used by `main` (fixture: `mail`).
+
+### Key size (Part A, step 6)
+
+- Deliberately small key: RSA-1024 for `client.test`. The milter started cleanly and stayed
+  **healthy** with it; a negative control (KeyTable pointing at a missing key file) made the
+  milter crash at startup, so a clean start with an existing key means the key was really
+  loaded. → RSA-1024 **accepted**; the product uses RSA-2048.
+
+### DNS record text (Part A, step 3)
+
+- Record text: `v=DKIM1; k=rsa; p=<base64 public key SPKI>`. The base64 public key for the
+  fixture keys is 392 characters; the full TXT value is ≈ 412 characters, which exceeds the
+  255-octet DNS TXT character-string limit, so real DNS requires long values to be split into
+  ≤255-octet pieces; the generator does not split, the admin service must.
+
+- Saved DNS record texts for the fixture domains (derived from the throwaway public keys):
+
+  ```
+  v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqPPnj0oWFDClkiomctOPDt9gBo3tKxkoFlyLdK7CU3sxmWeAdblCaxZIbTYhLu5dYNNSYQDM4AuErAPpQ0VP/8WCMb3taSaqsMkE+TprH7udefu4DbPWnamp0565QMZnjdvSFbsKBaf2kUiGSC+tTrOXdpBDOAa2ZnvafAK9/VjYjWvCwpJHxnn4vmvKIMarffLve2nxSZtECfvBglZYaF/qXamnLCghAR6IjZ3y3F6TwofD01+fSiMOTqU3rvrmCrmY2+lZhsYRhxv2wQDbt5H+e5OEeJAGm1FJ0KWi9CL6DLVjiH/sHd5Yi2Ghx+53Tk6J4cD74R6ERh/3rbkADwIDAQAB
+  v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3soFaWSFc2yZ1brXfPTxoxN8D+sYrKUI7c5F9uCKa/+1DbuLvJWA/yFkk4SQb/FsrzszLu9ccXH9NjXiqZTEMqdz5C4oV2ji88SloMYNWRzH0SAmXEx18BrWteYd/bXcaMHXonbujmqtXfUzyjd5GDaNO+KHLnmm9eeV7qOnoxI36OCkKivg8J2irdb10hGLzG+eS3Cw1AXzqctGLGtb0eyJYR4wvCeQ8j402AL8tJNXylD6w6QD9hBm7REfDhpcdMPHQtzB2hcswUyd4HgGCs24FBg9hoJK26ylAU3kgNErxF1wqJo8KFOUQ6ZY3WB9JgV760NYVAxbt6RSmf1+qwIDAQAB
+  ```
+
+  The admin service presents the public key as this TXT record, splitting values longer
+  than 255 octets into multiple character strings when needed.
+
+### Admin service procedure (Part B, step 10)
+
+1. Generate a key for a domain.
+2. Capture the private key and the public record from the generator.
+3. Write the files into the keys volume with the right owner and permissions.
+4. Reference them in the configuration (KeyTable / SigningTable).
+5. Restart the `dkim` container.
+
+### Result of hypothesis D3
+
+- **D3: PASS** — keys for both fixture domains were generated, stored where only `dkim` can
+  read them, and loaded by the milter running as its unprivileged user (uid 100/gid 101).
+
+### Required edits to `technical.md` (to be applied in E2-13)
+
+- Volume table: DKIM private keys must not be in the shared `config` volume (readable by
+  `mta` and `imap`); use a dedicated keys volume (read-write in `admin`, read-only in `dkim`).
+- Section 3.4: keys generated by the admin service; one folder per domain; fixed selector;
+  reload = restart of the `dkim` container.
+- Section 4.3: state files: `/data/config/dkim/<domain>/` with the private key and the
+  public record per domain.
 
 ## Outputs
 
 - `dkim/Dockerfile`, `dkim/entrypoint.sh`, `prototype/config/dkim/dkimpy-milter.conf`,
-  `prototype/config/dkim/rsyslog.conf`, `compose.yaml` (`dkim` service added), this
-  findings file.
+  `prototype/config/dkim/rsyslog.conf`, `prototype/keys/`, `compose.yaml` (`dkim` service
+  added), this findings file.
 - E2-02 additions: chosen multi-domain configuration model written up here, hand-written
   configuration for the two fixture domains (`prototype/config/dkim/`), evidence in
   `docs/evidence/E2-02/`.
@@ -211,7 +284,4 @@ their sections here.
 
 ## Next tickets
 
-- E2-02 / E2-03: replace the placeholder milter configuration with the real signing
-  setup (multi-domain / key table) and key handling; the package ships no interactive
-  key generator (`dkim-genkey`), only the milter plus the `dkimsign` / `dkimverify`
-  helpers, so the key generation procedure must be settled in E2-03.
+- E2-04: test DNS service and independent signature verification.

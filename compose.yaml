@@ -70,6 +70,7 @@ services:
       - appliance
     volumes:
       - ./prototype/config/dkim:/config/dkim:ro
+      - ./prototype/keys:/keys:ro
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8892'"]
       interval: 10s

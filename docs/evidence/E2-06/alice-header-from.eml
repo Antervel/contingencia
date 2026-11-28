@@ -1,24 +1,24 @@
 Return-Path: <alice@client.test>
-Received: from backup.client.test (contingencia-mta-1.contingencia_appliance. [172.18.0.5])
+Received: from backup.client.test (contingencia-mta-1.contingencia_appliance. [172.18.0.4])
         by 3670ff6a8326 (Mailpit) with SMTP
-        for <friend@outside.test>; Sat, 28 Nov 2026 14:54:38 +0000 (UTC)
+        for <friend@outside.test>; Sat, 28 Nov 2026 16:46:11 +0000 (UTC)
 DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/simple; d=client.test;
- i=@client.test; q=dns/txt; s=backup; t=1795877678; h=from : to :
+ i=@client.test; q=dns/txt; s=backup; t=1795884371; h=from : to :
  subject : date : message-id : mime-version : content-type : from;
  bh=xDU/a4WqHwfjPUaB3RQ+Ge5uoCoBnqlA4RZ9dcA7624=;
- b=GO0pyeOoowl4kNsPzlAcL8Tgu2117HHUz8kWAHTdiJOFD+3fqiAkUm8JRCieIsB2BBd4w
- CLMjG4LKiaqzgoP+rITHogWE0qNvFfIhf7fckW47aGcDn8KJHZZIS0nU9bMdLC+o8XlNbrx
- 31J1e4Bn8frDHWRPPKVRBqWD6bqNrDkH0M7h0qn7HXmHrgsPuDpKiuAvOLO+AApZyiYP79R
- KHaY/DagwREPItt3icZcX7G4UD7nRu16NkjpCiX24xziFHpDiugvxJfjuqJEUKRU1EFAM6J
- xNskMdmUHjRn1PJ+7FRBAoORWo0fmMlgvQXlagHNieINcV6Ir1/WZSNPX+jQ==
+ b=aCHgPTm1qfsyaALIJbmR61HEoxi55qkBvaBHAC7LhuIRNf5PRyLdoasiRkk26Os0XcerI
+ +DowCLLOY9qmXkEpPDeqk3cf10vFxVmEp/Uo/UMTqtWGH6LaHzMeaQBHJzpBxMomMGP2SRj
+ rY6sWde3ade6R+Hl2JWLQJ4sDDtzwG0/1kOHpztUDto/Lk2SSPTEq50gYakr+hLFZZzFnha
+ ZfMC5S1zaGzh4fUg+i/AI6Cbi/QPgVCzN8y3KoTq6/hfRrGk1/j/6RkA9tXoqQ5UzGwV08O
+ c8uoiF2EgHk8Z5HS4GHQ8lOcYqeM0w6YdY3KaJy916zDi5cFNgnB+xIU2IXA==
 Received: from sender.test (unknown [172.18.0.1])
-	by backup.client.test (Postfix) with ESMTPA id 8BD6223E98
-	for <friend@outside.test>; Sat, 28 Nov 2026 14:54:38 +0000 (UTC)
+	by backup.client.test (Postfix) with ESMTPA id 7F93023EC2
+	for <friend@outside.test>; Sat, 28 Nov 2026 16:46:11 +0000 (UTC)
 From: friend@client.test
 To: friend@outside.test
 Subject: E2-06 header-from
-Date: Sat, 28 Nov 2026 14:54:38 GMT
-Message-ID: <scenario-Sat,-28-Nov-2026-14:54:38-GMT@client.test>
+Date: Sat, 28 Nov 2026 16:46:11 GMT
+Message-ID: <scenario-Sat,-28-Nov-2026-16:46:11-GMT@client.test>
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 

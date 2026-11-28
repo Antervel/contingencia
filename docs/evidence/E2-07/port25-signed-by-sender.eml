@@ -1,10 +1,10 @@
 Return-Path: <alice@client.test>
 Received: from backup.client.test (contingencia-mta-1.contingencia_appliance. [172.18.0.5])
         by 3670ff6a8326 (Mailpit) with SMTP
-        for <friend@outside.test>; Sat, 28 Nov 2026 14:54:55 +0000 (UTC)
+        for <friend@outside.test>; Sat, 28 Nov 2026 16:18:51 +0000 (UTC)
 Received: from sender.test (unknown [172.18.0.1])
-	by backup.client.test (Postfix) with ESMTP id A768723E98
-	for <friend@outside.test>; Sat, 28 Nov 2026 14:54:55 +0000 (UTC)
+	by backup.client.test (Postfix) with ESMTP id E733623DF2
+	for <friend@outside.test>; Sat, 28 Nov 2026 16:18:51 +0000 (UTC)
 From: alice@client.test
 To: friend@outside.test
 Subject: E2-07 sender-signed
@@ -13,13 +13,13 @@ Message-ID: <scenario-E2-07-sender-signed@client.test>
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/simple; d=client.test;
- i=alice@client.test; q=dns/txt; s=backup; t=1795877695; h=from : to :
+ i=alice@client.test; q=dns/txt; s=backup; t=1795882731; h=from : to :
  subject : date : message-id : mime-version : content-type : from;
  bh=s6eIo4tZwPzMM6IMd1PyvlifewN8nqAuV0vcZuiOrKg=;
- b=iRS29ico91ie8bWYl3jazY1/JMqZRJtC5AUtevB0yCE9ZSvDSyUUBmrhD0j1aJ6D222Di
- g4FIWUBh7cyurU/z/jn0negFI5doD9J2xeFd4xfkkN8Fq4BemdyqKswI/G+/+gKTsUJdyvf
- HxNulO1l3zJXO4fwsq++/8MjqYEy+5WVTiBQMklMF6gfuFs2fsJiXAuqG8zUvJ5a+KhnJz5
- +OfSYXZ4ohi4xr0mzs8talsZ6A254uPeugg927hheG6yZ4Ly+Nw+s65GfdyS2VSWHiBldyO
- 2DbTuV11Q2bXo5D62QfSv66Ineawurgoa4FgPYw+RcUe6xM0D69fLoLkqcXQ==
+ b=Ds3Jp4fUU+wKhQTHmq4xrPqmcVpv8+6y0TxcydHDUA2YLKyK4hsVYDEcmoJyx/hUia+eL
+ Cy+FgNFbCLnCJP2p8E1EyWBKBKy/HG0tKBJkQ3I6SghrYySvNRzeakSn7uy0IlQSYZTSp5X
+ cnJDYzyAagovWHGlsjEIC3oxHVvwHdY+nOQEl0pECgiwx8bYUFrrRiWNcqByNUrVXCStp00
+ +Q8lemOVJvqb3pzHddgwoZOncUSAIKGyw9DqVBwQcojJjiY3bBzwnzOFZ6iE0dsAzGpuhPX
+ D5yYGHcKee1FMTtvtBMjQ7394IwcSBjiYNTwH0wWSmLjGdCfqs6/bhe3XOMg==
 
 hello sender-signed

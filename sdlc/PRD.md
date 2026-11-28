@@ -156,7 +156,7 @@ When enabled for a domain, mail for addresses without their own mailbox is copie
 2. **Internal domain name.** Confirm the chosen name for `L` and the `^` separator are accepted at every step. Fallback: a different name or separator.
 3. **Catch-all precedence.** Confirm an address with its own copy rule is not also copied to the catch-all.
 4. **Backscatter.** If the appliance accepts any address and `main` later rejects some, bounces may go to forged senders. Accepted in v1. The setting in FR-3 lets the administrator choose otherwise.
-5. **DKIM only on sending.** Confirm relayed messages to `main` are never signed, and webmail-submitted messages always are.
+5. **DKIM only on sending.** Confirm relayed messages to `main` are never signed, and webmail-submitted messages always are. Epic 2 confirmed the appliance side of this; the signer signs the domain of the **From header**, while the submission sender check (FR-17) enforces the **envelope** sender, so the two are not compared. The gap is accepted for the prototype and must be closed in the webmail layer (Epic 3).
 6. **Webmail login by full address.** Confirm webmail, the mailbox server and the mail server all accept the full address as login name.
 7. **Abuse.** Without filtering, a compromised mailbox can send spam. Rate limits (FR-23) reduce but do not remove the risk.
 8. **Queue lifetime.** If `main` is down longer than the queue lifetime, queued mail bounces to senders. The default is **100 days**, editable in the interface, and must be documented and visible there. A long outage needs enough disk for the queue.

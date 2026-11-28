@@ -97,7 +97,8 @@ services:
     profiles:
       - test
     networks:
-      - appliance
+      appliance:
+        ipv4_address: 172.18.0.6
     dns:
       - 172.18.0.6
     volumes:
@@ -117,3 +118,6 @@ volumes:
 networks:
   appliance:
     driver: bridge
+    ipam:
+      config:
+        - subnet: 172.18.0.0/16

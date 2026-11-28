@@ -91,7 +91,8 @@ services:
   # dns (Epic 2, ticket E2-04): test-only DNS service for the DKIM experiments.
   # Answers TXT queries (_domainkey.<domain>) for the fixture signing domains so
   # the milter and independent verifiers can resolve test keys. Profile "test":
-  # not started by default.
+  # not started by default. Static address on the internal network so the resolver
+  # pin used by the mta and verify services (172.18.0.6) is stable across projects.
   dns:
     build:
       context: .
@@ -99,7 +100,8 @@ services:
     profiles:
       - test
     networks:
-      - appliance
+      appliance:
+        ipv4_address: 172.18.0.6
     volumes:
       - ./prototype/dns/dkim.conf:/etc/dnsmasq.d/dkim.conf:ro
     healthcheck:
@@ -132,3 +134,6 @@ volumes:
 networks:
   appliance:
     driver: bridge
+    ipam:
+      config:
+        - subnet: 172.18.0.0/16

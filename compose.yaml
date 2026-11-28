@@ -18,6 +18,11 @@ services:
     ports:
       - "127.0.0.1:2525:25"
       - "127.0.0.1:5587:587"
+    # dns resolver (Epic 2, ticket E2-04): the test-only `dns` service in the
+    # "test" compose profile answers the fixture _domainkey TXT records during
+    # DKIM experiments. Prototype pin of the dns container address.
+    dns:
+      - 172.18.0.6
     volumes:
       - ./prototype/config:/config:ro
       - queue:/var/spool/postfix
@@ -68,15 +73,56 @@ services:
       dockerfile: dkim/Dockerfile
     networks:
       - appliance
+    # dns resolver (Epic 2, ticket E2-04): the test-only `dns` service in the
+    # "test" compose profile answers the fixture _domainkey TXT records during
+    # DKIM experiments. Prototype pin of the dns container address.
+    dns:
+      - 172.18.0.6
     volumes:
       - ./prototype/config/dkim:/config/dkim:ro
       - ./prototype/keys:/keys:ro
     healthcheck:
-      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8892'"]
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1:8892'"]
       interval: 10s
       timeout: 5s
       retries: 3
       start_period: 10s
+
+  # dns (Epic 2, ticket E2-04): test-only DNS service for the DKIM experiments.
+  # Answers TXT queries (_domainkey.<domain>) for the fixture signing domains so
+  # the milter and independent verifiers can resolve test keys. Profile "test":
+  # not started by default.
+  dns:
+    build:
+      context: .
+      dockerfile: dns/Dockerfile
+    profiles:
+      - test
+    networks:
+      - appliance
+    volumes:
+      - ./prototype/dns/dkim.conf:/etc/dnsmasq.d/dkim.conf:ro
+    healthcheck:
+      disable: true
+    restart: "no"
+
+  # verify (Epic 2, ticket E2-04): test-only independent DKIM verifiers. Profile
+  # "test": not started by default. Uses the `dns` container as resolver.
+  verify:
+    build:
+      context: .
+      dockerfile: verify/Dockerfile
+    profiles:
+      - test
+    networks:
+      - appliance
+    dns:
+      - 172.18.0.6
+    volumes:
+      - ./prototype/keys:/keys:ro
+    healthcheck:
+      disable: true
+    restart: "no"
 
 volumes:
   mail:

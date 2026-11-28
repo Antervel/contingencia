@@ -271,6 +271,76 @@ their sections here.
 - Section 4.3: state files: `/data/config/dkim/<domain>/` with the private key and the
   public record per domain.
 
+## E2-04: Test DNS service and independent signature verification (D5, D10)
+
+### DNS service (ticket E2-04, step 1)
+
+- Chosen: **dnsmasq** (`dnsmasq 2.91-1+deb13u2`) from the Debian package archive of the
+  release pinned for the prototype images (Debian 13 "Trixie", `debian:trixie-slim`), together
+  with `dnsutils` (`dnsutils 9.18.0-1`) for `dig` in the test containers.
+- Service: `dns` in compose, **profile `test`** (not started in normal use); config file
+  `prototype/dns/dkim.conf` bind-mounted at `/etc/dnsmasq.d/dkim.conf`; command
+  `/usr/sbin/dnsmasq -k --conf-file=/etc/dnsmasq.d/dkim.conf --no-resolv`.
+- Owner names carry the full DKIM name (`<selector>._domainkey.<domain>`); TXT records use
+  the format `v=DKIM1; k=rsa; p=<base64 public key SPKI>`.
+- Long TXT values (>255 octets) are split automatically by dnsmasq into multiple character
+  strings; served records were confirmed to come back as two strings (split), as required by
+  DNS. Unknown names return no answer (NXDOMAIN), as real DNS would.
+
+### Verifiers (ticket E2-04, step 2)
+
+- Verifier 1 (baseline): the **dkimpy** library shipped with the signer (`python3-dkim 1.1.8-2`
+  via `dkimpy-milter 1.2.3-3`), invoked on the raw message with `dkim.verify(...)`; DNS lookup
+  via the resolver.
+- Verifier 2 (independent): the **OpenDKIM** tools from Debian (`opendkim-tools
+  2.11.0~beta2-9.1+b1`), CLI `opendkim-testmsg -C` (stdin or file, `-C` preserves CRLFs);
+  the tool resolves `<selector>._domainkey.<domain>` through DNS and verifies; rc=0 means
+  valid, rc!=0 means invalid or key retrieval failed. This is a different implementation from
+  the signer's library and agrees with it on all tested cases.
+- `verify` compose service (profile `test`) installs `python3-dkim`, `python3-dnspython` and
+  `opendkim-tools`; resolver = the `dns` container (prototype pin `172.18.0.6` of the dns
+  container address during the prototype).
+
+### Calibration results (ticket E2-04, step 4)
+
+Offline signing via the dkimpy library (no milter) with throwaway keys; raw bytes preserved
+(CRLF). Evidence in `docs/evidence/E2-04/`.
+
+| # | Case | Setup | Expected | dkimpy | opendkim | Verdict |
+|---|---|---|---|---|---|---|
+| 1 | good | client.test key, selector `backup` (`backup._domainkey.client.test`) | PASS | PASS | PASS (rc=0) | ✅ PASS both |
+| 2 | good (selector `mail`) | client.test key, selector `mail` (`mail._domainkey.client.test`) | PASS | PASS | PASS (rc=0) | ✅ PASS both |
+| 3 | tampered (body) | good message, one body char changed after signing | FAIL | FAIL | FAIL (rc=70) | ✅ FAIL both |
+| 4 | tampered (Subject) | good message, Subject changed after signing | FAIL | FAIL | FAIL (rc=70) | ✅ FAIL both |
+| 5 | mismatch | signed with client.test key, claiming `d=other.test` | FAIL (key mismatch) | FAIL | FAIL (rc=70) | ✅ FAIL both |
+| 6 | nokey | signed with client.test key, claiming `d=outside.test` (no DNS record) | FAIL (no key, no crash) | FAIL (key retrieval failed) | FAIL (rc=70) | ✅ FAIL both, no crash |
+
+All six calibration cases behaved exactly as expected → the harness (DNS + two verifiers) is
+trustworthy and ready for E2-05 (first end-to-end signed message through the milter).
+
+### Harness helpers (ticket E2-04, step 3 and 6)
+
+- `prototype/tests/lib/dkim.sh`: shell helpers `dkim_verify FILE`, `dkim_signature_info FILE`,
+  `dkim_count_signatures FILE`; `dkim_verify` pipes the raw file into the verify container and
+  returns non-zero if either verifier fails; supports subcommands
+  `verify <file>`, `signature-info <file>`, `count-signatures <file>`.
+- `verify/verify_msg.py`: runs both verifiers on a raw message (stdin or file path).
+- `verify/sign_msg.py`: offline signing helper (dkimpy) for calibration messages.
+- `prototype/tests/lib/dkim_siginfo.py`, `prototype/tests/lib/dkim_count.py`: signature tag
+  printing and signature count.
+
+### DNS queries during the ticket (step 5)
+
+- From the `verify` container and from the `mta` container (resolver pin `172.18.0.6`): TXT
+  answers for the three records confirmed, including split strings; unknown name → no answer.
+
+### Result of hypotheses D5 and D10
+
+- **D5: PASS** — a second, independent verifier (OpenDKIM tools) is available in the pinned
+  Debian release and agrees with the dkimpy baseline on good/tampered/mismatch/nokey cases.
+- **D10: PASS** — DNS TXT records for the fixture domains are served by the test-only dnsmasq
+  service and are used by both verifiers to validate signatures.
+
 ## Outputs
 
 - `dkim/Dockerfile`, `dkim/entrypoint.sh`, `prototype/config/dkim/dkimpy-milter.conf`,
@@ -281,7 +351,11 @@ their sections here.
   `docs/evidence/E2-02/`.
 - E2-03 additions: key generation/storage/permissions/selector findings, throwaway RSA-2048
   keys for the fixture domains.
+- E2-04 additions: test DNS service (`dns`, profile `test`), independent verifier container
+  (`verify`, profile `test`), DKIM harness helpers, calibration evidence in
+  `docs/evidence/E2-04/`.
 
 ## Next tickets
 
-- E2-04: test DNS service and independent signature verification.
+- E2-05: connect the milter to Postfix and produce the first end-to-end signed message;
+  validate it with the E2-04 harness.

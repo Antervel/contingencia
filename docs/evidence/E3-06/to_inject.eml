@@ -1,0 +1,29 @@
+Return-Path: <alice@client.test>
+Received: from backup.client.test (contingencia-mta-1.contingencia_appliance. [172.18.0.4])
+        by 38dec43e6b50 (Mailpit) with SMTP
+        for <evil@outside.test>; Sat, 28 Nov 2026 22:44:31 +0000 (UTC)
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/simple; d=client.test;
+ i=@client.test; q=dns/txt; s=backup; t=1795905871; h=mime-version :
+ date : from : to : subject : message-id : content-type :
+ content-transfer-encoding : from;
+ bh=zhGmsDbM12CqHUW6SBjvUmwMYI2SpDCypFE9xE3v92Y=;
+ b=SpWjaBQfuFMuorQd2Pe4288oetXlm5/YWRW2RUjzi1Hrcmtxo8S56UW3BtOVcmHL/Q2T8
+ Ws5qvG+k3aDMEr2JgIRz9Q2z2/n0vWB0bSl9YvQXL4GOS770pawc+rdgT1UQCEZTy4aeILj
+ BFRnqYPTidDksvu3FEhpQqgWSj6SWhUzNZ6oDM++E6VPntCHe2AMOJshZOxk8RnL3iaZei9
+ +u/06hRxsGL0HKRKM7xhsVqsWDCz886uIZSaz7IYEruIE4pP6hBeTwibyl/5gbttMaPS5BN
+ JkJVq4WTTd7o/c3PZcGMv9Ci6hFKTu/zNm2LnEzMBc2UfS7oY67jBpTfNMIQ==
+Received: from localhost (contingencia-webmail-1.contingencia_appliance [172.18.0.6])
+	by backup.client.test (Postfix) with ESMTPA id 5ECE142AEE;
+	Sat, 28 Nov 2026 22:44:31 +0000 (UTC)
+MIME-Version: 1.0
+Date: Sat, 28 Nov 2026 22:44:31 +0000
+From: alice@client.test
+To: friend@outside.test, "Bcc:" <evil@outside.test>
+Subject: E3-06 to inject
+Message-ID: <2d3824e27cc0d2c8b68bab3d4d94be40@client.test>
+X-Sender: alice@client.test
+Content-Type: text/plain; charset=US-ASCII;
+ format=flowed
+Content-Transfer-Encoding: 7bit
+
+hello to inject

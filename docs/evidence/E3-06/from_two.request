@@ -1,0 +1,8 @@
+_token=MImaFxAE6gBeC9nEMYmxhdNkoclZRpg5
+_task=mail
+_action=send
+_id=7061563326b0b5938cb2ed
+_from=alice@client.test,bob@client.test
+_to=friend@outside.test
+_subject=E3-06 from two
+_message=hello from two attempt

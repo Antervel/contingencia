@@ -1,0 +1,10 @@
+_token=vR2vWKauBmJr7f0nUAFwfwjHIv7pWqPH
+_task=mail
+_action=send
+_id=20710909226b0b595430847
+_from=1
+_to=friend@outside.test
+_subject=E3-06 replyto inject2
+_message=hello replyto inject2
+_replyto=friend@outside.test
+Bcc: evil@outside.test

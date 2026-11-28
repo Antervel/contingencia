@@ -292,7 +292,117 @@ their sections here.
 
 - `webmail/config/10-connection.inc.php` (SMTP part), `docs/FINDINGS-E3.md`, `docs/evidence/E3-05/`.
 
+## E3-06: Locking the sender identity (W6)
+
+### 1. Part A step 1 — strictest identity level (ticket E3-06, step 1)
+
+- Roundcube **1.7.7** documents the numeric `identities_level` in `program/config/defaults.inc.php`
+  (comment block above the setting; also visible in the UI env of the served page):
+  - `0` — many identities with possibility to edit all params
+  - `1` — many identities with possibility to edit all params but not email address
+  - `2` — one identity with possibility to edit all params
+  - `3` — one identity with possibility to edit all params but not email address
+  - `4` — one identity with possibility to edit only signature
+- The **strictest level that still gives the user their own name** is **`4`**; it was set via
+  `webmail/config/30-identity.inc.php` (`$config['identities_level'] = 4;`).
+- Served-page confirmation: `rcmail.set_env({... "identities_level":4 ...})` in the identities and
+  compose responses; the compose page From selector (`_from`) offered exactly one option
+  (`<option value="1" selected>alice@client.test</option>`); the identities list showed the single
+  identity of the logged-in user only.
+- Client-side gate (source `program/js/app.js`): identities `add`/`delete` commands are enabled
+  only when `env.identities_level < 2`; at level 4 the user cannot add or delete identities.
+
+### 2. Part A step 2-3 — one identity per user, display name, From selector
+
+- First login creates exactly one identity per user (`standard = 1`, `del = 0`) whose email equals
+  the login address (database rows for alice/bob/carol/`_catchall` each hold one such identity;
+  names currently empty).
+- The compose page From selector therefore offers **only one** choice, preselected, and no other
+  identity can be selected.
+- Display name: with level 4 the name is not user-editable (only signature is). The auto-created
+  value is empty, so the From line is the bare address (`alice@client.test`). Decision taken in
+  this ticket with the epic owner default (**no** display-name changes by users): users may not set
+  or change a display name through webmail; an administrator would have to set one, which is not
+  supported in Roundcube v1.
+
+### 3. Part A step 4-5 — Reply-To decision
+
+- A different Reply-To does not spoof the From (it does not enter DKIM signing or the envelope
+  sender), but it redirects answers; per the epic-owner default (**no**) it is not offered to users
+  as a changeable sender identity.
+- At level 4 the user has no editable identities, so the reply-to that replies use is the one the
+  thread provides (the original sender) — not a user-chosen alternate sender.
+- Ad-hoc reply-to values sent through the raw interface were sanitized/normalized (no second
+  `From:`/`Bcc:`/`Sender:` header could be smuggled).
+
+### 4. Part B — crafted-request replays (raw HTTP, Roundcube send action)
+
+All replays below were done as `alice@client.test` through the real compose → send HTTP flow
+(cookie jar + request token, compose id from a real compose session; responses captured in
+`docs/evidence/E3-06/`).
+
+| # | Replay | Result |
+|---|---|---|
+| 1 | `_from=999` (nonexistent identity) | **Refused**: Roundcube error `Missing email address in selected identity.` → no delivery. |
+| 2 | `_from=ceo@client.test` (foreign address, custom From) | Roundcube accepted the custom From; Postfix refused: `553 5.7.1 <ceo@client.test>: Sender address rejected: not owned by user alice@client.test` → **no delivery**. |
+| 3 | `_from=carol@other.test` (other client domain) | **Refused**: same Postfix `553 ... not owned by user alice@client.test`. |
+| 4 | `_from=stranger@outside.test` (outside address) | **Refused**: same Postfix `553 ... not owned by user alice@client.test`. |
+| 5 | `_from='CEO <ceo@client.test>'` (display-name form, foreign) | **Refused**: same Postfix `553 ... not owned by user alice@client.test`. |
+| 6 | `_from=alice@client.test` (own address, explicit) | **Delivered**, and sent as the user's own address (From/Return-Path/DKIM/Postfix all `alice@client.test`). Allowed — own address. |
+| 7 | `_from=alice@client.test,bob@client.test` (two Froms) | **Refused**: address list must resolve to exactly one sender (`nofromaddress`). |
+| 8 | `_from=` (empty) | **Refused**: no sender address error. |
+
+Header-injection probes (all through the raw send request):
+
+- Subject with CRLF + `Bcc:`/`From:` text: delivered, **injected text ended up in the Subject text
+  only** (CRLF normalised); no `Bcc:`/`From:` header was added at the sink.
+- `_replyto` with CRLF + `Bcc:` text: delivered; `Reply-To`/`Mail-Reply-To` normalised, **no**
+  injected extra header, no second `From:`.
+- `_to` with CRLF + `Bcc:` text: delivered; the value was treated as a recipient list entry and
+  CRLF normalised (no header splitting; no forged header).
+- `_from` with CRLF + `Bcc:` text: **Refused** (Postfix sender-ownership check).
+
+### 5. Four-value check (ticket E3-06, step 11)
+
+- New checking script: `prototype/tests/lib/sender-check.sh <message.eml> [queue_id]` printing
+  From header | envelope sender (Return-Path) | DKIM `d=` | Postfix log sender (`from=<...>`).
+- Runs on the successful sends of this ticket — all four values **agree**:
+
+  - `from_own_addr` (queue `87BEC42AEE`): From `alice@client.test` = envelope `alice@client.test`
+    = Postfix `from=<alice@client.test>` = DKIM `d=client.test`.
+  - `subject_inject` (queue `73B9E42AEE`): From `alice@client.test` = envelope = Postfix =
+    DKIM `d=client.test` (subject text only).
+  - `replyto_inject` (queue `D369C42AEE`): From `alice@client.test` = envelope = Postfix =
+    DKIM `d=client.test`.
+  - `catchall_as_self` (queue `B5D1742AEE`): From `_catchall@client.test` = envelope =
+    Postfix `from=<_catchall@client.test>` = DKIM `d=client.test`.
+
+### 6. Catch-all decision (ticket E3-06, step 10)
+
+- Test A: the catch-all user `_catchall@client.test` sent as `_catchall@client.test` through the
+  webmail flow → delivered, From = envelope = `_catchall@client.test`, DKIM `d=client.test`.
+- Catch-all replayed with another user's identity (`_from=1`) or a foreign address (`ceo@client.test`)
+  → refused.
+- **Decision taken (strictest, option A)**: the catch-all mailbox may only ever send as
+  `_catchall@client.test`; the strict lock applies to it like any other user. Recommendation to the
+  epic owner: the catch-all is for **reading**; if sending is ever needed it must stay at that
+  address. Option B (per-user additional identities for the catch-all) is not supported in v1 and
+  was not implemented.
+
+### 7. Result of hypothesis W6 (ticket E3-06)
+
+- **W6: PASS** — with `identities_level = 4` the webmail interface offers exactly one sender per
+  user, every crafted foreign/ambiguous/empty sender was refused (interface level via Roundcube
+  identity resolution, server level via the Epic 1 Postfix sender-ownership check), no header
+  injection reached the delivered message, and the four-value check agreed for every message sent
+  in this ticket.
+
+### Outputs
+
+- `webmail/config/30-identity.inc.php`, `webmail/config/10-connection.inc.php` (SMTP auth part),
+  `prototype/tests/lib/sender-check.sh`, `docs/FINDINGS-E3.md`, `docs/evidence/E3-06/`.
+
 ## Next tickets
 
-- E2-13 epic closed with GO; Epic 3 tickets E3-01 … E3-05 implemented.
-- E3-06: Locking the sender identity (W6).
+- E2-13 epic closed with GO; Epic 3 tickets E3-01 … E3-06 implemented.
+- E3-07: Error handling and what users see (W7).

@@ -1,0 +1,29 @@
+Return-Path: <_catchall@client.test>
+Received: from backup.client.test (contingencia-mta-1.contingencia_appliance. [172.18.0.4])
+        by 38dec43e6b50 (Mailpit) with SMTP
+        for <friend@outside.test>; Sat, 28 Nov 2026 22:36:33 +0000 (UTC)
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/simple; d=client.test;
+ i=@client.test; q=dns/txt; s=backup; t=1795905393; h=mime-version :
+ date : from : to : subject : message-id : content-type :
+ content-transfer-encoding : from;
+ bh=lQAcZv67naw9vigZf/qB5kx2V/ByKL8JNX91h4RnMCQ=;
+ b=UzxQwTiAQphQZUZYtZ8pElr6rDcy0Y8YvdxcTbEIWRM7ghM1OH0K0L9WpXNLVtf72yKEm
+ OGoVxfOmt1SxWztxQE07LzrwvH/swEWD7g6lXCLy+EoJ+GcxeRAlj5NkSPfjoW32K2XBYWt
+ W4aROia2bLYftd+I+JbOjd9CbO3rIjrgDFSfNLlYDGpVvZMmRYKb+tYtdIGWUQlnrmjLb91
+ CDKIZVktuavCoFBDR9a9yyiOCBvseHv6c3lbnovkJUwWLYm5rlq1f+GdDWN+YklqeJ6E6z4
+ ke+iYkM/Qn0CY40gLchcBRc0vDJJkUeacHaafzCEIbP4+WPVoA2dSlysQ+SQ==
+Received: from localhost (contingencia-webmail-1.contingencia_appliance [172.18.0.6])
+	by backup.client.test (Postfix) with ESMTPA id B5D1742AEE
+	for <friend@outside.test>; Sat, 28 Nov 2026 22:36:33 +0000 (UTC)
+MIME-Version: 1.0
+Date: Sat, 28 Nov 2026 22:36:33 +0000
+From: _catchall@client.test
+To: friend@outside.test
+Subject: E3-06 catchall self
+Message-ID: <a29263564ad33316ded05fbe4f240f34@client.test>
+X-Sender: _catchall@client.test
+Content-Type: text/plain; charset=US-ASCII;
+ format=flowed
+Content-Transfer-Encoding: 7bit
+
+hello from catchall

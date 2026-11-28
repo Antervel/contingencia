@@ -1,0 +1,10 @@
+_token=iyZJ3CtHZIXa04MZeVlmJDJgbv1vOseh
+_task=mail
+_action=send
+_id=10930191116b0b59590a0f2
+_from=1
+_to=friend@outside.test
+_subject=E3-06 from inject crlf
+_message=hello from inject crlf
+_from=ceo@client.test
+Bcc: evil@outside.test

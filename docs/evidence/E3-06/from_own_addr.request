@@ -1,0 +1,8 @@
+_token=ZnLETnKJ3zApjFgFTlY0oEor44PRvZoR
+_task=mail
+_action=send
+_id=11265546066b0b5933a59b2
+_from=alice@client.test
+_to=friend@outside.test
+_subject=E3-06 from own addr
+_message=hello from own addr attempt

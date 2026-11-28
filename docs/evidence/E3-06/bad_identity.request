@@ -1,0 +1,8 @@
+_token=kLvmvHz0P850MSu2INR10SfE3qBbU9Qf
+_task=mail
+_action=send
+_id=19700869776b0b5921afef5
+_from=999
+_to=friend@outside.test
+_subject=E3-06 bad identity
+_message=should be refused

@@ -26,6 +26,10 @@ $config['imap_port'] = 143;
 // through submission and is signed there; the web server never sends mail itself.
 $config['smtp_host'] = 'mta';
 $config['smtp_port'] = 587;
+// Authentication: the user's own credentials (from the login) are used for submission;
+// Roundcube substitutes the login username ('%u') and the user's password ('%p').
+$config['smtp_user'] = '%u';
+$config['smtp_pass'] = '%p';
 
 // Login with the full address: the user types a@something.com and the application passes
 // it unchanged (no domain suffixing). The username_domain setting must stay empty (the

@@ -1,0 +1,9 @@
+# DKIM TXT record for client.test - text the admin interface shows the administrator
+# (ticket E2-10, worked example from the E2-03 key).
+#
+# Record name: backup._domainkey.client.test
+# Record type: TXT
+#
+# Value as one string (~412 octets, must be split into <=255-octet character
+# strings for real DNS publication):
+v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqPPnj0oWFDClkiomctOPDt9gBo3tKxkoFlyLdK7CU3sxmWeAdblCaxZIbTYhLu5dYNNSYQDM4AuErAPpQ0VP/8WCMb3taSaqsMkE+TprH7udefu4DbPWnamp0565QMZnjdvSFbsKBaf2kUiGSC+tTrOXdpBDOAa2ZnvafAK9/VjYjWvCwpJHxnn4vmvKIMarffLve2nxSZtECfvBglZYaF/qXamnLCghAR6IjZ3y3F6TwofD01+fSiMOTqU3rvrmCrmY2+lZhsYRhxv2wQDbt5H+e5OEeJAGm1FJ0KWi9CL6DLVjiH/sHd5Yi2Ghx+53Tk6J4cD74R6ERh/3rbkADwIDAQAB

@@ -1,0 +1,6 @@
+# Key table for the DKIM milter - generated (Epic 2, ticket E2-11).
+#
+# One line per signing key: <keyname> <signing-domain>:<selector>:<keyfile>
+
+clientkey client.test:backup:/keys/client.test/client.test.key
+otherkey other.test:backup:/keys/other.test/other.test.key

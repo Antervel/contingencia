@@ -1,0 +1,6 @@
+# Signing table for the DKIM milter - generated (Epic 2, ticket E2-11).
+#
+# One line per sender domain: <sender-domain-pattern> <keyname>
+
+*@client.test clientkey
+*@other.test otherkey

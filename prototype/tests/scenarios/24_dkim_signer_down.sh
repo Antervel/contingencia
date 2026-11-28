@@ -31,6 +31,10 @@ fi
 
 echo "--- 24 (E2-08): signer restarted -> submission signs again"
 
+# Part 2 delivered one unsigned message to the sink; clear it so part 3's
+# delivery is the single expected message in the sink again.
+sh "$SCRIPT_DIR/sink.sh" clear >/dev/null 2>&1
+
 $COMPOSE --profile test start dkim >/dev/null 2>&1 || true
 i=0
 while [ "$i" -lt 30 ]; do

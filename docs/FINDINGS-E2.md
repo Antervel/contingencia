@@ -580,6 +580,44 @@ trustworthy and ready for E2-05 (first end-to-end signed message through the mil
   verify, and neither selector interferes with the other; both single-string and split forms served
   and verified; SPF/DMARC guidance written for the administrator.
 
+## E2-11: Reference files and format specification for `dkim`
+
+### Generated DKIM configuration (ticket E2-11, steps 1, 3 and 6)
+
+- `reference/generated/dkim/` now holds the generated signer configuration: `dkimpy-milter.conf`,
+  `keytable` and `signingtable`, with normalized formats (header comments, single ASCII space as
+  field separator, LF endings, final newline, no timestamps).
+- The normalized files were copied into the prototype (`prototype/config/dkim/`) and the full
+  scenario suite was re-run against them: **ALL SCENARIOS PASSED** (rc=0, ~8.4 min), including the
+  signing scenarios (21-24) → the generated files are byte-accurate enough for the prototype and
+  the milter keeps signing correctly with the normalized formats.
+
+### Keys volume layout (ticket E2-11, step 1 and 2)
+
+- Example layout in `reference/keys-layout/<domain>/<domain>.key` (names only, obviously not a
+  real key; final design `/data/config/dkim/<domain>/`).
+
+### DNS output text (ticket E2-11, step 1)
+
+- `reference/dns-output/<domain>.txt`: the DKIM TXT record text the admin interface shows for a
+  domain (per E2-10), built from the public key and the selector.
+
+### Static mta settings (ticket E2-11, step 5)
+
+- `reference/static/mta-dkim-settings.md`: the DKIM-relevant static `mta` settings — the
+  submission milter block (E2-05), no global milter and no port-25 milter (E2-05/E2-07), empty
+  `non_smtpd_milters` (E2-05), signature-preservation notes (E2-07).
+
+### Format specification and apply sequence (ticket E2-11, steps 3 and 4)
+
+- `reference/FORMAT.md` extended with the dkim generated files, keys volume, key idempotence,
+  DNS output text, empty state, DKIM validation rules, and the `dkim` rows of the apply sequence
+  table (from E2-09) plus the numbered domain-add/remove ordering rules.
+
+### Reference README (ticket E2-11, step 8)
+
+- Layout and generated-files map extended with the dkim items.
+
 ## Outputs
 
 - `dkim/Dockerfile`, `dkim/entrypoint.sh`, `prototype/config/dkim/dkimpy-milter.conf`,
@@ -607,7 +645,10 @@ trustworthy and ready for E2-05 (first end-to-end signed message through the mil
   in `docs/evidence/E2-09/`.
 - E2-10 additions: DKIM record texts and typical-mistake table, SPF/DMARC texts and DNS checklist,
   coexistence checks, evidence in `docs/evidence/E2-10/`.
+- E2-11 additions: generated signer configuration and formats, keys layout, DNS output texts,
+  static mta settings, extended FORMAT.md and apply sequence, full-suite re-run against the
+  normalized files (green).
 
 ## Next tickets
 
-- E2-11: Reference files and format specification for `dkim`.
+- E2-12: Automated scenarios and the CI/CD pipeline.

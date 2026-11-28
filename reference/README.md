@@ -21,8 +21,20 @@ reference/
 │   │   ├── recipient_bcc
 │   │   ├── relay_recipients
 │   │   └── sender_login
-│   └── dovecot/
-│       └── users
+│   ├── dovecot/
+│   │   └── users
+│   └── dkim/
+│       ├── dkimpy-milter.conf
+│       ├── keytable
+│       └── signingtable
+├── keys-layout/                    example of the keys volume (one folder per domain)
+│   ├── client.test/
+│   └── other.test/
+├── dns-output/                     the DKIM TXT record texts the admin interface shows
+│   ├── client.test.txt
+│   └── other.test.txt
+├── static/
+│   └── mta-dkim-settings.md        static mta settings required by the DKIM epic
 └── FORMAT.md                      format rules and apply sequence
 ```
 
@@ -48,6 +60,11 @@ reference/
 | `generated/postfix/relay_recipients` | Postfix (`relay_recipient_maps = texthash:/config/postfix/relay_recipients`) | mailbox fixtures |
 | `generated/postfix/sender_login` | Postfix (`sender_login_maps = texthash:/config/postfix/sender_login`) | mailbox fixtures |
 | `generated/dovecot/users` | Dovecot (passwd-file) | mailbox fixtures (SHA-512 crypt) |
+| `generated/dkim/dkimpy-milter.conf` | dkimpy-milter (signer) | `state/settings.toml` (DKIM selector, timeouts) + domains |
+| `generated/dkim/keytable` | dkimpy-milter (signer) | `state/mail.toml` domains + generated keys |
+| `generated/dkim/signingtable` | dkimpy-milter (signer) | `state/mail.toml` domains + generated keys |
+| `keys-layout/<domain>/<domain>.key` | dkim (signer) | keys created once by the admin service, never regenerated on re-apply |
+| `dns-output/<domain>.txt` | admin interface (display) | public keys generated with the domains (E2-10) |
 
 ## Snapshot tests
 

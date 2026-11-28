@@ -90,6 +90,57 @@ line, then its data lines (if any). The header comment blocks are exactly:
 # Internal mailbox domain "L" is copies.invalid; the separator is "^" (EPIC section 3.2/H3).
 ```
 
+### `generated/dkim/dkimpy-milter.conf`
+
+```
+# dkimpy-milter configuration - generated (Epic 2, ticket E2-11).
+#
+# Signing-only (Mode s): the milter signs mail from configured domains and
+# never verifies or adds Authentication-Results headers.
+```
+
+- Header comment block: as above (exact text), followed by a blank line and the
+  data lines (single ASCII space as separator, LF endings, final newline, no
+  timestamps):
+
+```
+Syslog yes
+SyslogFacility mail
+UMask 007
+Mode s
+Socket inet:8892
+PidFile /run/dkimpy-milter/dkimpy-milter.pid
+UserID dkimpy-milter
+InternalHosts 127.0.0.1
+KeyTable /config/dkim/keytable
+SigningTable /config/dkim/signingtable
+```
+
+- Data lines are `Name value` pairs; the signing-only mode and the table paths are
+  the fields that matter to the admin service.
+
+### `generated/dkim/keytable`
+
+```
+# Key table for the DKIM milter - generated (Epic 2, ticket E2-11).
+#
+# One line per signing key: <keyname> <signing-domain>:<selector>:<keyfile>
+```
+
+- Data lines: `<keyname> <signing-domain>:<selector>:<keyfile>`, one line per
+  signing domain, ordered by signing domain (byte-wise ascending).
+
+### `generated/dkim/signingtable`
+
+```
+# Signing table for the DKIM milter - generated (Epic 2, ticket E2-11).
+#
+# One line per sender domain: <sender-domain-pattern> <keyname>
+```
+
+- Data lines: `<sender-domain-pattern> <keyname>`, one line per sender domain,
+  ordered by sender domain (byte-wise ascending).
+
 ## Postfix generated files
 
 ### `generated/postfix/relay_domains`
@@ -147,6 +198,45 @@ line, then its data lines (if any). The header comment blocks are exactly:
 - Ordering: per mailbox, grouped by mailbox domain then local part (byte-wise);
   within a mailbox, login line precedes delivery line.
 
+## DKIM signing files and keys (`generated/dkim/`, `keys-layout/`, `dns-output/`)
+
+### Generated DKIM files (`generated/dkim/`)
+
+- `generated/dkim/dkimpy-milter.conf`, `generated/dkim/keytable` and
+  `generated/dkim/signingtable` are generated from the admin state (E2-11) and
+  mirror the hand-written prototype files of E2-02 once the fixture domains are
+  configured.
+- Regenerated on every apply: the milter configuration and both tables (pure
+  functions of state).
+- Created once and never regenerated: the private keys (see the keys volume below).
+
+### Keys volume layout (`reference/keys-layout/`)
+
+- Final layout: `/data/config/dkim/<domain>/` holding the private key and the
+  public record, one folder per signing domain (technical.md section 4.3).
+- Prototype layout: `prototype/keys/<domain>/<domain>.key`, bind-mounted
+  read-only into the `dkim` container at `/keys` (mounted `./prototype/keys:/keys:ro`).
+- Fixed file names per domain; private keys are mode 600 and readable only by the
+  signer (prototype: uid 100/gid 101 `dkimpy-milter`).
+
+### Key idempotence (E2-11)
+
+- The admin service creates a key only when the per-domain folder is missing and
+  never overwrites an existing key without an explicit administrator action. A
+  re-apply of the same state leaves the key files byte-identical (E2-11).
+
+### DNS output text (`reference/dns-output/`)
+
+- The text the admin interface shows for a domain (E2-10) is the TXT record built
+  from the public key and the selector: record name `<selector>._domainkey.<domain>`,
+  type TXT, value as one string, split into character strings of at most 255 octets
+  when longer (the test DNS service serves both forms equivalently).
+
+### Empty state (E2-09)
+
+- With no domains configured the generated signing configuration contains no
+  entries and the milter starts, listens and signs nothing (E2-09 decision).
+
 ## Empty-file case
 
 - All generated tables may be empty (first start of the finished system; the
@@ -181,9 +271,30 @@ line, then its data lines (if any). The header comment blocks are exactly:
   corrupt the plain-text files and log output; uppercase would break the
   byte-wise deterministic ordering and the case handling of the mail systems.
 
+## Validation rules for the DKIM values
+
+- Domain names: lower-case ASCII labels (alphanumerics and hyphen), not starting
+  or ending with a hyphen; reject uppercase and whitespace (E2-11).
+- Selector: 1-63 characters, alphanumeric plus hyphen, not starting or ending with
+  a hyphen; must differ from the selector used by `main` (E2-10).
+- No two domains map to the same key folder (E2-11).
+
 ## Apply sequence (distilled from ticket E1-09)
 
-Distilled from the E1-09 reload behavior and technical.md section 4.4:
+Distilled from the E1-09 reload behavior and technical.md section 4.4.
+
+### Numbered ordering rules (DKIM, from ticket E2-09)
+
+1. Generate and store the key (the admin service writes into the keys volume).
+2. Write the signer's configuration and restart `dkim` until healthy and verified.
+3. Only then write the Postfix and Dovecot files that let the domain's mailboxes
+   exist and send (the Epic 1 apply sequence).
+4. Show the administrator the DNS record to publish.
+
+For a domain removal, reverse the order (mailboxes and Postfix/Dovecot entries
+first, then the signer, then the key files last).
+
+### Apply sequence table
 
 | Kind of change | Files changed | Reload (container) | Verification |
 |---|---|---|---|
@@ -194,6 +305,9 @@ Distilled from the E1-09 reload behavior and technical.md section 4.4:
 | Submission / auth / rate-limit changes | `master.cf`, Postfix main settings | restart of `mta` for `master.cf`; `postfix reload` for main settings | `postfix check`, lookups, auth tests |
 | Dovecot mailbox added / password changed / removed | `generated/dovecot/users` | `doveadm reload` (imap) | `doveadm user`; `doveadm auth test` |
 | Bulk edit | all affected generated files above | per-kind reloads | per-kind verifications, once for the whole set |
+| DKIM domain added / removed | `generated/dkim/{signingtable,keytable}`, keys volume (`/data/config/dkim/<domain>/`) | restart of `dkim` | dkim healthy after restart; startup log lists the domain; end-to-end probe through port 587 (E2-09) |
+| DKIM key replaced (simple replacement, not rotation) | keys volume, `generated/dkim/keytable` | restart of `dkim` | dkim healthy; signing probe verifies with the new key; rollback = restore previous key file |
+| DKIM selector changed | `generated/dkim/dkimpy-milter.conf`, keys volume, DNS output | restart of `dkim`; publish new DNS records | restart healthy; probe signs with the new selector; warn that published records must be updated before the next delivery |
 
 ## Outputs
 

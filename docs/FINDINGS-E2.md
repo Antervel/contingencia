@@ -504,6 +504,51 @@ trustworthy and ready for E2-05 (first end-to-end signed message through the mil
 - E2-08 additions: failure scenarios (signer down -> clean fail, port 25 unaffected, restart ->
   signs again), evidence in `docs/evidence/E2-08/`.
 
+## E2-09: Applying key and domain changes (D9)
+
+### Add third domain -> signed with its own key (ticket E2-09, step 2)
+
+- Added `third.test` (key `thirdkey`, selector `backup`) to KeyTable/SigningTable and the
+  `backup._domainkey.third.test` TXT record; restarted `dns` + `dkim`; submitted via 587
+  (auth `alice@client.test`, From `user@third.test`) → signed with `d=third.test; s=backup` →
+  both independent verifiers **PASS** ✓.
+
+### Remove third domain -> no signing (ticket E2-09, step 3)
+
+- Removed the third domain (key, tables, DNS TXT, key file); restarted `dns` + `dkim`; submitted
+  the same From → no DKIM-Signature added → delivered unsigned ✓.
+
+### Result of hypothesis D9
+
+- **D9: PASS** — adding/removing a domain+key takes effect through the restart of the `dkim`
+  container (minimal action), with verification.
+
+## Outputs
+
+- `dkim/Dockerfile`, `dkim/entrypoint.sh`, `prototype/config/dkim/dkimpy-milter.conf`,
+  `prototype/config/dkim/rsyslog.conf`, `prototype/keys/`, `compose.yaml` (`dkim` service
+  added), this findings file.
+- E2-02 additions: chosen multi-domain configuration model written up here, hand-written
+  configuration for the two fixture domains (`prototype/config/dkim/`), evidence in
+  `docs/evidence/E2-02/`.
+- E2-03 additions: key generation/storage/permissions/selector findings, throwaway RSA-2048
+  keys for the fixture domains.
+- E2-04 additions: test DNS service (`dns`, profile `test`), independent verifier container
+  (`verify`, profile `test`), DKIM harness helpers, calibration evidence in
+  `docs/evidence/E2-04/`.
+- E2-05 additions: milter attached to the Postfix `submission` service only; first end-to-end
+  signed messages (alice `client.test`, carol `other.test`) with the independent harness;
+  wrong-key proof; Epic 1 suite regression; evidence in `docs/evidence/E2-05/`.
+- E2-06 additions: signing-policy scenarios (unconfigured domain → no signature; From-header
+  signing domain), message-content scenarios (HTML signed+verifies; tamper fails), evidence in
+  `docs/evidence/E2-06/`.
+- E2-07 additions: receiving/relaying scenarios (port 25 no signing; sender signature survives
+  relay; BCC copies), evidence in `docs/evidence/E2-07/`.
+- E2-08 additions: failure scenarios (signer down -> clean fail, port 25 unaffected, restart ->
+  signs again), evidence in `docs/evidence/E2-08/`.
+- E2-09 additions: key/domain add-remove scenarios (third domain signed then unsigned), evidence
+  in `docs/evidence/E2-09/`.
+
 ## Next tickets
 
-- E2-09: Applying key and domain changes.
+- E2-10: DNS records, SPF and DMARC suggestions, coexistence with `main`.

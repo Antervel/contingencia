@@ -16,6 +16,7 @@ const RC_TO = process.env.RC_TO || 'friend@outside.test';
 const RC_SUBJECT = process.env.RC_SUBJECT || 'E3-07 browser send test';
 const RC_BODY = process.env.RC_BODY || 'hello from browser';
 const IMAP_WAIT = parseInt(process.env.IMAP_WAIT || '0', 10);
+const ATTACH = process.env.ATTACH || '';
 
 const results = [];
 const log = (name, obj) => { results.push({ name, ...obj }); console.log(`RESULT ${name} ${JSON.stringify(obj)}`); };
@@ -55,6 +56,7 @@ const fillCompose = async () => {
   try { await page.fill('#_to', RC_TO); } catch (e) { console.log('fill _to failed', String(e)); }
   try { await page.fill('#compose-subject', RC_SUBJECT); } catch (e) { console.log('fill _subject failed', String(e)); }
   try { await page.fill('#composebody', RC_BODY); } catch (e) { console.log('fill body failed', String(e)); }
+  if (ATTACH) { try { await page.setInputFiles('#uploadformInput', ATTACH); } catch (e) { console.log('attach failed', String(e)); } }
   await page.waitForTimeout(1500);
 };
 
@@ -78,7 +80,7 @@ if (scenario === 'restart') {
       await page.waitForTimeout(1000);
       const t = await visibleText();
       if (t.includes('Message sent successfully')) { sentOk = true; break; }
-      if (t.includes('SMTP Error') || t.includes('Error') || t.includes('error') || t.includes('failed') || t.includes('Failed')) {
+      if (t.includes('SMTP Error') || t.includes('Error') || t.includes('error') || t.includes('failed') || t.includes('Failed') || t.includes('too large') || t.includes('exceeds') || t.includes('message size')) {
         errorText = t.slice(0, 1500); break;
       }
     }
@@ -101,7 +103,7 @@ if (scenario === 'restart') {
     await page.waitForTimeout(1000);
     const t = await visibleText();
     if (t.includes('Message sent successfully')) { sentOk = true; break; }
-    if (t.includes('SMTP Error') || t.includes('Error') || t.includes('error') || t.includes('failed') || t.includes('Failed')) {
+    if (t.includes('SMTP Error') || t.includes('Error') || t.includes('error') || t.includes('failed') || t.includes('Failed') || t.includes('too large') || t.includes('exceeds') || t.includes('message size')) {
       errorText = t.slice(0, 2000); break;
     }
   }

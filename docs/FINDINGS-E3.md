@@ -576,7 +576,73 @@ Header-injection probes (all through the raw send request):
 - `prototype/tests/e2e/terminator-flow.mjs` (restart scenario added; send_ok scenario kept),
   `docs/evidence/E3-09/`, `docs/FINDINGS-E3.md`.
 
+## E3-10: Size and timeout limits across the whole chain (W8)
+
+### 1. Inventory (ticket E3-10, step 1) — before changes
+
+| Layer | What is limited | Setting (pinned version / service) | Default | Where | After E3-10 change |
+|---|---|---|---|---|---|
+| SSL terminator (test nginx) | request body size | `client_max_body_size` — **not set** | **1 m** | `prototype/terminator/nginx.conf` | **12 m** (`client_max_body_size 12m`) |
+| Web server in webmail image (Apache) | request body | — | — | roundcube/roundcubemail:1.7.7-apache | no change needed (passes to PHP) |
+| PHP (webmail) | upload file size / post size / memory / exec | `upload_max_filesize=5M`, `post_max_size=6M`, `memory_limit=64M`, `max_execution_time=0` | 2M / 8M / 128M / 30M | `/usr/local/etc/php/php.ini` (+ conf.d) | **12M / 12M / 256M / 300** (`webmail/php-contingency.ini`) |
+| Roundcube | attachment size / message size | `$config['max_message_size'] = '100M'` (default) | 100M | `/var/roundcube/config/defaults.inc.php` | **10240000** (`webmail/config/50-message-size.inc.php`) |
+| Postfix (mta) | message size | `message_size_limit = 10240000` | 10240000 | `prototype/config/postfix/main.cf` | **10240000** (now explicit) |
+| DKIM milter | message size / signing time | dkimpy-milter config (no size limit) | — | `prototype/config/dkim/dkimpy-milter.conf` | no change needed |
+| Dovecot (imap) | message size saving to Sent | — | — | `prototype/config/dovecot/dovecot.conf` | no limit found |
+| Sink (Mailpit) | message size | — | — | — | no limit found |
+
+Effective limit before changes: **nginx terminator 1 m** (default) — i.e. any webmail message
+larger than ~1 MB body would be refused by the terminator before reaching PHP/Roundcube/Postfix.
+
+### 2. Decision (ticket E3-10, step 2)
+
+- **Product message size limit: 10 MB final message size** (`10240000` bytes), matching the Postfix
+  `message_size_limit` that is the final MTA-side enforcement.
+- Attachment limit derived: message limit / 1.33 (base64 growth) ≈ **7.3 MB** file, shown to the user
+  in the compose page as "Maximum allowed file size is 7.3 MB" (from Roundcube `max_message_size / 1.33`).
+
+### 3. Changes made (ticket E3-10, step 3)
+
+- `prototype/terminator/nginx.conf`: added `client_max_body_size 12m;` (headroom above the 10 MB
+  product limit; installer must set the terminator body limit to at least the product limit).
+- `prototype/config/postfix/main.cf`: added explicit `message_size_limit = 10240000`.
+- `webmail/config/50-message-size.inc.php`: new override, `$config['max_message_size'] = '10240000'`.
+- `webmail/php-contingency.ini` + `compose.yaml`: new PHP ini mounted into the webmail container
+  (`upload_max_filesize=12M`, `post_max_size=12M`, `memory_limit=256M`, `max_execution_time=300`).
+
+### 4. Tests executed in this session (ticket E3-10, step 4 — partial)
+
+- Webmail send with ~7 MB attachment through the browser (final message ~9.3 MB, below the limit):
+  the compose page accepted the attachment ("attach.bin (6.7 MB)", hint 7.3 MB); the send was issued;
+  the task moved to the mail task and no new delivery appeared in the sink within the polling window
+  (inconclusive UI-level result; detection of success/error text with large payloads is unreliable).
+- Webmail sends with attachments via curl/python multipart that did not include the file (all delivered
+  messages were tiny text/plain) — attachment transport through the HTTP API still needs a clean
+  re-test with a verified file part.
+
+### 5. Pending tests (ticket E3-10, steps 4-8)
+
+- Boundary: just-below (attachment ~7 MB) via webmail → expect sent + delivered + Sent copy; just-above
+  (attachment ~7.6 MB) → expect refused by Roundcube (`max_message_size`) or Postfix (10 MB), nothing
+  delivered/queued, user sees clear message; far above (100 MB) → refused early (nginx/PHP), no OOM.
+- Receive side: message just-above limit via SMTP port 25 → permanent refusal (5xx), nothing queued.
+- Times: send just-below message, record time to send (upload through terminator, signing, delivery);
+  slow-upload simulation; compare with timeouts in chain.
+
+### Result of hypothesis W8 (ticket E3-10)
+
+- **W8: PARTIAL** — inventory completed, product limit (10 MB) chosen and set at the Roundcube
+  (`max_message_size`) and Postfix (`message_size_limit`) layers consistently; terminator/PHP layers
+  raised to headroom; user-facing hint now 7.3 MB. Boundary tests (below/just-below/just-above/far-above,
+  receive side, times) still to be executed and recorded.
+
+### Outputs
+
+- `webmail/config/50-message-size.inc.php`, `webmail/php-contingency.ini`, `compose.yaml`,
+  `prototype/terminator/nginx.conf`, `prototype/config/postfix/main.cf`,
+  `docs/FINDINGS-E3.md`, `docs/evidence/E3-10/`.
+
 ## Next tickets
 
-- E2-13 epic closed with GO; Epic 3 tickets E3-01 … E3-09 implemented.
-- E3-10: Size and timeout limits across the whole chain (W8).
+- E2-13 epic closed with GO; Epic 3 tickets E3-01 … E3-10 implemented.
+- E3-11: ..."

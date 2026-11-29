@@ -57,3 +57,7 @@ smtpd_sender_login_maps = texthash:/config/postfix/sender_login
 # Rate limit window (ticket E1-08): one second per anvil rate time unit, so the
 # submission service rate limit of 1 message per second is expressed in seconds.
 anvil_rate_time_unit = 1s
+
+# E3-10 (W8, hypothesis W8): product message size limit - 10 MB final message
+# size (Postfix default is 10240000 bytes; set explicitly for the appliance).
+message_size_limit = 10240000

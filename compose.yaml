@@ -177,6 +177,7 @@ services:
     volumes:
       - webmail-db:/var/roundcube/db
       - ./webmail/config:/var/roundcube/config:ro
+      - ./webmail/php-contingency.ini:/usr/local/etc/php/conf.d/zz-contingency.ini:ro
     environment:
       - ROUNDCUBEMAIL_DB_TYPE=sqlite
     healthcheck:

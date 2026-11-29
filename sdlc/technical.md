@@ -41,7 +41,7 @@ Internal-only traffic on the private network:
 
 None of these ports are published to the host.
 
-**Web TLS is not handled here.** The external SSL terminator forwards plain HTTP to `webmail` and sets `X-Forwarded-Proto`. Roundcube must treat the session as HTTPS (secure cookies, correct links), which means trusting the terminator's address as a proxy **(verify the exact Roundcube setting)**. Port 80 must be reachable only from the terminator, because logins cross that hop in clear text.
+**Web TLS is not handled here.** The external SSL terminator forwards plain HTTP to `webmail` and sets `X-Forwarded-Proto`. Roundcube must treat the session as HTTPS (secure cookies, correct links), which means trusting the terminator's address as a proxy. Confirmed in Epic 3 (E3-02): the proxy whitelist (`proxy_whitelist`) in the mounted `webmail/config/20-proxy.inc.php` is set to the terminator address, so the forwarded headers are honored and the session is treated as secure. Port 80 must be reachable only from the terminator, because logins cross that hop in clear text.
 
 **Mail TLS is still needed.** The terminator does not cover SMTP, so `mta` needs a certificate and key for STARTTLS on port 25. The installer mounts them read-only into `mta`; no other container needs them.
 
@@ -72,6 +72,7 @@ So the same Maildir answers to both names. No SQL and no Dovecot-side tricks are
 - `smtpd_sender_login_maps` (generated) lets `a@something.com` use only that sender. `reject_sender_login_mismatch` enforces it.
 - The DKIM milter is attached to the **submission service only** (in `master.cf`), not to port 25. Relayed mail to `main` is never signed. The milter runs in **signing-only** mode and is configured with `milter_default_action = tempfail` (signer unreachable → submission temporarily fails, so nothing is ever sent unsigned), `milter_protocol = 6`, `milter_connect_timeout = 10s`, `milter_command_timeout = 10s`, `milter_content_timeout = 60s`, and an empty `non_smtpd_milters` (locally generated mail, such as bounces, is not signed). All of these are effective for the `submission` service only, confirmed with `postconf -P`; port 25 carries no milter (E2-05, E2-07, E2-12 scenario 28).
 - **Rate limit: 1 message per second** on submission. Webmail submits every user's mail from the same container address, so Postfix's per-client limit (anvil) would apply to all users **combined**, not per user. That is the v1 behavior: a sustained rate above one message per second from webmail is slowed down, which is enough to stop a compromised mailbox from sending bulk spam. A true per-sender limit would need a separate policy service, and is left for later. The limit applies to submission only, never to mail received on port 25 **(verify the exact anvil settings, which count messages per time window)**.
+- **Webmail sender identity lock:** Roundcube is configured with `identities_level = 4` (`webmail/config/30-identity.inc.php`), so a user can only send with their own identity; Postfix additionally enforces `smtpd_sender_login_maps` / `reject_sender_login_mismatch` on submission (E3-06, E3-05).
 
 ### 3.4 DKIM (`dkim`)
 
@@ -177,13 +178,17 @@ Deleting a mailbox or domain removes its Maildir directories by running a comman
 
 ## 5. Webmail configuration (`webmail`)
 
-- Official Roundcube image, SQLite on a persistent volume.
-- Settings come from the image's environment variables plus one small mounted config file for things the variables don't cover **(verify which)**:
-  - IMAP host `imap`, SMTP host `mta` port 587
-  - SMTP username and password are the login credentials (`%u` and `%p`)
-  - login with the full address, no domain suffixing
-  - trusted proxy address of the SSL terminator, so forwarded-protocol headers are honored
-- Plugins are kept to a minimum.
+- Official Roundcube image, SQLite on a persistent volume (`webmail-db`).
+- Settings come from the mounted configuration folder `./webmail/config/` → `/var/roundcube/config/` (read-only), from one mounted PHP ini (`webmail/php-contingency.ini` → `/usr/local/etc/php/conf.d/zz-contingency.ini`) and from the image environment (`ROUNDCUBEMAIL_DB_TYPE=sqlite`); no webmail Dockerfile exists (E3-01, E3-10).
+  - IMAP host `imap`, SMTP host `mta` port 587; SMTP username and password are the login credentials (`%u`/`%p`).
+  - Login with the full address, no domain suffixing (`login_lc = 2`).
+  - Trusted proxy address of the SSL terminator, so forwarded-protocol headers are honored.
+  - Session lifetime 1440 min, login rate limit 3/min, product info shown (E3-03/E3-08).
+  - Security: remote content blocked (`show_images = 0`), `x_frame_options = 'sameorigin'`, `http_received_header = false` (E3-08).
+  - Identity lock: `identities_level = 4` (E3-06).
+  - Feature set: no plugins, spellcheck off (E3-08).
+  - Message size: `max_message_size = '10240000'` (final message limit 10 MB, attachment limit ≈ 7.3 MB), Postfix `message_size_limit = 10240000`; PHP `upload_max_filesize=12M`, `post_max_size=12M`; terminator `client_max_body_size 12m` (E3-10).
+- The image is pinned by digest; it is pulled and tested, not built (E3-01/E3-12).
 
 ## 6. Repository layout and volumes
 

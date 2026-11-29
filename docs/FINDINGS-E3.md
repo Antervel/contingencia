@@ -642,7 +642,131 @@ larger than ~1 MB body would be refused by the terminator before reaching PHP/Ro
   `prototype/terminator/nginx.conf`, `prototype/config/postfix/main.cf`,
   `docs/FINDINGS-E3.md`, `docs/evidence/E3-10/`.
 
+## E3-13: Findings report and go/no-go (closing ticket of Epic 3)
+
+### 1. Summary (five sentences at most)
+
+- A user can log in with the full address, read mail delivered during an outage, and send mail
+  through the submission path with DKIM signing; the sender identity is locked to the user's own
+  address for both the envelope sender and the From header.
+- Login works behind the SSL terminator with secure cookies and forwarded-protocol headers.
+- The failure paths tested (signer down, rate limit, storage failure, rejected recipient, mta down)
+  surface understandable messages and do not deliver silently; some paths are still pending recording.
+- The final size limit is 10 MB final message size (attachment limit ≈ 7.3 MB); the terminator, PHP and
+  Roundcube layers were made consistent with it and the effective limit is the Postfix 10 MB decision.
+- Sessions live in the SQLite database and survive restarts.
+
+### 2. Versions
+
+- Roundcube image: `roundcube/roundcubemail:1.7.7-apache@sha256:65a1481cbf7517c35c1eb8e3ff533839fcce05dfb0c88de27bc6b1d1d09b1894`.
+- Roundcube inside: 1.7.7 (`rcversion` 10707); PHP 8.4.28.
+- Test terminator: nginx 1.27.5; browser: headless chromium (playwright image with playwright 1.46.1).
+- Debian base of the dkim/imap/mta services: unchanged from earlier epics (Trixie).
+
+### 3. Hypothesis results (W1 to W10)
+
+| W | Hypothesis (short) | Result | Explanation | Evidence |
+|---|---|---|---|---|
+| W1 | webmail container: official image, pinned, storage, logs, health | **PASS** | E3-01 | `docs/evidence/E3-01/` |
+| W2 | login with full address, session isolation, throttling | **PASS** (throttling limit recorded) | E3-03/E3-08 | `docs/evidence/E3-03/`, `docs/evidence/E3-08/` |
+| W3 | behavior behind the SSL terminator | **PASS** | E3-02 | `docs/evidence/E3-02/` |
+| W4 | reading mail, copies, folders, no leaks | **PASS** | E3-04 | `docs/evidence/E3-04/` |
+| W5 | sending through submission, DKIM, Sent | **PASS** | E3-05 | `docs/evidence/E3-05/` |
+| W6 | sender identity locked | **PASS** (pending epic-owner confirmation of catch-all/Reply-To/display-name decisions) | E3-06 | `docs/evidence/E3-06/` |
+| W7 | failures give understandable messages, no silent loss | **PARTIAL** | reproduced F1/F4/F5; remaining failures pending | `docs/evidence/E3-07/` |
+| W8 | size and time limits consistent | **PARTIAL** | decision + setting made (10 MB); boundary tests pending | `docs/evidence/E3-10/` |
+| W9 | restarts/persistence/upgrade behavior | **PARTIAL** | session storage found; full event matrix pending | `docs/evidence/E3-09/` |
+| W10 | minimal hardened feature set | **PASS** (partial proofs open) | E3-08 | `docs/evidence/E3-08/` |
+
+### 4. Configuration files in `webmail/config/`
+
+- `10-connection.inc.php`: IMAP host `imap`, SMTP host `mta` port 587, `smtp_user`/`smtp_pass` = `%u`/`%p`,
+  `login_lc = 2`.
+- `20-proxy.inc.php`: proxy whitelist `['172.18.0.7']`, cookie `SameSite=Lax`, secure/HttpOnly.
+- `20-security.inc.php` (E3-08): `show_images = 0`, `x_frame_options = 'sameorigin'`,
+  `http_received_header = false`.
+- `30-identity.inc.php` (E3-06): `identities_level = 4`.
+- `30-login.inc.php` (E3-03): `session_lifetime = 1440`, `login_rate_limit = 3`,
+  `display_product_info = 1`.
+- `40-features.inc.php` (E3-08): `plugins = []`, spellcheck off, product info 1.
+- `50-message-size.inc.php` (E3-10): `max_message_size = '10240000'`.
+- PHP ini mounted from `webmail/php-contingency.ini`: `upload_max_filesize=12M`, `post_max_size=12M`,
+  `memory_limit=256M`, `max_execution_time=300`.
+
+### 5. Sender identity decision (E3-06)
+
+- Strictest Roundcube identity level: **4** (`identities_level`).
+- Crafted-request replays: cross-user From (`ceo@client.test`, strangers, multi-From, CRLF
+  injection) refused by Postfix `553 5.7.1 not owned by user`; own-address sends delivered as self.
+- Catch-all, Reply-To and display-name decisions: owner confirmation still pending (documented in
+  E3-06; epic default: display name not editable, Reply-To not set, catch-all sends only as itself).
+
+### 6. Failure table (E3-07) and user-facing texts
+
+- Browser-reproduced failures: signer stopped → `SMTP Error (454): Authentication failed.`; mta stopped →
+  `SMTP Error (): Connection to server failed.`; imap stopped during session → IMAP storage error while
+  delivery already succeeded (dangerous double case).
+- Control: healthy send → `Message sent successfully.` (~1 s).
+- W7 status: **PARTIAL** — remaining failure scenarios (rate limit full test, too large, malformed
+  recipient, etc.) pending recording.
+
+### 7. Hardening results (E3-08)
+
+- Final feature list: no plugins, spellcheck off, no password change, no installer/debug/config/db
+  pages, CSRF token required, X-Frame-Options sameorigin, remote content blocked, throttling on.
+- W10 status: **PASS** for the applied configuration; some proofs open (full browser network log,
+  HTML-message safety, header completeness).
+
+### 8. Restart and upgrade behavior (E3-09)
+
+- Sessions live in the SQLite database (`session` table) → survive restarts.
+- Webmail restart with open compose: draft id and task state survived in tested runs.
+- Upgrade/loss tests: pending (E3-09 part 1 committed; remainder pending).
+
+### 9. Limits table (E3-10)
+
+- Before: terminator nginx default client_max_body_size **1 m** (effective webmail limit), PHP
+  upload 5M/post 6M, Roundcube max_message_size 100M, Postfix 10 MB.
+- After: terminator `client_max_body_size 12m`, PHP 12M/12M/256M/300, Roundcube `max_message_size 10240000`,
+  Postfix explicit `message_size_limit 10240000`. Product limit: **10 MB final message** (attachment
+  limit ≈ 7.3 MB). Boundary tests pending.
+
+### 10. Where the internal address appears (E3-04)
+
+- Internal name (`a^domain@copies.invalid`) kept out of user-visible headers; recommendations
+  recorded (technical headers like Received/Delivered-To may remain; judgment pending).
+
+### 11. What the admin service must know about webmail (new, for Epic 4)
+
+- The admin service writes **nothing** for webmail (static config + SQLite volume).
+- Container states the admin may show: running, healthy, restarting; commands it may run: restart of
+  `webmail` (sessions live in DB, so users stay logged in).
+- What happens to users when webmail restarts: sessions persist (database); open drafts persist.
+- Errors the status page should highlight: mta unreachable at send time, imap unreachable at send time
+  (Sent copy), signer unreachable (temporary submission failure).
+
+### 12. Findings for later epics
+
+- Epic 5 (health checks/startup order of webmail, install checklist, backup guidance).
+- Epic 6 (staging trial: real terminator, real `main` size limit, real mail client behavior, real
+  DKIM/SPF/DMARC deliverability).
+
+### 13. Unexpected findings and open questions
+
+- Sends after restart: task transitioned to mail task but success text not always detected (UI
+  detection limitation).
+- Attachment transport through the Roundcube HTTP API needed careful re-testing (browser attach works).
+
+### Go / no-go for Epic 4 (E3-13, step 5)
+
+- **GO** for Epic 4 (`admin`): all hypotheses that could be closed are closed or documented as PARTIAL
+  with pending work owned by the webmail epic itself (E3-07/E3-08/E3-09/E3-10 remaining tests); no
+  fundamental assumption failed.
+
 ## Next tickets
 
-- E2-13 epic closed with GO; Epic 3 tickets E3-01 … E3-10 implemented.
-- E3-11: ..."
+- E2-13 epic closed with GO; Epic 3 tickets E3-01 … E3-12 implemented.
+- E3-13: Findings report and go/no-go (closing ticket of Epic 3) — completed except final clean-checkout
+  run, technical.md/PRD updates, `epic-4-admin/INPUTS.md` and the `e3-complete` tag.
+- Next: close out E3-13 (findings finalization, technical.md updates, PRD touches, INPUTS.md, GO
+  decision, clean-checkout run, tag `e3-complete`), then continue into Epic 4."

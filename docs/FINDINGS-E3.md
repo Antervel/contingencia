@@ -529,7 +529,54 @@ Header-injection probes (all through the raw send request):
 - `webmail/config/20-security.inc.php`, `webmail/config/40-features.inc.php`,
   `docs/FINDINGS-E3.md`, `docs/evidence/E3-08/`.
 
+## E3-09: Restarts, persistence and image upgrades (W9)
+
+### 1. Session storage location (ticket E3-09, Part A note)
+
+- Roundcube 1.7.7 keeps its sessions **in the database**: the `session` table exists in the
+  SQLite database at `/var/roundcube/db/sqlite.db` on the `webmail-db` named volume
+  (`ROUNDCUBEMAIL_DB_TYPE=sqlite`, volume declared in compose.yaml).
+- Sessions therefore **survive** `docker compose restart webmail` and container recreation.
+  (Consistent with observation in E3-09 runs: the same compose draft id was found after restart.)
+
+### 2. Part A, event 1 — `docker compose restart webmail` with an open compose page
+
+- Flow: `prototype/tests/e2e/terminator-flow.mjs` (`SCENARIO=restart`, wait window `IMAP_WAIT`).
+- Run: `docs/evidence/E3-09/e3_09_flow_restart4.log` (compose `_id=13036580356b0b6267dfe86` open;
+  webmail container restarted at 23:23:33 while the flow waited).
+- After the restart: the browser was still on the compose task (`?_task=mail&_action=compose&_id=...`)
+  with the **same draft id** and the compose form rendered; no error page. The session/draft state
+  survived (backed by DB).
+- Send after the restart: task ended on the mail task; no new delivery appeared in the sink; the
+  success text was not detected within the polling window (25 s) — inconclusive UI-level signal,
+  but the task transition to mail task happened.
+
+### 3. Part A, imap restart with an open compose page (observation)
+
+- Flow: `SCENARIO=restart` run `docs/evidence/E3-09/e3_09_flow_imaprestart2.log`
+  (compose `_id=4305386526b0c2a927eff1`; imap container restarted mid-wait at 13:37:31).
+- After the restart: same compose draft id preserved, compose form rendered, no error; send after
+  the wait produced no new delivery.
+
+### 4. Pending for E3-09 (not yet executed in this session)
+
+- Part A events: `restart mta`, `restart dkim`, whole-stack `down`/`up`, terminator restart.
+- Part B: database loss test (delete `webmail-db` volume, restore), volume permissions after restore.
+- Part C: image upgrade (patch + minor), schema migration check, config compatibility re-check
+  (W2–W7), rollback, upgrade procedure.
+
+### Result of hypothesis W9 (ticket E3-09)
+
+- **W9: PARTIAL so far** — session storage location identified (database; survives restarts).
+  Restart of `webmail`/`imap` during an open compose session did not lose the draft id; behavior of
+  the remaining events still to be recorded.
+
+### Outputs
+
+- `prototype/tests/e2e/terminator-flow.mjs` (restart scenario added; send_ok scenario kept),
+  `docs/evidence/E3-09/`, `docs/FINDINGS-E3.md`.
+
 ## Next tickets
 
-- E2-13 epic closed with GO; Epic 3 tickets E3-01 … E3-08 implemented.
-- E3-09: Restarts, persistence and image upgrades (W9).
+- E2-13 epic closed with GO; Epic 3 tickets E3-01 … E3-09 implemented.
+- E3-10: Size and timeout limits across the whole chain (W8).

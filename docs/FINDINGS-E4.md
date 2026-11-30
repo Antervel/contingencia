@@ -107,3 +107,50 @@ their sections here.
 
 - `admin/` skeleton, `admin/Dockerfile`, `admin/DEPENDENCIES.md`, `admin/README.md`,
   Compose changes, extended workflow, image size and build times in `docs/FINDINGS-E4.md`.
+
+## E4-02: State model, validation and safe file handling (part 1)
+
+### 1. Part 1 scope (ticket E4-02, part 1)
+
+- Implemented the pure state model and validation: `Settings`, `Mail`, `Domain`,
+  `Mailbox`, `StateError`, `SCHEMA_VERSION = 1`, `CATCH_ALL_LOCAL_PART = "_catchall"`,
+  limits (`MAX_DOMAINS = 20`, `MAX_MAILBOXES = 1000`, `MAX_NAME_LENGTH = 253`,
+  `MAX_LABEL_LENGTH = 63`, `MAX_LOCAL_PART_LENGTH = 64`) and the validators
+  (`is_valid_host_name`, `is_valid_domain_name`, `is_valid_dkim_selector`,
+  `is_valid_local_part`).
+- Validation implemented for: settings (schema version, queue lifetime 1-36500 days,
+  submission rate limit > 0, admin password hash, public hostname, main address, internal
+  domain L, DKIM selector); mail state (domain rules, no domain equal to L / ending in
+  `.invalid` / equal to the public hostname, mailbox local part rules, reserved catch-all,
+  duplicates case-insensitive, mailbox/domain limits).
+- Whole-state invariants: `Mail::validate(&self, settings)` checks the domain list as a
+  whole (count limits); `Domain::validate(&self, settings)` checks one domain with its
+  mailboxes.
+
+### 2. Decisions taken in part 1
+
+- Chosen epic limits (open decisions of E4, ticket E4-01/EPIC): maximum **20 domains**
+  and **1000 mailboxes**; queue lifetime maximum **36500 days** (100 years); mailbox local
+  part maximum **64 characters**.
+- `main` is validated as a host name (not necessarily a multi-label domain), which accepts
+  the fixture value `main`; the internal domain L must be a domain name (two labels).
+- The module carries `#![allow(dead_code)]` for the part-1 API surface consumed by the tests
+  and by the upcoming parts (reading, writing, operations).
+
+### 3. Tests (ticket E4-02, part 1)
+
+- 18 unit tests in `admin/src/state/mod.rs`; all pass, including the invalid-input rules
+  (uppercase, labels, suffixes, duplicates, catch-all, numbers, selector).
+
+### 4. Result
+
+- E4-02 part 1 done and green in the fast stage (`cargo fmt --check` OK, `cargo clippy
+  --all-targets -- -D warnings` OK, `cargo test` 18 passed).
+
+### Outputs
+
+- `admin/src/state/`, the findings for E4-02 part 1 in `docs/FINDINGS-E4.md`.
+
+## Next tickets
+
+- E4-02 part 2: reading (and later parts 3-4: writing and operations).

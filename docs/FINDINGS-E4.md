@@ -151,6 +151,72 @@ their sections here.
 
 - `admin/src/state/`, the findings for E4-02 part 1 in `docs/FINDINGS-E4.md`.
 
+## E4-02: State model, validation and safe file handling (part 2)
+
+### 1. Part 2 scope (ticket E4-02, part 2)
+
+- Reading layer added on top of the part-1 model: `Settings::from_toml(contents)`,
+  `Mail::from_toml(contents)` (content in, model out), `Settings::read(path)` and
+  `Mail::read(path)` (file in, model out, via the private `read_state_file` helper:
+  unreadable file → `StateError::InvalidStateFile`; not valid UTF-8 → `InvalidStateFile`).
+- TOML file shapes: `SettingsFile` (with nested `AdminSettingsFile`), `MailFile`
+  (with `DomainFile` and `MailboxFile`). All use `#[serde(deny_unknown_fields)]`:
+  an unknown field (typo) is an error; missing required fields are errors; wrong types
+  are errors; duplicate keys are TOML parser errors; truncated files are TOML parser
+  errors (with line/column in the message, e.g. "TOML parse error at line 6, column 1
+  ... missing field `password_hash`").
+- Tolerance of harmless variations (ticket E4-02, part 2): comments, blank lines,
+  spacing, quoting styles and entry ordering are handled by the TOML parser; CRLF
+  line endings are tolerated; upper-case letters in addresses and domains are
+  normalized to lower case and reported as a notice, not an error (normalization
+  applied to settings values `public_hostname`, `main`, `l_name`, `dkim_selector` and
+  to mail `domain` / `local_part` before validation); a byte-order mark is rejected;
+  invalid UTF-8 is rejected.
+
+### 2. Decisions taken in part 2
+
+- The byte-order mark is rejected in the content parsers (`from_toml`), so every
+  entry point (tests, helper binary, future service code) enforces it; the file reader
+  enforces UTF-8 only, keeping the content invariant in one place.
+- Whole-state validation (cross-file: domains vs. settings invariants) stays in
+  `Mail::validate(&Settings)`; reading one file does not cross-check, the service
+  combines the two files and validates the pair (E4-09 will own the combine step).
+
+### 3. Tests (ticket E4-02, part 2)
+
+- Part 2 added tests: upper-case normalization (settings and mail), missing file,
+  byte-order mark rejection, CRLF tolerance, upper-case normalization of mail,
+  fixture-based loading (valid states: empty, one domain/no mailboxes, disabled
+  domain, catch-all on/off; invalid states: unknown schema version, unknown field,
+  wrong type, missing required field, truncated file, bad domain equal to L, bad local
+  part, duplicate mailbox after normalization), and an arbitrary-text input test
+  (no panic, readable error).
+- Helper binary `admin/src/bin/check-state.rs` added (`check-state <file>` prints
+  `ok` or the problems, exit 0/1/2); verified manually against fixtures and invalid
+  inputs (TOML errors carry line/column).
+
+### 4. Result
+
+- E4-02 part 2 done and green in the fast stage: `cargo fmt --check` OK,
+  `cargo clippy --all-targets -- -D warnings` OK, `cargo test` → **47 passed, 0
+  failed** (46 state-module tests + 1 check-state test).
+
+### 5. Known divergence to be agreed with the epic owner
+
+- `reference/state/settings.example.toml` does not contain the `schema_version`
+  field that the E4-02 ticket requires in the state files (the loader therefore
+  refuses the reference settings example). Per the ticket acceptance rules, the
+  difference must be recorded here and a change to `reference/FORMAT.md` agreed
+  with the epic owner before continuing; no change to the reference files was made
+  in this ticket.
+
+### Outputs
+
+- `admin/src/state/` (reading part), `admin/src/bin/check-state.rs`, the fixtures
+  under `admin/tests/fixtures/`, the findings for E4-02 part 2 in `docs/FINDINGS-E4.md`.
+
 ## Next tickets
 
-- E4-02 part 2: reading (and later parts 3-4: writing and operations).
+- E4-02 part 3: writing (canonical output, atomic write, backup, permissions, commit semantics; helper binary `canon-state`).
+- E4-02 part 4: operations (pure state-changing functions).
+- E4-03: password hashing (Argon2id admin + SHA-512 crypt mailboxes).

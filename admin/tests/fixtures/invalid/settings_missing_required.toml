@@ -1,0 +1,10 @@
+schema_version = 1
+public_hostname = "backup.client.test"
+main = "main"
+l_name = "copies.invalid"
+queue_lifetime_days = 100
+accept_any_recipient = true
+dkim_selector = "contingency"
+
+[admin]
+password_hash = "$6$somehash"

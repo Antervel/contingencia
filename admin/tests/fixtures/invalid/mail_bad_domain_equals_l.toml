@@ -1,0 +1,4 @@
+[[domains]]
+domain = "copies.invalid"
+enabled = true
+catch_all = false

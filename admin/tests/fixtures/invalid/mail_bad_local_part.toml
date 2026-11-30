@@ -1,0 +1,8 @@
+[[domains]]
+domain = "client.test"
+enabled = true
+catch_all = false
+
+[[domains.mailboxes]]
+local_part = "ali^ce"
+password_hash = "$6$alice"

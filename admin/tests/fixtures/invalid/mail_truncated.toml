@@ -1,0 +1,7 @@
+[[domains]]
+domain = "client.test"
+enabled = true
+catch_all = true
+
+[[domains.mailboxes]]
+local_part = "alice"

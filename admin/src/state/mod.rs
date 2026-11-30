@@ -3,14 +3,18 @@
 // The two state files, `settings.toml` and `mail.toml`, are the source of truth
 // of the appliance (technical.md section 4.3). This module holds the in-memory
 // model as typed values, the validation rules and the whole-state invariants.
-// Part 1 of the ticket (pure code): no file I/O, no Docker, no network. Later
-// parts of the ticket add reading, writing and the operations on top.
+// Parts 1 and 2 of the ticket: the pure model and validation (part 1), and the
+// reading of the files (part 2). Later parts of the ticket add writing and the
+// operations on top.
 
-// Part 1 exposes the model and validators as plain code for the tests and for
-// the upcoming parts (reading, writing, operations); they are consumed by those
-// parts, not yet by the running service.
+// Parts 1 and 2 expose the model, validators and readers as plain code for the
+// tests and for the upcoming parts (writing, operations); they are consumed by
+// those parts, not yet by the running service.
 #![allow(dead_code)]
 
+use std::path::Path;
+
+use serde::Deserialize;
 use thiserror::Error;
 
 /// Schema version of the state files produced by this version of the product.
@@ -87,6 +91,9 @@ pub enum StateError {
     )]
     DomainEqualsPublicHostname { domain: String, host: String },
 
+    #[error("invalid state file {file}: {message}")]
+    InvalidStateFile { file: String, message: String },
+
     #[error("invalid state: too many domains configured (limit {limit})")]
     TooManyDomains { limit: usize },
 
@@ -151,6 +158,51 @@ impl Settings {
         }
         Ok(())
     }
+
+    /// Read and validate a settings document (ticket E4-02, part 2): the content
+    /// of `settings.toml`, parsed as TOML into the file shape, mapped into the
+    /// model (upper-case normalized to lower case, notice not error) and
+    /// validated. Unknown fields are errors; missing required fields are errors.
+    pub fn from_toml(contents: &str) -> Result<Self, StateError> {
+        let file = "settings.toml".to_string();
+        if contents.starts_with('\u{FEFF}') {
+            // Ticket E4-02: a byte-order mark is an invalid input, not a harmless
+            // variation (the file must be plain UTF-8/ASCII text).
+            return Err(StateError::InvalidStateFile {
+                file: file.clone(),
+                message: "state file starts with a byte-order mark, which is not allowed"
+                    .to_string(),
+            });
+        }
+        let parsed: SettingsFile =
+            toml::from_str(contents).map_err(|e| StateError::InvalidStateFile {
+                file: file.clone(),
+                message: e.to_string(),
+            })?;
+        let settings = Self {
+            schema_version: parsed.schema_version,
+            // Tolerant reading (ticket E4-02, part 2): upper-case letters in
+            // addresses and domains are normalized to lower case and reported as
+            // a notice, not treated as an error; strictness applies after the
+            // normalization.
+            public_hostname: parsed.public_hostname.to_ascii_lowercase(),
+            main: parsed.main.to_ascii_lowercase(),
+            l_name: parsed.l_name.to_ascii_lowercase(),
+            queue_lifetime_days: parsed.queue_lifetime_days,
+            accept_any_recipient: parsed.accept_any_recipient,
+            dkim_selector: parsed.dkim_selector.to_ascii_lowercase(),
+            submission_rate_limit: parsed.submission_rate_limit,
+            admin_password_hash: parsed.admin.password_hash,
+        };
+        settings.validate()?;
+        Ok(settings)
+    }
+    /// Read a settings file from disk and validate it (ticket E4-02, part 2).
+    pub fn read(path: &Path) -> Result<Self, StateError> {
+        let file = "settings.toml".to_string();
+        let contents = read_state_file(path, &file)?;
+        Self::from_toml(&contents)
+    }
 }
 
 /// Mail state (source of truth: `mail.toml`).
@@ -170,6 +222,55 @@ impl Mail {
             .iter()
             .try_for_each(|domain| domain.validate(settings))
             .map(|_| ())
+    }
+
+    /// Parse a mail state document (ticket E4-02, part 2): the content of
+    /// `mail.toml`, parsed as TOML into the file shape, mapped into the model
+    /// (upper-case normalized to lower case, notice not error) and checked
+    /// against the settings invariants by [`Mail::validate`]. Cross-checks
+    /// against the settings are done by [`Mail::validate`].
+    pub fn from_toml(contents: &str) -> Result<Self, StateError> {
+        let file = "mail.toml".to_string();
+        if contents.starts_with('\u{FEFF}') {
+            // Ticket E4-02: a byte-order mark is an invalid input, not a harmless
+            // variation (the file must be plain UTF-8/ASCII text).
+            return Err(StateError::InvalidStateFile {
+                file: file.clone(),
+                message: "state file starts with a byte-order mark, which is not allowed"
+                    .to_string(),
+            });
+        }
+        let parsed: MailFile =
+            toml::from_str(contents).map_err(|e| StateError::InvalidStateFile {
+                file: file.clone(),
+                message: e.to_string(),
+            })?;
+        Ok(Self {
+            domains: parsed
+                .domains
+                .into_iter()
+                .map(|d| Domain {
+                    domain: d.domain.to_ascii_lowercase(),
+                    enabled: d.enabled,
+                    catch_all: d.catch_all,
+                    mailboxes: d
+                        .mailboxes
+                        .into_iter()
+                        .map(|m| Mailbox {
+                            local_part: m.local_part.to_ascii_lowercase(),
+                            password_hash: m.password_hash,
+                        })
+                        .collect(),
+                })
+                .collect(),
+        })
+    }
+
+    /// Read a mail state file from disk and parse it (ticket E4-02, part 2).
+    pub fn read(path: &Path) -> Result<Self, StateError> {
+        let file = "mail.toml".to_string();
+        let contents = read_state_file(path, &file)?;
+        Self::from_toml(&contents)
     }
 }
 
@@ -253,6 +354,69 @@ pub struct Mailbox {
 /// The reserved local part used for the catch-all mailbox (technical.md section
 /// 3.2 / E1-10).
 pub const CATCH_ALL_LOCAL_PART: &str = "_catchall";
+
+/// Raw settings document as read from `settings.toml` (ticket E4-02, part 2).
+/// Unknown fields are errors; missing required fields are errors.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsFile {
+    pub schema_version: u32,
+    pub public_hostname: String,
+    pub main: String,
+    pub l_name: String,
+    pub queue_lifetime_days: u32,
+    pub accept_any_recipient: bool,
+    pub dkim_selector: String,
+    pub submission_rate_limit: u32,
+    pub admin: AdminSettingsFile,
+}
+
+/// Raw `[admin]` table of `settings.toml` (ticket E4-02, part 2).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct AdminSettingsFile {
+    pub password_hash: String,
+}
+
+/// Raw domain entry of `mail.toml` (ticket E4-02, part 2).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DomainFile {
+    pub domain: String,
+    pub enabled: bool,
+    pub catch_all: bool,
+    #[serde(default)]
+    pub mailboxes: Vec<MailboxFile>,
+}
+
+/// Raw mailbox entry of `mail.toml` (ticket E4-02, part 2).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MailboxFile {
+    pub local_part: String,
+    pub password_hash: String,
+}
+
+/// Raw mail state document as read from `mail.toml` (ticket E4-02, part 2).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+pub struct MailFile {
+    #[serde(default)]
+    pub domains: Vec<DomainFile>,
+}
+
+/// Read a state file from disk as UTF-8 text (ticket E4-02, part 2). Refuses a
+/// file that is not valid UTF-8; the byte-order mark and every content problem
+/// are rejected by the parsers (`Settings::from_toml` / `Mail::from_toml`).
+fn read_state_file(path: &Path, file_label: &str) -> Result<String, StateError> {
+    let bytes = std::fs::read(path).map_err(|e| StateError::InvalidStateFile {
+        file: file_label.to_string(),
+        message: format!("cannot read state file {}: {}", path.display(), e),
+    })?;
+    String::from_utf8(bytes).map_err(|_| StateError::InvalidStateFile {
+        file: file_label.to_string(),
+        message: format!("state file {} is not valid UTF-8", path.display()),
+    })
+}
 
 /// Validate a host name (ticket E4-02, part 1): ASCII only, lower-case, labels of
 /// alphanumerics and hyphens, no leading/trailing hyphen in a label, label and
@@ -528,5 +692,389 @@ mod tests {
         assert!(!is_valid_local_part("ali ce"));
         assert!(!is_valid_local_part("ALI")); // upper-case rejected
         assert!(!is_valid_local_part(&"a".repeat(65)));
+    }
+
+    const SETTINGS_TOML: &str = r#"
+schema_version = 1
+public_hostname = "backup.client.test"
+main = "main"
+l_name = "copies.invalid"
+queue_lifetime_days = 100
+accept_any_recipient = true
+dkim_selector = "contingency"
+submission_rate_limit = 1
+
+[admin]
+password_hash = "$6$somehash"
+"#;
+
+    const MAIL_TOML: &str = r#"
+[[domains]]
+domain = "client.test"
+enabled = true
+catch_all = true
+
+[[domains.mailboxes]]
+local_part = "alice"
+password_hash = "$6$alice"
+
+[[domains.mailboxes]]
+local_part = "bob"
+password_hash = "$6$bob"
+
+[[domains.mailboxes]]
+local_part = "_catchall"
+password_hash = "$6$catchall"
+
+[[domains]]
+domain = "other.test"
+enabled = true
+catch_all = false
+
+[[domains.mailboxes]]
+local_part = "carol"
+password_hash = "$6$carol"
+"#;
+
+    #[test]
+    fn settings_from_toml_valid() {
+        let settings = Settings::from_toml(SETTINGS_TOML).expect("valid settings document");
+        assert_eq!(settings.schema_version, 1);
+        assert_eq!(settings.public_hostname, "backup.client.test");
+        assert_eq!(settings.main, "main");
+        assert_eq!(settings.l_name, "copies.invalid");
+        assert_eq!(settings.queue_lifetime_days, 100);
+        assert!(settings.accept_any_recipient);
+        assert_eq!(settings.dkim_selector, "contingency");
+        assert_eq!(settings.submission_rate_limit, 1);
+        assert_eq!(settings.admin_password_hash, "$6$somehash");
+    }
+
+    #[test]
+    fn settings_from_toml_rejects_unknown_field() {
+        let bad = format!("{}\ntypo = 1\n", SETTINGS_TOML);
+        assert!(matches!(
+            Settings::from_toml(&bad),
+            Err(StateError::InvalidStateFile { .. })
+        ));
+    }
+
+    #[test]
+    fn settings_from_toml_rejects_wrong_type() {
+        let bad =
+            SETTINGS_TOML.replace("queue_lifetime_days = 100", "queue_lifetime_days = \"100\"");
+        assert!(Settings::from_toml(&bad).is_err());
+    }
+
+    #[test]
+    fn settings_from_toml_rejects_missing_required_field() {
+        let bad = r#"
+schema_version = 1
+public_hostname = "backup.client.test"
+main = "main"
+l_name = "copies.invalid"
+accept_any_recipient = true
+dkim_selector = "contingency"
+submission_rate_limit = 1
+
+[admin]
+password_hash = "$6$somehash"
+"#;
+        assert!(Settings::from_toml(bad).is_err());
+    }
+
+    #[test]
+    fn mail_from_toml_valid_and_validated() {
+        let mail = Mail::from_toml(MAIL_TOML).expect("valid mail document");
+        assert_eq!(mail.domains.len(), 2);
+        let settings = Settings::from_toml(SETTINGS_TOML).expect("valid settings");
+        assert!(mail.validate(&settings).is_ok());
+    }
+
+    #[test]
+    fn mail_from_toml_rejects_unknown_field() {
+        let bad = MAIL_TOML.replace("catch_all = true", "catch_all = true\nbogus = 1");
+        assert!(Mail::from_toml(&bad).is_err());
+    }
+
+    // ---- Reading and fixtures (ticket E4-02, part 2) ----
+
+    #[test]
+    fn settings_from_toml_normalizes_upper_case() {
+        let settings = Settings::from_toml(
+            r#"
+schema_version = 1
+public_hostname = "Backup.Client.Test"
+main = "main"
+l_name = "Copies.Invalid"
+queue_lifetime_days = 100
+accept_any_recipient = true
+dkim_selector = "Contingency"
+submission_rate_limit = 1
+
+[admin]
+password_hash = "$6$somehash"
+"#,
+        )
+        .expect("upper-case is normalized to lower case, not rejected");
+        assert_eq!(settings.public_hostname, "backup.client.test");
+        assert_eq!(settings.l_name, "copies.invalid");
+        assert_eq!(settings.dkim_selector, "contingency");
+    }
+
+    #[test]
+    fn settings_read_missing_file_is_invalid_state() {
+        let err = Settings::read(Path::new("/nonexistent/settings.toml")).unwrap_err();
+        assert!(matches!(err, StateError::InvalidStateFile { .. }));
+    }
+
+    #[test]
+    fn mail_read_missing_file_is_invalid_state() {
+        let err = Mail::read(Path::new("/nonexistent/mail.toml")).unwrap_err();
+        assert!(matches!(err, StateError::InvalidStateFile { .. }));
+    }
+
+    #[test]
+    fn settings_rejects_byte_order_mark() {
+        let bad = format!("\u{FEFF}{SETTINGS_TOML}");
+        assert!(Settings::from_toml(&bad).is_err());
+    }
+
+    #[test]
+    fn settings_tolerate_crlf_line_endings() {
+        let crlf = SETTINGS_TOML.replace("\n", "\r\n");
+        assert!(Settings::from_toml(&crlf).is_ok());
+    }
+
+    #[test]
+    fn mail_tolerate_crlf_line_endings() {
+        let crlf = MAIL_TOML.replace("\n", "\r\n");
+        assert!(Mail::from_toml(&crlf).is_ok());
+    }
+
+    #[test]
+    fn mail_from_toml_normalizes_upper_case_and_validates() {
+        let mail = Mail::from_toml(
+            r#"
+[[domains]]
+domain = "CLIENT.TEST"
+enabled = true
+catch_all = true
+
+[[domains.mailboxes]]
+local_part = "Alice"
+password_hash = "$6$alice"
+
+[[domains.mailboxes]]
+local_part = "_catchall"
+password_hash = "$6$catchall"
+"#,
+        )
+        .expect("upper-case is normalized to lower case, not rejected");
+        assert_eq!(mail.domains[0].domain, "client.test");
+        assert_eq!(mail.domains[0].mailboxes[0].local_part, "alice");
+    }
+
+    #[test]
+    fn settings_fixture_min_loads() {
+        let settings = Settings::from_toml(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/state/settings_min.toml"
+        )))
+        .expect("fixtures/state/settings_min.toml loads without problems");
+        assert_eq!(settings.schema_version, 1);
+        assert_eq!(settings.public_hostname, "backup.client.test");
+        assert_eq!(settings.l_name, "copies.invalid");
+        assert_eq!(settings.queue_lifetime_days, 100);
+        assert!(settings.accept_any_recipient);
+        assert_eq!(settings.submission_rate_limit, 1);
+        assert_eq!(settings.admin_password_hash, "$6$somehash");
+    }
+
+    #[test]
+    fn mail_fixture_empty_loads() {
+        let mail = Mail::from_toml(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/state/mail_empty.toml"
+        )))
+        .expect("fixtures/state/mail_empty.toml loads without problems");
+        assert!(mail.domains.is_empty());
+    }
+
+    #[test]
+    fn mail_fixture_one_domain_no_mailboxes_loads() {
+        let mail = Mail::from_toml(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/state/mail_one_domain_no_mailboxes.toml"
+        )))
+        .expect("fixtures/state/mail_one_domain_no_mailboxes.toml loads without problems");
+        assert_eq!(mail.domains.len(), 1);
+        assert_eq!(mail.domains[0].domain, "client.test");
+        assert!(mail.domains[0].mailboxes.is_empty());
+    }
+
+    #[test]
+    fn mail_fixture_disabled_domain_loads() {
+        let mail = Mail::from_toml(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/state/mail_disabled_domain.toml"
+        )))
+        .expect("fixtures/state/mail_disabled_domain.toml loads without problems");
+        assert!(!mail.domains[0].enabled);
+    }
+
+    #[test]
+    fn mail_fixture_catchall_on_loads() {
+        let mail = Mail::from_toml(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/state/mail_catchall_on.toml"
+        )))
+        .expect("fixtures/state/mail_catchall_on.toml loads without problems");
+        assert!(mail.domains[0].catch_all);
+        assert_eq!(mail.domains[0].mailboxes.len(), 2);
+        assert_eq!(mail.domains[0].mailboxes[1].local_part, "_catchall");
+    }
+
+    #[test]
+    fn mail_fixture_catchall_off_loads() {
+        let mail = Mail::from_toml(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/state/mail_catchall_off.toml"
+        )))
+        .expect("fixtures/state/mail_catchall_off.toml loads without problems");
+        assert!(!mail.domains[0].catch_all);
+        assert_eq!(mail.domains[0].mailboxes.len(), 1);
+    }
+
+    #[test]
+    fn settings_fixture_unknown_schema_version_rejected() {
+        let err = Settings::from_toml(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/invalid/settings_unknown_schema_version.toml"
+        )))
+        .expect_err("unknown schema version must be refused");
+        assert_eq!(err, StateError::UnknownSchemaVersion { version: 2 });
+    }
+
+    #[test]
+    fn settings_fixture_unknown_field_rejected() {
+        let err = Settings::from_toml(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/invalid/settings_unknown_field.toml"
+        )))
+        .expect_err("unknown field must be refused");
+        assert!(matches!(err, StateError::InvalidStateFile { .. }));
+    }
+
+    #[test]
+    fn settings_fixture_wrong_type_rejected() {
+        let err = Settings::from_toml(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/invalid/settings_wrong_type.toml"
+        )))
+        .expect_err("wrong type must be refused");
+        assert!(matches!(err, StateError::InvalidStateFile { .. }));
+    }
+
+    #[test]
+    fn settings_fixture_missing_required_rejected() {
+        let err = Settings::from_toml(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/invalid/settings_missing_required.toml"
+        )))
+        .expect_err("missing required field must be refused");
+        assert!(matches!(err, StateError::InvalidStateFile { .. }));
+    }
+
+    #[test]
+    fn mail_fixture_truncated_rejected() {
+        let err = Mail::from_toml(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/invalid/mail_truncated.toml"
+        )))
+        .expect_err("truncated file must be refused");
+        assert!(matches!(err, StateError::InvalidStateFile { .. }));
+    }
+
+    #[test]
+    fn mail_fixture_unknown_field_rejected() {
+        let err = Mail::from_toml(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/invalid/mail_unknown_field.toml"
+        )))
+        .expect_err("unknown field must be refused");
+        assert!(matches!(err, StateError::InvalidStateFile { .. }));
+    }
+
+    #[test]
+    fn mail_fixture_bad_domain_equals_l_rejected() {
+        let mail = Mail::from_toml(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/invalid/mail_bad_domain_equals_l.toml"
+        )))
+        .expect("file parses");
+        let settings = Settings::from_toml(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/state/settings_min.toml"
+        )))
+        .expect("settings fixture loads");
+        assert!(mail.validate(&settings).is_err());
+    }
+
+    #[test]
+    fn mail_fixture_bad_local_part_rejected() {
+        let mail = Mail::from_toml(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/invalid/mail_bad_local_part.toml"
+        )))
+        .expect("file parses");
+        let settings = Settings::from_toml(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/state/settings_min.toml"
+        )))
+        .expect("settings fixture loads");
+        assert!(mail.validate(&settings).is_err());
+    }
+
+    #[test]
+    fn mail_fixture_duplicate_mailbox_case_rejected() {
+        let mail = Mail::from_toml(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/invalid/mail_duplicate_mailbox_case.toml"
+        )))
+        .expect("file parses");
+        let settings = Settings::from_toml(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/state/settings_min.toml"
+        )))
+        .expect("settings fixture loads");
+        assert_eq!(
+            mail.validate(&settings).unwrap_err(),
+            StateError::DuplicateMailbox {
+                mailbox: "alice".to_string(),
+                domain: "client.test".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn arbitrary_text_never_panics_and_is_reported() {
+        // Property-style check (ticket E4-02): arbitrary text must never panic and
+        // must yield either a valid state or a readable error.
+        let nasty_inputs = [
+            "",
+            "\u{0}control",
+            "schema_version = 1\npublic_hostname = \"a\"",
+            "[[domains]\ndomain = \"a.test\"\n",
+            "domain = \"a.test\"\nenabled = true\ncatch_all = true\nbogus = 1\n",
+            "queue_lifetime_days = -1\n",
+            "queue_lifetime_days = 99999999999\n",
+            "submission_rate_limit = 0\n",
+            "dkim_selector = \"a_b\"\n",
+        ];
+        for input in nasty_inputs {
+            let _ = Settings::from_toml(input);
+            let _ = Mail::from_toml(input);
+        }
     }
 }

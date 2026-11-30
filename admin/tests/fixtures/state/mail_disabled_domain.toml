@@ -1,0 +1,4 @@
+[[domains]]
+domain = "client.test"
+enabled = false
+catch_all = false

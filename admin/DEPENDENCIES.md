@@ -1,0 +1,26 @@
+# Admin service dependencies (Epic 4, ticket E4-01)
+
+One line per dependency of the `admin` crate: what it is for, why it is not avoided,
+and its license.
+
+| Crate | Purpose | Why not avoided | License |
+|---|---|---|---|
+| `anyhow` | Error handling in `main` and the handlers (technical.md section 4.2: errors) | Short, ergonomic error type for binaries; library code uses `thiserror` (E4-02). | MIT OR Apache-2.0 |
+| `axum` | HTTP server and routing, with the `/healthz` handler (technical.md section 4.2: web server) | The chosen web framework; async, tokio-native, no framework needed beyond it. | MIT OR Apache-2.0 |
+| `thiserror` | Error type derivation for library modules (technical.md section 4.2: errors) | Purpose-built derive for library errors. | MIT OR Apache-2.0 |
+| `tokio` | Async runtime, signal handling (ctrl-c, SIGTERM for clean shutdown) (technical.md section 4.2: async runtime) | Async runtime for axum and the graceful-shutdown signal handling. | MIT OR Apache-2.0 |
+| `tracing` | Structured-ish logging events (technical.md section 4.2: logging) | Observability facade used by the handlers and modules. | MIT OR Apache-2.0 |
+| `tracing-subscriber` | Subscriber writing plain readable lines to standard output, with `env-filter` from `CONTINGENCY_LOG_LEVEL` (technical.md section 4.2: logging) | Configurable filter; logs to stdout only. | MIT OR Apache-2.0 |
+
+Dependencies for later tickets are added by those tickets, each with its own line
+here (E4-02 … E4-17).
+
+## Dependency policy
+
+- No dependency is added "because it might be useful"; each addition needs a line
+  here and a reason in the ticket that adds it.
+- The build uses the committed `Cargo.lock`; the image build stage compiles with
+  `--locked`.
+- CI runs formatting check, linter with warnings as errors and unit tests (fast
+  stage, ticket E4-01); dependency vulnerability and license checks are added to
+  that stage as decided there.

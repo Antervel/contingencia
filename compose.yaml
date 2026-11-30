@@ -6,6 +6,43 @@
 # Dovecot configurations arrive later.
 
 services:
+  # admin (Epic 4, ticket E4-01): Rust admin service. Starts first (technical.md
+  # section 6): it renders the initial config from state and the others wait for it
+  # to be healthy. Internal interface only (published on 127.0.0.1 by default).
+  admin:
+    build:
+      context: .
+      dockerfile: admin/Dockerfile
+    networks:
+      - appliance
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - config:/data/config
+      - dkim-keys:/data/dkim-keys
+    environment:
+      - CONTINGENCY_CONFIG_DIR=/data/config
+      - CONTINGENCY_KEYS_DIR=/data/dkim-keys
+      - CONTINGENCY_INTERNAL_DOMAIN=${CONTINGENCY_INTERNAL_DOMAIN:-copies.invalid}
+      - CONTINGENCY_BIND=0.0.0.0:8080
+      - CONTINGENCY_PROJECT=${COMPOSE_PROJECT_NAME:-contingencia}
+      - CONTINGENCY_LOG_LEVEL=info
+      - CONTINGENCY_DOCKER_SOCKET=/var/run/docker.sock
+    user: admin
+    group_add:
+      - "${DOCKER_GID:-978}"
+    # Prototype only: the host port 8080 is taken by the published webmail service
+    # (127.0.0.1:8080->80); the release stack (compose.release.yaml) publishes the
+    # admin interface on 127.0.0.1:8080 instead (webmail is not published there).
+    ports:
+      - "127.0.0.1:18080:8080"
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080'"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
   mta:
     build:
       context: .
@@ -13,6 +50,8 @@ services:
     depends_on:
       imap:
         condition: service_started
+      admin:
+        condition: service_healthy
     networks:
       - appliance
     ports:
@@ -37,6 +76,9 @@ services:
     build:
       context: .
       dockerfile: imap/Dockerfile
+    depends_on:
+      admin:
+        condition: service_healthy
     networks:
       - appliance
     ports:
@@ -71,6 +113,9 @@ services:
     build:
       context: .
       dockerfile: dkim/Dockerfile
+    depends_on:
+      admin:
+        condition: service_healthy
     networks:
       - appliance
     # dns resolver (Epic 2, ticket E2-04): the test-only `dns` service in the
@@ -192,6 +237,8 @@ volumes:
   queue:
   mailpit:
   webmail-db:
+  config:
+  dkim-keys:
 
 networks:
   appliance:

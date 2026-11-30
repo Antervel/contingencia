@@ -10,11 +10,45 @@
 # CONTINGENCY_TAG set to the temporary build tag used for the test run.
 
 services:
+  admin:
+    image: ghcr.io/antervel/contingencia/admin:${CONTINGENCY_TAG:-latest}
+    networks:
+      - appliance
+    volumes:
+      - config:/data/config
+      - dkim-keys:/data/dkim-keys
+    environment:
+      - CONTINGENCY_CONFIG_DIR=/data/config
+      - CONTINGENCY_KEYS_DIR=/data/dkim-keys
+      - CONTINGENCY_INTERNAL_DOMAIN=${CONTINGENCY_INTERNAL_DOMAIN:-copies.invalid}
+      - CONTINGENCY_BIND=0.0.0.0:8080
+      - CONTINGENCY_PROJECT=${COMPOSE_PROJECT_NAME:-contingencia}
+      - CONTINGENCY_LOG_LEVEL=info
+      - CONTINGENCY_DOCKER_SOCKET=/var/run/docker.sock
+    user: "9999:9999"
+    group_add:
+      - "${DOCKER_GID:-978}"
+    ports:
+      - "127.0.0.1:8080:8080"
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080'"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - config:/data/config
+      - dkim-keys:/data/dkim-keys
+
   mta:
     image: ghcr.io/antervel/contingencia/mta:${CONTINGENCY_TAG:-latest}
     depends_on:
       imap:
         condition: service_started
+      admin:
+        condition: service_healthy
     networks:
       - appliance
     ports:
@@ -32,6 +66,9 @@ services:
 
   imap:
     image: ghcr.io/antervel/contingencia/imap:${CONTINGENCY_TAG:-latest}
+    depends_on:
+      admin:
+        condition: service_healthy
     networks:
       - appliance
     ports:
@@ -61,6 +98,9 @@ services:
   # dkim (Epic 2, ticket E2-01): dkimpy-milter signing container, published image.
   dkim:
     image: ghcr.io/antervel/contingencia/dkim:${CONTINGENCY_TAG:-latest}
+    depends_on:
+      admin:
+        condition: service_healthy
     networks:
       - appliance
     dns:
@@ -137,6 +177,8 @@ volumes:
   queue:
   mailpit:
   webmail-db:
+  config:
+  dkim-keys:
 
 networks:
   appliance:

@@ -13,3 +13,8 @@ prototype/tests/output/
 # Generated test TLS material for the webmail SSL terminator (E3-02); regenerate with
 # prototype/terminator/generate-cert.sh
 prototype/terminator/certs/
+
+# Rust build artifacts (Epic 4, ticket E4-01)
+/admin/target/
+/admin/.cargo/
+**/*.rs.bk

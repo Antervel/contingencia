@@ -462,6 +462,54 @@ their sections here.
 
 - `admin/src/secrets/` (part 3), the findings for E4-03 part 3 in `docs/FINDINGS-E4.md`.
 
+## E4-04: Renderers and snapshot tests against the reference files (part 1)
+
+### 1. Part 1 scope (ticket E4-04, step 1 and part 1 of the ticket)
+
+- Output type (ticket E4-04, step 1): `RenderedFile` (relative path, content as a
+  `String` with LF line endings and final newline; an empty content means a zero-byte
+  file) and `RenderedSet` (ordered list of files, with `add`). Each file records the
+  container that reads it, the mode (0600 for secret content such as the Dovecot
+  passwd-file, 0640 for the other generated files) and the `secret` flag.
+- Postfix renderers (ticket E4-04, step 2), all pure functions of the validated state:
+  `render_relay_domains`, `render_transport`, `render_virtual_mailboxes`,
+  `render_recipient_bcc`, `render_relay_recipients`, `render_sender_login`. Disabled
+  domains are omitted (decision of FORMAT.md: disabled domains produce no entries).
+  Empty data list renders a zero-byte file (empty state).
+- Dovecot renderer (ticket E4-04, step 2): `render_dovecot_users`. One login line (with
+  the SHA-512 crypt password from the state) and one delivery line (empty password)
+  per mailbox, uid 5000 / gid 5001, home base `/var/mail/vhosts/<domain>/<local part>`;
+  sorted by address (byte-wise ascending).
+- The settings→service question (ticket E4-04, step 2): FORMAT.md does not fix how the
+  settings values (queue lifetime, recipient policy, submission rate limit) reach
+  their services (no generated include file or command output is specified). Per the
+  ticket, this question is recorded as open and is not resolved in part 1; the
+  renderers take the state where the generated file content depends on it
+  (`main` for the transport map) and ignore the rest for now.
+
+### 2. Decisions taken in part 1
+
+- The header comment blocks and data lines follow `reference/FORMAT.md` "Header comments
+  (exact text)" and the per-file line format/ordering rules; sorting is byte-wise
+  ascending (locale-independent).
+- File modes: the Dovecot passwd-file (contains password hashes) is secret
+  (`mode 0600`); the Postfix tables are mode `0640`.
+
+### 3. Tests (ticket E4-04, part 1)
+
+- Fast stage green (fmt OK, clippy -D warnings OK, all tests pass; 81 / 57 / 57 tests).
+- Unit tests for the renderers on a small state (client.test with alice and the
+  catch-all), including the empty state (zero-byte files) and the `RenderedSet`
+  metadata rules.
+
+### 4. Result
+
+- E4-04 part 1 done and green in the fast stage.
+
+### Outputs
+
+- `admin/src/render/` (part 1, Postfix and Dovecot renderers and the output type).
+
 ## Next tickets
 
 - E4-03: password hashing and secret handling — **closed (all three parts done)**; the

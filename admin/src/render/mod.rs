@@ -6,8 +6,8 @@
 // output. This module implements the first group of renderers (Postfix tables and the
 // Dovecot passwd-file); the DKIM and DNS renderers follow in part 2 of the ticket.
 
-// The part-1 API surface (all renderers) is consumed by the upcoming parts (DKIM
-// renderers, reference snapshot tests, the render-to helper).
+// The part-1 and part-2 API surface (all renderers) is consumed by the upcoming parts
+// (reference snapshot tests, the render-to helper).
 #![allow(dead_code)]
 
 use crate::state::{Mail, Settings};
@@ -67,13 +67,17 @@ impl RenderedSet {
 /// E4-04): the header lines end with a final newline, then a blank line, then the data
 /// lines (each with a final newline). An empty data list renders a zero-byte file (the
 /// empty state, ticket E4-02/E4-04).
-fn render_with_header(header: &[&str], data_lines: &[String]) -> String {
+fn render_with_header<H, I>(header: I, data_lines: &[String]) -> String
+where
+    H: AsRef<str>,
+    I: IntoIterator<Item = H>,
+{
     if data_lines.is_empty() {
         return String::new();
     }
     let mut out = String::new();
     for line in header {
-        out.push_str(line);
+        out.push_str(line.as_ref());
         out.push('\n');
     }
     out.push('\n');
@@ -111,7 +115,7 @@ pub fn render_relay_domains(_settings: &Settings, mail: &Mail) -> String {
         .iter()
         .map(|d| d.domain.clone())
         .collect();
-    render_with_header(&header, &data)
+    render_with_header(header, &data)
 }
 
 /// Postfix transport map (ticket E4-04, step 2): one `<domain> relay:[<main>]:1025` per
@@ -127,7 +131,7 @@ pub fn render_transport(settings: &Settings, mail: &Mail) -> String {
         .iter()
         .map(|d| format!("{} relay:[{}]:1025", d.domain, settings.main))
         .collect();
-    render_with_header(&header, &data)
+    render_with_header(header, &data)
 }
 
 /// Postfix virtual mailbox map (ticket E4-04, step 2): one `<internal> <original>` per
@@ -153,7 +157,7 @@ pub fn render_virtual_mailboxes(settings: &Settings, mail: &Mail) -> String {
         .iter()
         .map(|(internal, original)| format!("{} {}", internal, original))
         .collect();
-    render_with_header(&header, &data)
+    render_with_header(header, &data)
 }
 
 /// Postfix recipient BCC map (ticket E4-04, step 2): exact-address entries first (sorted
@@ -184,7 +188,7 @@ pub fn render_recipient_bcc(settings: &Settings, mail: &Mail) -> String {
     catch_all.sort();
     let mut data = exact;
     data.extend(catch_all);
-    render_with_header(&header, &data)
+    render_with_header(header, &data)
 }
 
 /// Postfix relay recipient policy map (ticket E4-04, step 2): bare addresses, sorted by
@@ -210,7 +214,7 @@ pub fn render_relay_recipients(_settings: &Settings, mail: &Mail) -> String {
     addresses.sort();
     addresses.dedup();
     let data: Vec<String> = addresses;
-    render_with_header(&header, &data)
+    render_with_header(header, &data)
 }
 
 /// Postfix sender login map (ticket E4-04, step 2): `<sender> <login>` per mailbox, sorted
@@ -231,7 +235,7 @@ pub fn render_sender_login(_settings: &Settings, mail: &Mail) -> String {
         }
     }
     lines.sort();
-    render_with_header(&header, &lines)
+    render_with_header(header, &lines)
 }
 
 /// Dovecot passwd-file (ticket E4-04, step 2): one login line and one delivery line per
@@ -305,6 +309,124 @@ fn passwd_line(user: &str, password: &str, uid: u32, gid: u32, home: &str) -> St
     // The eight fields user:password:uid:gid:(gecos):home:(shell):extra_fields are
     // written as `user:pass:uid:gid::home::` (gecos, shell and extra are empty).
     format!("{}:{}:{}:{}::{}::", user, password, uid, gid, home)
+}
+
+// ---- DKIM renderers (ticket E4-04, step 2) ----
+
+/// Name of the key in the KeyTable for a signing domain (decision, recorded in
+/// docs/FINDINGS-E4.md): `<first label of the domain>key` (for example `client.test`
+/// gives `clientkey`, matching the reference files).
+pub fn dkim_key_name(domain: &str) -> String {
+    let first_label = domain.split('.').next().unwrap_or(domain);
+    format!("{first_label}key")
+}
+
+/// One signing key, as read from the key store (ticket E4-04, step 2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DkimKey {
+    pub domain: String,
+    pub selector: String,
+    pub key_file: String,
+    /// Public key (SPKI), base64 without the `p=` prefix.
+    pub public_key: String,
+}
+
+/// The dkimpy-milter configuration (ticket E4-04, step 2). The configuration is fixed
+/// by the E2-02 design (signing-only mode, the fixed table paths and the fixed
+/// daemon options).
+pub fn render_dkimpy_milter_conf() -> String {
+    let header = [
+        "# dkimpy-milter configuration - generated (Epic 2, ticket E2-11).",
+        "#",
+        "# Signing-only (Mode s): the milter signs mail from configured domains and",
+        "# never verifies or adds Authentication-Results headers.",
+    ];
+    let data = [
+        "Syslog yes",
+        "SyslogFacility mail",
+        "UMask 007",
+        "Mode s",
+        "Socket inet:8892",
+        "PidFile /run/dkimpy-milter/dkimpy-milter.pid",
+        "UserID dkimpy-milter",
+        "InternalHosts 127.0.0.1",
+        "KeyTable /config/dkim/keytable",
+        "SigningTable /config/dkim/signingtable",
+    ];
+    render_with_header(
+        header,
+        &data.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+    )
+}
+
+/// The DKIM key table (ticket E4-04, step 2): one line per signing key,
+/// `<keyname> <signing-domain>:<selector>:<keyfile>`, sorted by signing domain.
+pub fn render_dkim_keytable(keys: &[DkimKey]) -> String {
+    let header = [
+        "# Key table for the DKIM milter - generated (Epic 2, ticket E2-11).",
+        "#",
+        "# One line per signing key: <keyname> <signing-domain>:<selector>:<keyfile>",
+    ];
+    let mut sorted: Vec<&DkimKey> = keys.iter().collect();
+    sorted.sort_by(|a, b| a.domain.cmp(&b.domain));
+    let data: Vec<String> = sorted
+        .iter()
+        .map(|k| {
+            format!(
+                "{} {}:{}:{}",
+                dkim_key_name(&k.domain),
+                k.domain,
+                k.selector,
+                k.key_file
+            )
+        })
+        .collect();
+    render_with_header(header, &data)
+}
+
+/// The DKIM signing table (ticket E4-04, step 2): one line per sender domain pattern,
+/// `<sender-domain-pattern> <keyname>`, sorted by sender domain.
+pub fn render_dkim_signingtable(keys: &[DkimKey]) -> String {
+    let header = [
+        "# Signing table for the DKIM milter - generated (Epic 2, ticket E2-11).",
+        "#",
+        "# One line per sender domain: <sender-domain-pattern> <keyname>",
+    ];
+    let mut sorted: Vec<&DkimKey> = keys.iter().collect();
+    sorted.sort_by(|a, b| a.domain.cmp(&b.domain));
+    let data: Vec<String> = sorted
+        .iter()
+        .map(|k| format!("*@{} {}", k.domain, dkim_key_name(&k.domain)))
+        .collect();
+    render_with_header(header, &data)
+}
+
+/// The DNS TXT record text for one domain (ticket E4-04, step 2), from the public key.
+pub fn render_dns_txt(key: &DkimKey) -> String {
+    let header: Vec<String> = vec![
+        format!(
+            "# DKIM TXT record for {} - text the admin interface shows the administrator",
+            key.domain
+        ),
+        "# (ticket E2-10, worked example from the E2-03 key).".to_string(),
+        "#".to_string(),
+        format!("# Record name: {}._domainkey.{}", key.selector, key.domain),
+        "# Record type: TXT".to_string(),
+        "#".to_string(),
+        "# Value as one string (~412 octets, must be split into <=255-octet character".to_string(),
+        "# strings for real DNS publication):".to_string(),
+    ];
+    let data = format!("v=DKIM1; k=rsa; p={}", key.public_key);
+    // The DNS text has no blank line between the header comment block and the data
+    // line (unlike the other generated files).
+    let mut out = String::new();
+    for line in header {
+        out.push_str(&line);
+        out.push('\n');
+    }
+    out.push_str(&data);
+    out.push('\n');
+    out
 }
 
 #[cfg(test)]
@@ -416,5 +538,112 @@ mod tests {
         assert_eq!(set.files[1].mode, 0o600);
         assert!(set.files[1].secret);
         assert_eq!(set.files[1].container, "imap");
+    }
+
+    // ---- E4-04 part 2: DKIM renderers and DNS texts (byte-for-byte vs the reference) ----
+
+    const DKIM_MILTER_CONF_EXPECTED: &str = r#"# dkimpy-milter configuration - generated (Epic 2, ticket E2-11).
+#
+# Signing-only (Mode s): the milter signs mail from configured domains and
+# never verifies or adds Authentication-Results headers.
+
+Syslog yes
+SyslogFacility mail
+UMask 007
+Mode s
+Socket inet:8892
+PidFile /run/dkimpy-milter/dkimpy-milter.pid
+UserID dkimpy-milter
+InternalHosts 127.0.0.1
+KeyTable /config/dkim/keytable
+SigningTable /config/dkim/signingtable
+"#;
+    const DKIM_KEYTABLE_EXPECTED: &str = r#"# Key table for the DKIM milter - generated (Epic 2, ticket E2-11).
+#
+# One line per signing key: <keyname> <signing-domain>:<selector>:<keyfile>
+
+clientkey client.test:backup:/keys/client.test/client.test.key
+otherkey other.test:backup:/keys/other.test/other.test.key
+"#;
+    const DKIM_SIGNINGTABLE_EXPECTED: &str = r#"# Signing table for the DKIM milter - generated (Epic 2, ticket E2-11).
+#
+# One line per sender domain: <sender-domain-pattern> <keyname>
+
+*@client.test clientkey
+*@other.test otherkey
+"#;
+    const DNS_TXT_CLIENT_EXPECTED: &str = r#"# DKIM TXT record for client.test - text the admin interface shows the administrator
+# (ticket E2-10, worked example from the E2-03 key).
+#
+# Record name: backup._domainkey.client.test
+# Record type: TXT
+#
+# Value as one string (~412 octets, must be split into <=255-octet character
+# strings for real DNS publication):
+v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqPPnj0oWFDClkiomctOPDt9gBo3tKxkoFlyLdK7CU3sxmWeAdblCaxZIbTYhLu5dYNNSYQDM4AuErAPpQ0VP/8WCMb3taSaqsMkE+TprH7udefu4DbPWnamp0565QMZnjdvSFbsKBaf2kUiGSC+tTrOXdpBDOAa2ZnvafAK9/VjYjWvCwpJHxnn4vmvKIMarffLve2nxSZtECfvBglZYaF/qXamnLCghAR6IjZ3y3F6TwofD01+fSiMOTqU3rvrmCrmY2+lZhsYRhxv2wQDbt5H+e5OEeJAGm1FJ0KWi9CL6DLVjiH/sHd5Yi2Ghx+53Tk6J4cD74R6ERh/3rbkADwIDAQAB
+"#;
+    const DNS_TXT_OTHER_EXPECTED: &str = r#"# DKIM TXT record for other.test - text the admin interface shows the administrator
+# (ticket E2-10, worked example from the E2-03 key).
+#
+# Record name: backup._domainkey.other.test
+# Record type: TXT
+#
+# Value as one string (~412 octets, must be split into <=255-octet character
+# strings for real DNS publication):
+v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3soFaWSFc2yZ1brXfPTxoxN8D+sYrKUI7c5F9uCKa/+1DbuLvJWA/yFkk4SQb/FsrzszLu9ccXH9NjXiqZTEMqdz5C4oV2ji88SloMYNWRzH0SAmXEx18BrWteYd/bXcaMHXonbujmqtXfUzyjd5GDaNO+KHLnmm9eeV7qOnoxI36OCkKivg8J2irdb10hGLzG+eS3Cw1AXzqctGLGtb0eyJYR4wvCeQ8j402AL8tJNXylD6w6QD9hBm7REfDhpcdMPHQtzB2hcswUyd4HgGCs24FBg9hoJK26ylAU3kgNErxF1wqJo8KFOUQ6ZY3WB9JgV760NYVAxbt6RSmf1+qwIDAQAB
+"#;
+    const CLIENT_PUBLIC_KEY: &str = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqPPnj0oWFDClkiomctOPDt9gBo3tKxkoFlyLdK7CU3sxmWeAdblCaxZIbTYhLu5dYNNSYQDM4AuErAPpQ0VP/8WCMb3taSaqsMkE+TprH7udefu4DbPWnamp0565QMZnjdvSFbsKBaf2kUiGSC+tTrOXdpBDOAa2ZnvafAK9/VjYjWvCwpJHxnn4vmvKIMarffLve2nxSZtECfvBglZYaF/qXamnLCghAR6IjZ3y3F6TwofD01+fSiMOTqU3rvrmCrmY2+lZhsYRhxv2wQDbt5H+e5OEeJAGm1FJ0KWi9CL6DLVjiH/sHd5Yi2Ghx+53Tk6J4cD74R6ERh/3rbkADwIDAQAB";
+    const OTHER_PUBLIC_KEY: &str = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3soFaWSFc2yZ1brXfPTxoxN8D+sYrKUI7c5F9uCKa/+1DbuLvJWA/yFkk4SQb/FsrzszLu9ccXH9NjXiqZTEMqdz5C4oV2ji88SloMYNWRzH0SAmXEx18BrWteYd/bXcaMHXonbujmqtXfUzyjd5GDaNO+KHLnmm9eeV7qOnoxI36OCkKivg8J2irdb10hGLzG+eS3Cw1AXzqctGLGtb0eyJYR4wvCeQ8j402AL8tJNXylD6w6QD9hBm7REfDhpcdMPHQtzB2hcswUyd4HgGCs24FBg9hoJK26ylAU3kgNErxF1wqJo8KFOUQ6ZY3WB9JgV760NYVAxbt6RSmf1+qwIDAQAB";
+
+    fn dkim_key(domain: &str, public_key: &str) -> DkimKey {
+        DkimKey {
+            domain: domain.to_string(),
+            selector: "backup".to_string(),
+            key_file: format!("/keys/{domain}/{domain}.key"),
+            public_key: public_key.to_string(),
+        }
+    }
+
+    fn dkim_keys() -> Vec<DkimKey> {
+        vec![
+            dkim_key("client.test", CLIENT_PUBLIC_KEY),
+            dkim_key("other.test", OTHER_PUBLIC_KEY),
+        ]
+    }
+
+    #[test]
+    fn dkim_key_name_is_first_domain_label_plus_key() {
+        assert_eq!(dkim_key_name("client.test"), "clientkey");
+        assert_eq!(dkim_key_name("other.test"), "otherkey");
+    }
+
+    #[test]
+    fn dkimpy_milter_conf_is_byte_identical_to_the_reference() {
+        assert_eq!(render_dkimpy_milter_conf(), DKIM_MILTER_CONF_EXPECTED);
+    }
+
+    #[test]
+    fn dkim_keytable_is_byte_identical_to_the_reference() {
+        assert_eq!(render_dkim_keytable(&dkim_keys()), DKIM_KEYTABLE_EXPECTED);
+    }
+
+    #[test]
+    fn dkim_signingtable_is_byte_identical_to_the_reference() {
+        assert_eq!(
+            render_dkim_signingtable(&dkim_keys()),
+            DKIM_SIGNINGTABLE_EXPECTED
+        );
+    }
+
+    #[test]
+    fn dns_txt_is_byte_identical_to_the_references() {
+        assert_eq!(render_dns_txt(&dkim_keys()[0]), DNS_TXT_CLIENT_EXPECTED);
+        assert_eq!(render_dns_txt(&dkim_keys()[1]), DNS_TXT_OTHER_EXPECTED);
+    }
+
+    #[test]
+    fn dkim_keytable_and_signingtable_of_empty_key_list_are_zero_bytes() {
+        assert_eq!(render_dkim_keytable(&[]), "");
+        assert_eq!(render_dkim_signingtable(&[]), "");
     }
 }

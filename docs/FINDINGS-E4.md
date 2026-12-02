@@ -510,6 +510,43 @@ their sections here.
 
 - `admin/src/render/` (part 1, Postfix and Dovecot renderers and the output type).
 
+## E4-04: Renderers and snapshot tests against the reference files (part 2)
+
+### 1. Part 2 scope (ticket E4-04, step 2)
+
+- Signer renderers (ticket E4-04, step 2): `render_dkimpy_milter_conf` (fixed by the
+  E2-02 design), `render_dkim_keytable`, `render_dkim_signingtable`. They take a list
+  of `DkimKey` (domain, selector, key file, public key). Key name is
+  `<first domain label>key` (for `client.test` → `clientkey`), the signing table uses
+  the sender pattern `*@<domain>`, and the key file path is an input (the reference uses
+  `/keys/<domain>/<domain>.key`).
+- DNS texts (ticket E4-04, step 2): `render_dns_txt` builds the TXT record text for
+  one domain from the public key: record name `<selector>._domainkey.<domain>`, value
+  `v=DKIM1; k=rsa; p=<base64 public key SPKI>`.
+- Tests: byte-for-byte comparison of the milter conf, the key table, the signing table
+  and the DNS texts of both reference domains against the reference files.
+
+### 2. Decisions taken in part 2
+
+- The DNS text has **no** blank line between the header comment block and the data
+  line (observed in the reference); the other generated files have the blank line
+  (FORMAT.md). The renderer for the DNS text follows the reference.
+
+### 3. Tests (ticket E4-04, part 2)
+
+- Fast stage green (fmt OK, clippy -D warnings OK, all tests pass; 87 / 57 / 57
+  tests). New tests: key name rule, milter conf byte-identical, key table and
+  signing table byte-identical, DNS txt byte-identical for both domains, and the
+  key tables are zero-byte for an empty key list.
+
+### 4. Result
+
+- E4-04 part 2 done and green in the fast stage.
+
+### Outputs
+
+- `admin/src/render/` (part 2, DKIM and DNS renderers and their byte-for-byte tests).
+
 ## Next tickets
 
 - E4-03: password hashing and secret handling — **closed (all three parts done)**; the
@@ -517,4 +554,6 @@ their sections here.
   (E4-17).
 - After E4-03 closes with GO: E4-04 (renderers and snapshot tests against the reference
   files).
+- E4-04: renderers and snapshot tests against the reference files — parts 1 and 2
+  done; next part: the reference/snapshot/property tests.
 

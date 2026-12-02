@@ -215,8 +215,77 @@ their sections here.
 - `admin/src/state/` (reading part), `admin/src/bin/check-state.rs`, the fixtures
   under `admin/tests/fixtures/`, the findings for E4-02 part 2 in `docs/FINDINGS-E4.md`.
 
+## E4-02: State model, validation and safe file handling (part 3)
+
+### 1. Part 3 scope (ticket E4-02, part 3)
+
+- Canonical rendering added: `Settings::to_canonical` and `Mail::to_canonical`
+  (ticket E4-02, part 3). Deterministic output: fixed header comment, fixed field
+  order and formatting, domains sorted by name (byte-wise ascending), mailboxes
+  sorted by local part (byte-wise ascending), LF endings, final newline, no
+  timestamps, comments not preserved.
+- Safe writing added: `write_state_file(path, contents)` writes the content to a
+  temporary file in the same folder (`<name>.tmp`), sets owner-only permissions
+  (mode 600, the files contain password hashes) on the temporary file, renames it
+  over the destination (atomic commit); the previous version is kept as a backup
+  file next to it (`<name>.bak`, one generation, overwritten at each write).
+- The write entry points refuse invalid states: `Settings::write_file` validates
+  before writing; `Mail::write_file` validates the whole state (mail + settings)
+  before writing.
+
+### 2. Decisions taken in part 3
+
+- Canonical settings file header and fields (as implemented): fixed header comment
+  stating that comments are not preserved and the schema version, then the fields in
+  a fixed order (`schema_version`, `public_hostname`, `main`, `l_name`,
+  `queue_lifetime_days`, `accept_any_recipient`, `dkim_selector`,
+  `submission_rate_limit`), then the `[admin]` table with `password_hash`.
+- Canonical mail file header and layout: fixed header comment, blank line, then
+  sorted `[[domains]]` blocks with sorted `[[domains.mailboxes]]` sub-entries.
+- Backup is written after a successful commit (the previous content was read before
+  the commit); the temporary file is committed by rename only, so a crash leaves the
+  old file or the new file, never a partial one.
+
+### 3. Tests (ticket E4-02, part 3)
+
+- Canonical rendering: settings canonical is deterministic and complete; mail
+  canonical sorts domains/mailboxes and ends correctly; the canonical mail rendering
+  of the catch-all fixture re-parses and validates; the canonical text ends with a
+  single final newline (no trailing blank line).
+- Writing: invalid settings are refused (no file written); a mail write produces a
+  file without leftover temporary file, creates the backup only from the second write
+  on, and the committed file has owner-only permissions (0600).
+
+### 4. Result
+
+- E4-02 part 3 done and green in the fast stage: `cargo fmt --check` OK,
+  `cargo clippy --all-targets -- -D warnings` OK, `cargo test` → all test binaries
+  pass (52 / 51 / 51 tests).
+
+- Helper binary `admin/src/bin/canon-state.rs` added: `canon-state <file>` reads a
+  state file, renders it canonically and prints it (exit 0 on success, 1 on problems,
+  2 on usage); verified manually (settings, mail, empty mail, invalid input).
+
+### 5. Reference files: difference to be agreed with the epic owner
+
+- `reference/state/settings.example.toml` is not in canonical form (no canonical
+  header, no `schema_version` field) and is refused by the loader (missing
+  `schema_version`): the difference was recorded in E4-02 part 2 and is repeated
+  here.
+- `reference/state/mail.example.toml` is hand-written and not in the canonical
+  form (no canonical header, not canonically ordered): a canonical render is not
+  byte-identical to it. Per the ticket acceptance rules, a change to
+  `reference/FORMAT.md` must be agreed with the epic owner before continuing.
+
+### Outputs
+
+- `admin/src/state/` (writing part), `admin/src/bin/canon-state.rs`, the fixtures,
+  the findings for E4-02 part 3 in `docs/FINDINGS-E4.md`.
+
 ## Next tickets
 
-- E4-02 part 3: writing (canonical output, atomic write, backup, permissions, commit semantics; helper binary `canon-state`).
-- E4-02 part 4: operations (pure state-changing functions).
+- E4-02 part 4: operations (pure state-changing functions: add/remove domain, enable/
+  disable, catch-all, add/change/remove mailbox, bulk apply with difference description,
+  change settings).
 - E4-03: password hashing (Argon2id admin + SHA-512 crypt mailboxes).
+

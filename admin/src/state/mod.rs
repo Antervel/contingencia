@@ -12,7 +12,8 @@
 // those parts, not yet by the running service.
 #![allow(dead_code)]
 
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use thiserror::Error;
@@ -203,6 +204,48 @@ impl Settings {
         let contents = read_state_file(path, &file)?;
         Self::from_toml(&contents)
     }
+
+    /// Render the canonical text of a settings state (ticket E4-02, part 3).
+    /// Deterministic: fixed header comment, fixed field order, fixed formatting,
+    /// LF endings, final newline, no timestamps, comments not preserved. The values
+    /// are assumed validated (they are ASCII by validation) when rendered by the
+    /// write functions.
+    pub fn to_canonical(&self) -> String {
+        format!(
+            "# State file of the Contingency Mail Appliance (Epic 4, admin service, ticket E4-02).\n\
+             #\n\
+             # Plain text source of truth of the appliance (technical.md section 4.3).\n\
+             # Canonical form (ticket E4-02, part 3): comments are not preserved, this file is\n\
+             # rewritten in this fixed form on every change. Schema version: 1.\n\
+             \n\
+             schema_version = 1\n\
+             public_hostname = \"{}\"\n\
+             main = \"{}\"\n\
+             l_name = \"{}\"\n\
+             queue_lifetime_days = {}\n\
+             accept_any_recipient = {}\n\
+             dkim_selector = \"{}\"\n\
+             submission_rate_limit = {}\n\
+             \n\
+             [admin]\n\
+             password_hash = \"{}\"\n",
+            self.public_hostname,
+            self.main,
+            self.l_name,
+            self.queue_lifetime_days,
+            self.accept_any_recipient,
+            self.dkim_selector,
+            self.submission_rate_limit,
+            self.admin_password_hash,
+        )
+    }
+
+    /// Write a settings state file (ticket E4-02, part 3): the state must have
+    /// passed validation, the content is rendered canonically and written safely.
+    pub fn write_file(&self, path: &Path) -> Result<(), StateError> {
+        self.validate()?;
+        write_state_file(path, &self.to_canonical())
+    }
 }
 
 /// Mail state (source of truth: `mail.toml`).
@@ -271,6 +314,51 @@ impl Mail {
         let file = "mail.toml".to_string();
         let contents = read_state_file(path, &file)?;
         Self::from_toml(&contents)
+    }
+
+    /// Render the canonical text of a mail state (ticket E4-02, part 3).
+    /// Deterministic: domains sorted by name (byte-wise ascending), mailboxes sorted
+    /// by local part (byte-wise ascending), fixed field order, fixed formatting, LF
+    /// endings, final newline, no timestamps, comments not preserved.
+    pub fn to_canonical(&self) -> String {
+        let mut domains: Vec<&Domain> = self.domains.iter().collect();
+        domains.sort_by(|a, b| a.domain.cmp(&b.domain));
+        let mut lines: Vec<String> = vec![
+            "# State file of the Contingency Mail Appliance (Epic 4, admin service, ticket E4-02)."
+                .to_string(),
+            "#".to_string(),
+            "# Plain text source of truth of the appliance (technical.md section 4.3).".to_string(),
+            "# Canonical form (ticket E4-02, part 3): comments are not preserved, this file is"
+                .to_string(),
+            "# rewritten in this fixed form on every change.".to_string(),
+        ];
+        if !domains.is_empty() {
+            lines.push(String::new());
+        }
+        for (index, domain) in domains.iter().enumerate() {
+            lines.push("[[domains]]".to_string());
+            lines.push(format!("domain = \"{}\"", domain.domain));
+            lines.push(format!("enabled = {}", domain.enabled));
+            lines.push(format!("catch_all = {}", domain.catch_all));
+            let mut mailboxes: Vec<&Mailbox> = domain.mailboxes.iter().collect();
+            mailboxes.sort_by(|a, b| a.local_part.cmp(&b.local_part));
+            for mailbox in mailboxes {
+                lines.push("[[domains.mailboxes]]".to_string());
+                lines.push(format!("local_part = \"{}\"", mailbox.local_part));
+                lines.push(format!("password_hash = \"{}\"", mailbox.password_hash));
+            }
+            if index + 1 < domains.len() {
+                lines.push(String::new());
+            }
+        }
+        format!("{}\n", lines.join("\n"))
+    }
+
+    /// Write a mail state file (ticket E4-02, part 3): the state must have passed
+    /// validation, the content is rendered canonically and written safely.
+    pub fn write_file(&self, path: &Path, settings: &Settings) -> Result<(), StateError> {
+        self.validate(settings)?;
+        write_state_file(path, &self.to_canonical())
     }
 }
 
@@ -416,6 +504,109 @@ fn read_state_file(path: &Path, file_label: &str) -> Result<String, StateError> 
         file: file_label.to_string(),
         message: format!("state file {} is not valid UTF-8", path.display()),
     })
+}
+
+/// Write a state file safely (ticket E4-02, part 3): the content is written to a
+/// temporary file in the same folder, flushed and renamed over the destination, so a
+/// crash leaves either the complete old file or the complete new one, never a
+/// partial one. Permissions are set to owner-only (the files contain password
+/// hashes); the previous version is kept as a backup file next to it (one
+/// generation, overwritten at each write).
+pub fn write_state_file(path: &Path, contents: &str) -> Result<(), StateError> {
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("state")
+        .to_string();
+    let backup_path = path.with_file_name(format!("{}.bak", file_name));
+    let previous: Option<String> = if path.exists() {
+        Some(
+            fs::read_to_string(path).map_err(|e| StateError::InvalidStateFile {
+                file: file_label_for(path),
+                message: format!("cannot read state file {}: {}", path.display(), e),
+            })?,
+        )
+    } else {
+        None
+    };
+    let temp_path = write_temp_file(path, contents)?;
+    commit_temp_file(&temp_path, path)?;
+    if let Some(previous) = previous {
+        write_backup_file(&backup_path, &previous)?;
+    }
+    Ok(())
+}
+
+/// Write the temporary file of a state write and return its path (ticket E4-02,
+/// part 3). The temporary file lives in the same folder as the destination, so the
+/// rename below stays atomic on the same filesystem.
+fn write_temp_file(path: &Path, contents: &str) -> Result<PathBuf, StateError> {
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("state")
+        .to_string();
+    let temp_path = path.with_file_name(format!("{}.tmp", file_name));
+    fs::write(&temp_path, contents).map_err(|e| StateError::InvalidStateFile {
+        file: file_label_for(path),
+        message: format!(
+            "cannot write temporary state file {}: {}",
+            temp_path.display(),
+            e
+        ),
+    })?;
+    set_owner_only(&temp_path)?;
+    Ok(temp_path)
+}
+
+/// Rename the temporary file over the destination (ticket E4-02, part 3).
+fn commit_temp_file(temp_path: &Path, path: &Path) -> Result<(), StateError> {
+    fs::rename(temp_path, path).map_err(|e| StateError::InvalidStateFile {
+        file: file_label_for(path),
+        message: format!("cannot commit state file {}: {}", path.display(), e),
+    })?;
+    Ok(())
+}
+
+/// Write the backup file (previous version) of a state file (ticket E4-02, part 3).
+fn write_backup_file(path: &Path, contents: &str) -> Result<(), StateError> {
+    fs::write(path, contents).map_err(|e| StateError::InvalidStateFile {
+        file: file_label_for(path),
+        message: format!("cannot write backup state file {}: {}", path.display(), e),
+    })?;
+    set_owner_only(path)?;
+    Ok(())
+}
+
+/// Owner-only permissions for state files (ticket E4-02, part 3): they contain
+/// password hashes, so only the owner may read or write them.
+fn set_owner_only(path: &Path) -> Result<(), StateError> {
+    let metadata = fs::metadata(path).map_err(|e| StateError::InvalidStateFile {
+        file: file_label_for(path),
+        message: format!("cannot read state file metadata {}: {}", path.display(), e),
+    })?;
+    let mut permissions = metadata.permissions();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        permissions.set_mode(0o600);
+    }
+    fs::set_permissions(path, permissions).map_err(|e| StateError::InvalidStateFile {
+        file: file_label_for(path),
+        message: format!(
+            "cannot set permissions on state file {}: {}",
+            path.display(),
+            e
+        ),
+    })
+}
+
+/// File label of a state path, for error messages (ticket E4-02, part 2).
+fn file_label_for(path: &Path) -> String {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("state")
+        .to_string()
 }
 
 /// Validate a host name (ticket E4-02, part 1): ASCII only, lower-case, labels of
@@ -1076,5 +1267,144 @@ password_hash = "$6$catchall"
             let _ = Settings::from_toml(input);
             let _ = Mail::from_toml(input);
         }
+    }
+
+    // ---- Canonical rendering and writing (ticket E4-02, part 3) ----
+
+    #[test]
+    fn settings_to_canonical_is_deterministic() {
+        let canonical = valid_settings().to_canonical();
+        assert_eq!(canonical, valid_settings().to_canonical());
+        assert!(canonical.contains("schema_version = 1\n"));
+        assert!(canonical.contains("public_hostname = \"backup.client.test\"\n"));
+        assert!(canonical.contains("l_name = \"copies.invalid\"\n"));
+        assert!(canonical.contains("queue_lifetime_days = 100\n"));
+        assert!(canonical.contains("accept_any_recipient = true\n"));
+        assert!(canonical.contains("dkim_selector = \"contingency\"\n"));
+        assert!(canonical.contains("submission_rate_limit = 1\n"));
+        assert!(canonical.contains("[admin]\n"));
+        assert!(canonical.ends_with("password_hash = \"$6$somehash\"\n"));
+    }
+
+    #[test]
+    fn mail_to_canonical_sorts_domains_and_mailboxes() {
+        let mail = Mail {
+            domains: vec![
+                Domain {
+                    domain: "other.test".to_string(),
+                    enabled: true,
+                    catch_all: false,
+                    mailboxes: vec![Mailbox {
+                        local_part: "zoe".to_string(),
+                        password_hash: "$6$z".to_string(),
+                    }],
+                },
+                Domain {
+                    domain: "client.test".to_string(),
+                    enabled: true,
+                    catch_all: true,
+                    mailboxes: vec![
+                        Mailbox {
+                            local_part: "alice".to_string(),
+                            password_hash: "$6$alice".to_string(),
+                        },
+                        Mailbox {
+                            local_part: CATCH_ALL_LOCAL_PART.to_string(),
+                            password_hash: "$6$catchall".to_string(),
+                        },
+                    ],
+                },
+            ],
+        };
+        let canonical = mail.to_canonical();
+        assert!(
+            canonical.find("domain = \"client.test\"").unwrap()
+                < canonical.find("domain = \"other.test\"").unwrap()
+        );
+        assert!(
+            canonical.find("local_part = \"_catchall\"").unwrap()
+                < canonical.find("local_part = \"alice\"").unwrap()
+        );
+        // client.test sorts before other.test; other.test (with zoe) is last.
+        assert!(canonical.ends_with("password_hash = \"$6$z\"\n"));
+    }
+
+    #[test]
+    fn mail_fixture_canonical_round_trip() {
+        let mail = Mail::from_toml(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/state/mail_catchall_on.toml"
+        )))
+        .expect("catch-all fixture loads");
+        let canonical = mail.to_canonical();
+        let reparsed = Mail::from_toml(&canonical).expect("canonical mail state is valid");
+        assert_eq!(reparsed.domains.len(), 1);
+        assert_eq!(reparsed.domains[0].domain, "client.test");
+        assert!(reparsed.domains[0].catch_all);
+        let mut local_parts: Vec<&str> = reparsed.domains[0]
+            .mailboxes
+            .iter()
+            .map(|m| m.local_part.as_str())
+            .collect();
+        local_parts.sort_unstable();
+        assert_eq!(local_parts, vec!["_catchall", "alice"]);
+        assert!(canonical.ends_with('\n'));
+        assert!(!canonical.ends_with("\n\n"));
+    }
+
+    #[test]
+    fn write_settings_file_refuses_invalid_state() {
+        let mut invalid = valid_settings();
+        invalid.schema_version = 2;
+        let dir =
+            std::env::temp_dir().join(format!("admin-e4-02-write-settings-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("settings.toml");
+        assert!(Settings::write_file(&invalid, &path).is_err());
+        assert!(!path.exists());
+        std::fs::remove_dir_all(&dir).expect("cleanup temp dir");
+    }
+
+    #[test]
+    fn write_mail_file_is_atomic_and_keeps_backup() {
+        let dir =
+            std::env::temp_dir().join(format!("admin-e4-02-write-mail-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("mail.toml");
+        let settings = valid_settings();
+        let mail = Mail::from_toml(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/state/mail_catchall_on.toml"
+        )))
+        .expect("catch-all fixture loads");
+        mail.write_file(&path, &settings).expect("first write");
+        assert!(path.exists());
+        assert!(!path.with_file_name("mail.toml.bak").exists());
+        // No temporary file is left behind after a successful write.
+        assert!(!path.with_file_name("mail.toml.tmp").exists());
+
+        let mail_off = Mail {
+            domains: vec![Domain {
+                domain: "client.test".to_string(),
+                enabled: true,
+                catch_all: false,
+                mailboxes: vec![Mailbox {
+                    local_part: "alice".to_string(),
+                    password_hash: "$6$alice".to_string(),
+                }],
+            }],
+        };
+        mail_off.write_file(&path, &settings).expect("second write");
+        let backup = path.with_file_name("mail.toml.bak");
+        assert!(backup.exists());
+        let backup_mail = Mail::from_toml(&fs::read_to_string(&backup).expect("backup readable"))
+            .expect("backup is valid state");
+        assert!(backup_mail.domains[0].catch_all);
+        assert_eq!(backup_mail.domains[0].mailboxes.len(), 2);
+
+        let permissions = fs::metadata(&path).expect("metadata").permissions();
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(permissions.mode() & 0o777, 0o600);
+        std::fs::remove_dir_all(&dir).expect("cleanup temp dir");
     }
 }

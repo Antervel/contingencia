@@ -100,6 +100,18 @@ pub enum StateError {
 
     #[error("invalid state: too many mailboxes configured (limit {limit})")]
     TooManyMailboxes { limit: usize },
+
+    #[error("invalid state: domain {domain:?} already exists")]
+    DomainExists { domain: String },
+
+    #[error("invalid state: domain {domain:?} not found")]
+    DomainNotFound { domain: String },
+
+    #[error("invalid state: mailbox {mailbox:?} already exists in domain {domain:?}")]
+    MailboxExists { mailbox: String, domain: String },
+
+    #[error("invalid state: mailbox {mailbox:?} not found in domain {domain:?}")]
+    MailboxNotFound { mailbox: String, domain: String },
 }
 
 /// Appliance settings (source of truth: `settings.toml`).
@@ -246,6 +258,51 @@ impl Settings {
         self.validate()?;
         write_state_file(path, &self.to_canonical())
     }
+
+    #[allow(clippy::too_many_arguments)]
+    /// Return a copy of these settings with the given fields replaced (ticket
+    /// E4-02, part 4): a pure function, the input settings are not modified.
+    /// `None` keeps the current value; a `Some` value replaces it and the result is
+    /// validated before being returned.
+    pub fn with_changes(
+        &self,
+        public_hostname: Option<String>,
+        main: Option<String>,
+        l_name: Option<String>,
+        queue_lifetime_days: Option<u32>,
+        accept_any_recipient: Option<bool>,
+        dkim_selector: Option<String>,
+        submission_rate_limit: Option<u32>,
+        admin_password_hash: Option<String>,
+    ) -> Result<Self, StateError> {
+        let mut next = self.clone();
+        if let Some(value) = public_hostname {
+            next.public_hostname = value;
+        }
+        if let Some(value) = main {
+            next.main = value;
+        }
+        if let Some(value) = l_name {
+            next.l_name = value;
+        }
+        if let Some(value) = queue_lifetime_days {
+            next.queue_lifetime_days = value;
+        }
+        if let Some(value) = accept_any_recipient {
+            next.accept_any_recipient = value;
+        }
+        if let Some(value) = dkim_selector {
+            next.dkim_selector = value;
+        }
+        if let Some(value) = submission_rate_limit {
+            next.submission_rate_limit = value;
+        }
+        if let Some(value) = admin_password_hash {
+            next.admin_password_hash = value;
+        }
+        next.validate()?;
+        Ok(next)
+    }
 }
 
 /// Mail state (source of truth: `mail.toml`).
@@ -360,6 +417,224 @@ impl Mail {
         self.validate(settings)?;
         write_state_file(path, &self.to_canonical())
     }
+
+    /// Add a domain to the mail state (ticket E4-02, part 4): pure function, the
+    /// input state is not modified, the returned state contains the new domain.
+    /// The catch-all may be enabled together with the domain and carries its own
+    /// password hash.
+    pub fn add_domain(&self, settings: &Settings, domain: Domain) -> Result<Self, StateError> {
+        if self.domains.iter().any(|d| d.domain == domain.domain) {
+            return Err(StateError::DomainExists {
+                domain: domain.domain.clone(),
+            });
+        }
+        let mut next = self.clone();
+        next.domains.push(domain);
+        next.validate(settings)?;
+        Ok(next)
+    }
+
+    /// Remove a domain with all its mailboxes (ticket E4-02, part 4).
+    pub fn remove_domain(&self, domain: &str) -> Result<Self, StateError> {
+        if !self.domains.iter().any(|d| d.domain == domain) {
+            return Err(StateError::DomainNotFound {
+                domain: domain.to_string(),
+            });
+        }
+        let mut next = self.clone();
+        next.domains.retain(|d| d.domain != domain);
+        Ok(next)
+    }
+
+    /// Enable or disable a domain (ticket E4-02, part 4).
+    pub fn set_domain_enabled(
+        &self,
+        domain: &str,
+        enabled: bool,
+        settings: &Settings,
+    ) -> Result<Self, StateError> {
+        let mut next = self.clone();
+        let entry = next.domains.iter_mut().find(|d| d.domain == domain).ok_or(
+            StateError::DomainNotFound {
+                domain: domain.to_string(),
+            },
+        )?;
+        entry.enabled = enabled;
+        next.validate(settings)?;
+        Ok(next)
+    }
+
+    /// Enable or disable the catch-all of a domain and change its password hash
+    /// (ticket E4-02, part 4). The catch-all is the `_catchall` mailbox of the
+    /// domain: enabling adds it (with the given hash), disabling removes it.
+    pub fn set_catch_all(
+        &self,
+        domain: &str,
+        catch_all: bool,
+        catch_all_password_hash: Option<&str>,
+        settings: &Settings,
+    ) -> Result<Self, StateError> {
+        let mut next = self.clone();
+        let entry = next.domains.iter_mut().find(|d| d.domain == domain).ok_or(
+            StateError::DomainNotFound {
+                domain: domain.to_string(),
+            },
+        )?;
+        entry.catch_all = catch_all;
+        if catch_all {
+            let hash = catch_all_password_hash.unwrap_or_default().to_string();
+            if !entry
+                .mailboxes
+                .iter()
+                .any(|m| m.local_part == CATCH_ALL_LOCAL_PART)
+            {
+                entry.mailboxes.push(Mailbox {
+                    local_part: CATCH_ALL_LOCAL_PART.to_string(),
+                    password_hash: hash,
+                });
+            } else if let Some(m) = entry
+                .mailboxes
+                .iter_mut()
+                .find(|m| m.local_part == CATCH_ALL_LOCAL_PART)
+            {
+                m.password_hash = hash;
+            }
+        } else {
+            entry
+                .mailboxes
+                .retain(|m| m.local_part != CATCH_ALL_LOCAL_PART);
+        }
+        next.validate(settings)?;
+        Ok(next)
+    }
+
+    /// Add a mailbox to a domain (ticket E4-02, part 4).
+    pub fn add_mailbox(
+        &self,
+        settings: &Settings,
+        domain: &str,
+        mailbox: Mailbox,
+    ) -> Result<Self, StateError> {
+        let mut next = self.clone();
+        let entry = next.domains.iter_mut().find(|d| d.domain == domain).ok_or(
+            StateError::DomainNotFound {
+                domain: domain.to_string(),
+            },
+        )?;
+        if entry
+            .mailboxes
+            .iter()
+            .any(|m| m.local_part == mailbox.local_part)
+        {
+            return Err(StateError::MailboxExists {
+                mailbox: mailbox.local_part.clone(),
+                domain: domain.to_string(),
+            });
+        }
+        entry.mailboxes.push(mailbox);
+        next.validate(settings)?;
+        Ok(next)
+    }
+
+    /// Change the password hash of a mailbox (ticket E4-02, part 4).
+    pub fn change_mailbox_password(
+        &self,
+        domain: &str,
+        local_part: &str,
+        password_hash: String,
+    ) -> Result<Self, StateError> {
+        let mut next = self.clone();
+        let entry = next.domains.iter_mut().find(|d| d.domain == domain).ok_or(
+            StateError::DomainNotFound {
+                domain: domain.to_string(),
+            },
+        )?;
+        let mailbox = entry
+            .mailboxes
+            .iter_mut()
+            .find(|m| m.local_part == local_part)
+            .ok_or(StateError::MailboxNotFound {
+                mailbox: local_part.to_string(),
+                domain: domain.to_string(),
+            })?;
+        mailbox.password_hash = password_hash;
+        Ok(next)
+    }
+
+    /// Remove a mailbox (ticket E4-02, part 4).
+    pub fn remove_mailbox(&self, domain: &str, local_part: &str) -> Result<Self, StateError> {
+        let mut next = self.clone();
+        let entry = next.domains.iter_mut().find(|d| d.domain == domain).ok_or(
+            StateError::DomainNotFound {
+                domain: domain.to_string(),
+            },
+        )?;
+        let before = entry.mailboxes.len();
+        entry.mailboxes.retain(|m| m.local_part != local_part);
+        if entry.mailboxes.len() == before {
+            return Err(StateError::MailboxNotFound {
+                mailbox: local_part.to_string(),
+                domain: domain.to_string(),
+            });
+        }
+        Ok(next)
+    }
+
+    /// Apply a desired list of mailboxes to a domain (ticket E4-02, part 4, bulk
+    /// operation of PRD FR-10): each entry is (local_part, Some(hash) to set or None
+    /// to remove). Returns the new state and a description of the difference.
+    pub fn apply_desired(
+        &self,
+        settings: &Settings,
+        domain: &str,
+        desired: &[(String, Option<String>)],
+    ) -> Result<(Self, MailDiff), StateError> {
+        let mut next = self.clone();
+        let entry = next.domains.iter_mut().find(|d| d.domain == domain).ok_or(
+            StateError::DomainNotFound {
+                domain: domain.to_string(),
+            },
+        )?;
+        let mut diff = MailDiff::default();
+        for (local_part, password_hash) in desired {
+            let existing = entry.mailboxes.iter().any(|m| m.local_part == *local_part);
+            if let Some(hash) = password_hash {
+                if existing {
+                    let mailbox = entry
+                        .mailboxes
+                        .iter_mut()
+                        .find(|m| m.local_part == *local_part)
+                        .expect("mailbox just checked");
+                    if mailbox.password_hash != *hash {
+                        mailbox.password_hash = hash.clone();
+                        diff.password_changed.push(local_part.clone());
+                    } else {
+                        diff.unchanged.push(local_part.clone());
+                    }
+                } else {
+                    entry.mailboxes.push(Mailbox {
+                        local_part: local_part.clone(),
+                        password_hash: hash.clone(),
+                    });
+                    diff.created.push(local_part.clone());
+                }
+            } else if existing {
+                entry.mailboxes.retain(|m| m.local_part != *local_part);
+                diff.removed.push(local_part.clone());
+            }
+        }
+        next.validate(settings)?;
+        Ok((next, diff))
+    }
+}
+
+/// Description of the difference produced by a bulk operation (ticket E4-02, part 4).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct MailDiff {
+    pub created: Vec<String>,
+    pub password_changed: Vec<String>,
+    pub removed: Vec<String>,
+    pub unchanged: Vec<String>,
 }
 
 /// One domain of the mail state, with its enabled flag, catch-all flag and the
@@ -1406,5 +1681,171 @@ password_hash = "$6$catchall"
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(permissions.mode() & 0o777, 0o600);
         std::fs::remove_dir_all(&dir).expect("cleanup temp dir");
+    }
+
+    // ---- Operations (ticket E4-02, part 4) ----
+
+    #[test]
+    fn add_domain_rejects_duplicate_and_adds_new() {
+        let err = valid_mail()
+            .add_domain(
+                &valid_settings(),
+                Domain {
+                    domain: "client.test".to_string(),
+                    enabled: true,
+                    catch_all: true,
+                    mailboxes: vec![],
+                },
+            )
+            .unwrap_err();
+        assert_eq!(
+            err,
+            StateError::DomainExists {
+                domain: "client.test".to_string(),
+            }
+        );
+        let added = valid_mail()
+            .add_domain(
+                &valid_settings(),
+                Domain {
+                    domain: "new.test".to_string(),
+                    enabled: true,
+                    catch_all: false,
+                    mailboxes: vec![Mailbox {
+                        local_part: "carol".to_string(),
+                        password_hash: "$6$carol".to_string(),
+                    }],
+                },
+            )
+            .expect("new domain added");
+        assert_eq!(added.domains.len(), 2);
+        // Pure function: the input state is not modified.
+        assert_eq!(valid_mail().domains.len(), 1);
+    }
+
+    #[test]
+    fn remove_domain_and_set_domain_enabled() {
+        let removed = valid_mail()
+            .remove_domain("client.test")
+            .expect("domain removed");
+        assert!(removed.domains.is_empty());
+        assert!(valid_mail().domains.len() == 1);
+
+        let enabled = valid_mail()
+            .set_domain_enabled("client.test", false, &valid_settings())
+            .expect("domain enabled/disabled");
+        assert!(!enabled.domains[0].enabled);
+        assert!(valid_mail().domains[0].enabled);
+
+        let err = valid_mail()
+            .set_domain_enabled("unknown.test", true, &valid_settings())
+            .unwrap_err();
+        assert_eq!(
+            err,
+            StateError::DomainNotFound {
+                domain: "unknown.test".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn set_catch_all_enable_and_disable() {
+        let disabled = valid_mail()
+            .set_catch_all("client.test", false, None, &valid_settings())
+            .expect("catch-all disabled");
+        assert!(!disabled.domains[0].catch_all);
+        assert_eq!(disabled.domains[0].mailboxes.len(), 2);
+
+        let enabled = valid_mail()
+            .set_catch_all("client.test", true, Some("$6$catchhash"), &valid_settings())
+            .expect("catch-all enabled with hash");
+        assert!(enabled.domains[0].catch_all);
+        let catch_all_mailbox = enabled.domains[0]
+            .mailboxes
+            .iter()
+            .find(|m| m.local_part == CATCH_ALL_LOCAL_PART)
+            .expect("catch-all mailbox present");
+        assert_eq!(catch_all_mailbox.password_hash, "$6$catchhash");
+    }
+
+    #[test]
+    fn add_change_and_remove_mailbox() {
+        let settings = valid_settings();
+        let added = valid_mail()
+            .add_mailbox(
+                &settings,
+                "client.test",
+                Mailbox {
+                    local_part: "dave".to_string(),
+                    password_hash: "$6$dave".to_string(),
+                },
+            )
+            .expect("mailbox added");
+        assert_eq!(added.domains[0].mailboxes.len(), 4);
+
+        let err = valid_mail()
+            .add_mailbox(
+                &settings,
+                "client.test",
+                Mailbox {
+                    local_part: "alice".to_string(),
+                    password_hash: "$6$alice2".to_string(),
+                },
+            )
+            .unwrap_err();
+        assert!(matches!(err, StateError::MailboxExists { .. }));
+
+        let changed = valid_mail()
+            .change_mailbox_password("client.test", "alice", "$6$alice2".to_string())
+            .expect("password changed");
+        assert_eq!(changed.domains[0].mailboxes[0].password_hash, "$6$alice2");
+
+        let removed = added
+            .remove_mailbox("client.test", "_catchall")
+            .expect("mailbox removed");
+        assert_eq!(removed.domains[0].mailboxes.len(), 3);
+    }
+
+    #[test]
+    fn apply_desired_reports_the_difference() {
+        let (next, diff) = valid_mail()
+            .apply_desired(
+                &valid_settings(),
+                "client.test",
+                &[
+                    ("alice".to_string(), Some("$6$alice2".to_string())),
+                    ("dave".to_string(), Some("$6$dave".to_string())),
+                ],
+            )
+            .expect("desired state applied");
+        assert_eq!(diff.created, vec!["dave".to_string()]);
+        assert_eq!(diff.password_changed, vec!["alice".to_string()]);
+        assert_eq!(diff.removed, Vec::<String>::new());
+        assert_eq!(next.domains[0].mailboxes.len(), 4);
+        assert_eq!(next.domains[0].mailboxes[0].password_hash, "$6$alice2");
+        assert!(next.domains[0]
+            .mailboxes
+            .iter()
+            .any(|m| m.local_part == "dave"));
+    }
+
+    #[test]
+    fn settings_with_changes_returns_new_valid_settings() {
+        let changed = valid_settings()
+            .with_changes(
+                None,
+                None,
+                None,
+                Some(200),
+                None,
+                None,
+                None,
+                Some("$6$newhash".to_string()),
+            )
+            .expect("changed settings are valid");
+        assert_eq!(changed.queue_lifetime_days, 200);
+        assert_eq!(changed.admin_password_hash, "$6$newhash");
+        // Pure function: the input settings are not modified.
+        assert_eq!(valid_settings().admin_password_hash, "$6$somehash");
     }
 }

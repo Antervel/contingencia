@@ -282,10 +282,59 @@ their sections here.
 - `admin/src/state/` (writing part), `admin/src/bin/canon-state.rs`, the fixtures,
   the findings for E4-02 part 3 in `docs/FINDINGS-E4.md`.
 
+## E4-02: State model, validation and safe file handling (part 4)
+
+### 1. Part 4 scope (ticket E4-02, part 4)
+
+- Pure operations on the state (ticket E4-02, part 4). Every operation takes the
+  current state and returns a new state or an error; none modifies in place:
+  - `Mail::add_domain(&self, settings, Domain) -> Result<Mail, StateError>`:
+    rejects an existing domain (`DomainExists`), appends the new domain and
+    validates the whole state;
+  - `Mail::remove_domain(&self, domain) -> Result<Mail, StateError>`:
+    rejects a missing domain (`DomainNotFound`);
+  - `Mail::set_domain_enabled(&self, domain, enabled, settings) ->
+    Result<Mail, StateError>`;
+  - `Mail::set_catch_all(&self, domain, catch_all, Option<hash>, settings) ->
+    Result<Mail, StateError>`: enabling adds/updates the `_catchall` mailbox with
+    the hash, disabling removes it (and clears the flag);
+  - `Mail::add_mailbox(&self, settings, domain, Mailbox) -> Result<Mail, StateError>`:
+    rejects a duplicate mailbox (`MailboxExists`), appends and validates;
+  - `Mail::change_mailbox_password(&self, domain, local_part, hash) ->
+    Result<Mail, StateError>`: rejects a missing mailbox (`MailboxNotFound`);
+  - `Mail::remove_mailbox(&self, domain, local_part) -> Result<Mail, StateError>`:
+    rejects a missing mailbox (`MailboxNotFound`);
+  - `Mail::apply_desired(&self, settings, domain, &[(local_part, Option<hash>)]) ->
+    Result<(Mail, MailDiff), StateError>`: bulk operation of PRD FR-10; returns the
+    new state and a `MailDiff` with `created`, `password_changed`, `removed` and
+    `unchanged` entries.
+
+### 2. Decisions taken in part 4
+
+- All operations are pure functions on owned/cloned state and return new instances;
+  tests verify that the input state is not modified.
+- The catch-all is handled as the `_catchall` mailbox of its domain (as decided in
+  part 1): enabling adds/updates the mailbox, disabling removes it.
+- `Settings::with_changes(...)` returns a new validated `Settings` with the optional
+  replacements given.
+
+### 3. Tests (ticket E4-02, part 4)
+
+- Operations: add (duplicate/new), remove, enable/disable, catch-all enable/disable,
+  add/change/remove mailbox, bulk apply difference, settings change.
+
+### 4. Result
+
+- E4-02 part 4 done and green in the fast stage: `cargo fmt --check` OK,
+  `cargo clippy --all-targets -- -D warnings` OK, `cargo test` → all test binaries
+  pass (58 / 57 / 57 tests).
+
+### Outputs
+
+- `admin/src/state/` (operations part), the findings for E4-02 part 4 in
+  `docs/FINDINGS-E4.md`.
+
 ## Next tickets
 
-- E4-02 part 4: operations (pure state-changing functions: add/remove domain, enable/
-  disable, catch-all, add/change/remove mailbox, bulk apply with difference description,
-  change settings).
 - E4-03: password hashing (Argon2id admin + SHA-512 crypt mailboxes).
 

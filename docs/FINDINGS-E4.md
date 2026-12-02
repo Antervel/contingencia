@@ -586,10 +586,17 @@ state where the state was the clear source of truth):
 
 ### 3. Tests (ticket E4-04, part 3)
 
-- Fast stage green (fmt OK, clippy -D warnings OK, all tests pass; 88 / 57 / 57
+- Fast stage green (fmt OK, clippy -D warnings OK, all tests pass; 89 / 57 / 57
   tests), with the repository mounted so the reference test runs.
 - The reference test compares every file byte for byte and fails if a file
   differs or is missing.
+- Property invariants for the fixture states (empty, catch-all on, catch-all
+  off, disabled domain, one domain without mailboxes): rendering twice gives
+  identical bytes; every non-empty file ends with a newline; no line has
+  trailing whitespace; no line contains private key material; a Dovecot
+  passwd line has 8 fields (7 colons); the `^` appears only once per line
+  in the internal-address files; the dovecot entry count is twice the
+  number of mailboxes in the state.
 
 ### 4. Result
 

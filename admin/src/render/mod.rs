@@ -855,4 +855,118 @@ v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3soFaWSFc2yZ1brXfP
             );
         }
     }
+
+    // ---- E4-04 part 3: property invariants for the fixture states ----
+
+    fn fixture_states() -> Vec<(Settings, Mail)> {
+        let settings = Settings::read(std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/state/settings_min.toml"
+        )))
+        .expect("settings_min.toml loads");
+        let dir =
+            std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/state"));
+        let mut states = Vec::new();
+        for entry in std::fs::read_dir(dir).expect("fixtures dir") {
+            let path = entry.expect("dir entry").path();
+            if path.extension().and_then(|e| e.to_str()) == Some("toml")
+                && path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("mail_"))
+            {
+                let mail = Mail::read(&path).expect("mail fixture loads");
+                states.push((settings.clone(), mail));
+            }
+        }
+        states
+    }
+
+    fn check_file_invariants(file: &RenderedFile) {
+        if !file.content.is_empty() {
+            assert!(
+                file.content.ends_with('\n'),
+                "{}: missing final newline",
+                file.path
+            );
+        }
+        for line in file.content.lines() {
+            assert!(
+                !line.ends_with(' ') && !line.ends_with('\t'),
+                "{}: line has trailing whitespace: {line:?}",
+                file.path
+            );
+            assert!(
+                !line.contains("BEGIN PRIVATE KEY"),
+                "{}: private key material in a line",
+                file.path
+            );
+            if file.path == "generated/dovecot/users" && !line.is_empty() && !line.starts_with('#')
+            {
+                // A passwd line has 8 fields: 7 colons.
+                assert_eq!(
+                    line.matches(':').count(),
+                    7,
+                    "{}: passwd line must have 8 fields: {line:?}",
+                    file.path
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn property_invariants_hold_for_every_fixture_state() {
+        for (settings, mail) in fixture_states() {
+            // Deterministic: rendering twice gives identical bytes.
+            let set = render_set(&settings, &mail, &[]);
+            let set_again = render_set(&settings, &mail, &[]);
+            assert_eq!(set, set_again, "rendering must be deterministic");
+
+            for file in &set.files {
+                check_file_invariants(file);
+            }
+
+            // The `^` appears only as the separator in internal addresses
+            // (virtual_mailboxes and recipient_bcc).
+            for path in [
+                "generated/postfix/virtual_mailboxes",
+                "generated/postfix/recipient_bcc",
+            ] {
+                for line in set
+                    .files
+                    .iter()
+                    .find(|f| f.path == path)
+                    .map(|f| f.content.as_str())
+                    .unwrap_or("")
+                    .lines()
+                {
+                    if line.contains('^') {
+                        assert_eq!(
+                            line.matches('^').count(),
+                            1,
+                            "{path}: line must have exactly one '^': {line:?}"
+                        );
+                    }
+                }
+            }
+
+            // The dovecot/users entry count is twice the number of mailboxes.
+            let users = set
+                .files
+                .iter()
+                .find(|f| f.path == "generated/dovecot/users")
+                .expect("dovecot users file");
+            let entry_count = users
+                .content
+                .lines()
+                .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                .count();
+            let mailbox_count: usize = mail.domains.iter().map(|d| d.mailboxes.len()).sum();
+            assert_eq!(
+                entry_count,
+                2 * mailbox_count,
+                "dovecot entry count must be twice the mailbox count"
+            );
+        }
+    }
 }

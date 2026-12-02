@@ -14,6 +14,7 @@ and its license.
 | `tokio` | Async runtime, signal handling (ctrl-c, SIGTERM for clean shutdown) (technical.md section 4.2: async runtime) | Async runtime for axum and the graceful-shutdown signal handling. | MIT OR Apache-2.0 |
 | `tracing` | Structured-ish logging events (technical.md section 4.2: logging) | Observability facade used by the handlers and modules. | MIT OR Apache-2.0 |
 | `tracing-subscriber` | Subscriber writing plain readable lines to standard output, with `env-filter` from `CONTINGENCY_LOG_LEVEL` (technical.md section 4.2: logging) | Configurable filter; logs to stdout only. | MIT OR Apache-2.0 |
+| `zeroize` | Memory wiping of the plaintext secret when it goes out of scope (ticket E4-03, part 3) | Without explicit wiping the plaintext stays in the memory of the process; the design requires overwriting it when the secret is dropped. | MIT OR Apache-2.0 |
 
 Dependencies for later tickets are added by those tickets, each with its own line
 here (E4-02 … E4-17).

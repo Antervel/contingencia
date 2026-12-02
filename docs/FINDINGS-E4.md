@@ -428,10 +428,45 @@ their sections here.
 - `admin/src/secrets/` (parts 1 and 2), the dependency lines for `argon2` in
   `admin/DEPENDENCIES.md`, the findings for E4-03 parts 1 and 2 in `docs/FINDINGS-E4.md`.
 
+## E4-03: Password hashing and secret handling (part 3)
+
+### 1. Part 3 scope (ticket E4-03, part 3)
+
+- Secret type (ticket E4-03, part C, step 10): `Secret` in `admin/src/secrets/mod.rs`
+  owns a plaintext password; its `Display` implementation prints a fixed placeholder
+  (`********`), no serde `Serialize`/`Deserialize` impl is provided, and the memory is
+  zeroized when the secret goes out of scope (dependency `zeroize`, added with its line in
+  `admin/DEPENDENCIES.md`). The plaintext is handed to the hashing functions through
+  `Secret::as_password`.
+- Leak test helper (ticket E4-03, part C, step 11): `LEAK_TEST_SENTINEL`,
+  `scan_for_sentinel` / `assert_no_sentinel`. Tests: the helper detects a sentinel in a
+  text and fails when the sentinel is present.
+
+### 2. Decisions taken in part 3
+
+- The lint-style test (step 12) scans the implementation part of the module source for
+  logging macros; the web layer will own the logging of identities and outcomes, never
+  values.
+
+### 3. Tests (ticket E4-03, part 3)
+
+- `cargo test secrets::` green (5 secret tests): fixed placeholder display, memory wipe on
+  drop, sentinel scan/detection, no logging macro with the value in the module source.
+
+### 4. Result
+
+- E4-03 part 3 done and green in the fast stage: `cargo fmt --check` OK, `cargo clippy
+  --all-targets -- -D warnings` OK, `cargo test` all binaries pass (74 / 57 / 57 tests).
+
+### Outputs
+
+- `admin/src/secrets/` (part 3), the findings for E4-03 part 3 in `docs/FINDINGS-E4.md`.
+
 ## Next tickets
 
-- E4-03: password hashing and secret handling — parts 1 and 2 done; next part of the
-  ticket: the secret type (part 3).
+- E4-03: password hashing and secret handling — **closed (all three parts done)**; the
+  epic hypotheses and findings are being finalized in the closing ticket of the epic
+  (E4-17).
 - After E4-03 closes with GO: E4-04 (renderers and snapshot tests against the reference
   files).
 

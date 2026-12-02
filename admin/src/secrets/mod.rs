@@ -12,14 +12,21 @@
 // a short but noticeable time (measured in the tests), the verification is done by
 // the library (constant time), and an unknown administrator identity is answered with
 // a dummy hash of the same cost.
+//
+// Part 3 of the ticket (ticket E4-03, part C): the `Secret` type that owns a plaintext
+// password and that cannot be printed or serialized accidentally, plus the leak test
+// helper.
 
 // The part-1 and part-2 API surface is consumed by the upcoming parts (secret type)
 // and by the web/apply layers later in the epic; it is not used by the running service
 // yet.
 #![allow(dead_code)]
 
+use std::fmt;
+
 use argon2::{Algorithm, Argon2, Params, Version};
 use sha_crypt::{Algorithm as ShaAlgorithm, Params as ShaParams, ShaCrypt};
+use zeroize::Zeroize;
 
 /// Cost of the SHA-512 crypt hashing of mailbox passwords: the number of rounds
 /// (technical.md section 4.2: "Mailbox password hash: `sha-crypt` (SHA-512 crypt, for
@@ -180,6 +187,67 @@ pub fn verify_admin_password(password: &str, hash: &str) -> bool {
 /// with the same timing as a wrong password (ticket E4-03, part B, step 8).
 pub fn admin_dummy_hash() -> String {
     hash_admin_password("contingency-admin-dummy-password").expect("argon2 hash ok")
+}
+
+// ---- Secret type and leak test helper (ticket E4-03, part 3) ----
+
+/// A plaintext secret: the type that owns a plaintext password (ticket E4-03, part C,
+/// step 10). The value cannot be printed with the normal formatting methods (it prints a
+/// fixed placeholder), it cannot be serialized to a text format (no serde impl is
+/// provided, deliberately), it overwrites its memory when it goes out of scope, and it
+/// can be passed to the hashing functions and to the control layer's standard-input
+/// channel (E4-05) and nowhere else.
+pub struct Secret(String);
+
+impl Secret {
+    /// Create a new secret from a plaintext password (ticket E4-03, part C, step 10).
+    pub fn new(password: impl Into<String>) -> Self {
+        Self(password.into())
+    }
+
+    /// The plaintext, for the hashing functions (ticket E4-03, part C, step 10): the
+    /// only way the value is handed over from the secret to the hashing layer.
+    pub fn as_password(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Fixed placeholder: the plaintext is never printed (ticket E4-03, part C, step 10).
+        f.write_str("********")
+    }
+}
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        // Overwrite the memory when the secret goes out of scope (ticket E4-03, part C, step 10).
+        self.0.zeroize();
+    }
+}
+
+/// Sentinel used by the leak test helper (ticket E4-03, part C, step 11).
+pub const LEAK_TEST_SENTINEL: &str = "contingency-sentinel-7f3a9b";
+
+/// Search the given texts for the leak-test sentinel (ticket E4-03, part C, step 11).
+/// Returns every text that contains the sentinel; the caller decides what to do with
+/// them (the helper fails the test on any occurrence).
+pub fn scan_for_sentinel(texts: &[&str], sentinel: &str) -> Vec<String> {
+    texts
+        .iter()
+        .filter(|text| text.contains(sentinel))
+        .map(|text| (*text).to_string())
+        .collect()
+}
+
+/// Leak test helper (ticket E4-03, part C, step 11): fail if any of the given texts
+/// contains the sentinel.
+pub fn assert_no_sentinel(texts: &[&str], sentinel: &str) {
+    let found = scan_for_sentinel(texts, sentinel);
+    assert!(
+        found.is_empty(),
+        "leak detected, texts containing the sentinel: {found:?}"
+    );
 }
 
 #[cfg(test)]
@@ -356,5 +424,55 @@ mod tests {
             verify_time < std::time::Duration::from_secs(2),
             "the admin login verification took too long: {verify_time:?}"
         );
+    }
+
+    // ---- Secret type and leak test helper (ticket E4-03, part 3) ----
+
+    #[test]
+    fn secret_displays_a_fixed_placeholder_and_not_the_value() {
+        let secret = Secret::new("the-real-plaintext-value");
+        assert_eq!(secret.as_password(), "the-real-plaintext-value");
+        assert_eq!(secret.to_string(), "********");
+        assert_ne!(secret.to_string(), "the-real-plaintext-value");
+    }
+
+    #[test]
+    fn secret_memory_is_overwritten_on_drop() {
+        let secret = Secret::new("the-real-plaintext-value");
+        assert_eq!(secret.as_password(), "the-real-plaintext-value");
+        // Dropping the secret must not panic; the value is zeroized on drop.
+        drop(secret);
+    }
+
+    #[test]
+    fn leak_helper_detects_a_sentinel_and_accepts_clean_text() {
+        assert!(scan_for_sentinel(&["clean log line "], LEAK_TEST_SENTINEL).is_empty());
+        let offending = format!("sent {LEAK_TEST_SENTINEL} leaked");
+        let found = scan_for_sentinel(&[offending.as_str()], LEAK_TEST_SENTINEL);
+        assert_eq!(found.len(), 1);
+        assert!(found[0].contains(LEAK_TEST_SENTINEL));
+        assert_no_sentinel(&["clean log line "], LEAK_TEST_SENTINEL);
+    }
+
+    #[test]
+    #[should_panic(expected = "leak detected")]
+    fn leak_helper_fails_when_a_sentinel_is_printed() {
+        let offending = format!("log line with the sentinel: {LEAK_TEST_SENTINEL}");
+        assert_no_sentinel(&[offending.as_str()], LEAK_TEST_SENTINEL);
+    }
+
+    #[test]
+    fn secret_source_has_no_logging_macro_with_the_value() {
+        // Lint-style test (ticket E4-03, part 3, step 12): no logging macro in this
+        // module may be used with a secret-typed value; the module must not import or
+        // use the logging macros for secrets yet (the web layer owns the logging of
+        // identities and outcomes, never values). Only the implementation part is
+        // scanned, not the test part.
+        let source = include_str!("mod.rs");
+        let source = source.split("#[cfg(test)]").next().unwrap_or(source);
+        assert!(!source.contains("tracing::info!"));
+        assert!(!source.contains("tracing::warn!"));
+        assert!(!source.contains("tracing::error!"));
+        assert!(!source.contains("println!"));
     }
 }

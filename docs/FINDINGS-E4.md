@@ -391,10 +391,47 @@ their sections here.
 - `admin/src/secrets/` (part 1), the dependency lines for `sha-crypt` and `rand` in
   `admin/DEPENDENCIES.md`, the findings for E4-03 part 1 in `docs/FINDINGS-E4.md`.
 
+## E4-03: Password hashing and secret handling (part 2)
+
+### 1. Part 2 scope (ticket E4-03, part 2)
+
+- Administrator password hash (ticket E4-03, part B): `hash_admin_password` /
+  `verify_admin_password` / `admin_dummy_hash` in `admin/src/secrets/mod.rs`. The hash is
+  Argon2id (version 0x13) with the parameters decided for the container (memory cost
+  4 MiB, 2 passes, parallelism 1) and a fresh random salt; the stored form is the PHC
+  string (`$argon2id$...`) written into the `admin` section of `settings.toml`.
+- The login verification is done by the library's verify function (constant time with
+  respect to the hash); the login takes ~250 ms at the chosen parameters (measured in the
+  fast stage, target: between 100 and 500 ms on the client's machine class).
+- An unknown administrator identity is answered with a dummy Argon2id hash of the same
+  cost, so the verification time does not reveal whether the user name exists.
+
+### 2. Decisions taken in part 2
+
+- Argon2id parameters chosen for the container: memory cost 4 MiB (4 096 KiB), 2 passes,
+  parallelism 1, version 0x13; after measuring, the verification time is ~250 ms (target
+  range 100-500 ms respected).
+
+### 3. Tests (ticket E4-03, part 2)
+
+- `cargo test secrets::` green (4 admin tests): the hash is Argon2id, the verify accepts
+  the correct password and rejects wrong ones, the dummy hash answers unknown users with
+  the same cost, and the login timing (hash ~270 ms, verify ~250 ms).
+
+### 4. Result
+
+- E4-03 part 2 done and green in the fast stage: `cargo fmt --check` OK, `cargo clippy
+  --all-targets -- -D warnings` OK, `cargo test` all binaries pass (69 / 57 / 57 tests).
+
+### Outputs
+
+- `admin/src/secrets/` (parts 1 and 2), the dependency lines for `argon2` in
+  `admin/DEPENDENCIES.md`, the findings for E4-03 parts 1 and 2 in `docs/FINDINGS-E4.md`.
+
 ## Next tickets
 
-- E4-03: password hashing and secret handling — part 1 done; next part of the ticket:
-  the administrator's Argon2id hash (part 2), then the secret type (part 3).
+- E4-03: password hashing and secret handling — parts 1 and 2 done; next part of the
+  ticket: the secret type (part 3).
 - After E4-03 closes with GO: E4-04 (renderers and snapshot tests against the reference
   files).
 

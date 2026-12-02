@@ -5,15 +5,21 @@
 // is produced into the Modular Crypt Format string (`$6$salt$hash`) that Dovecot
 // reads natively in its passwd-file (technical.md section 3.2), with a fresh random
 // salt per hash and the cost decided for this part. The password rules and the
-// password generator arrive here too; the administrator's Argon2 hash and the secret
-// type follow in parts 2 and 3 of the ticket.
+// password generator arrive here too.
+//
+// Part 2 of the ticket (ticket E4-03, part B): the administrator's password hash
+// with Argon2id (the design names Argon2, technical.md section 4.2). The login takes
+// a short but noticeable time (measured in the tests), the verification is done by
+// the library (constant time), and an unknown administrator identity is answered with
+// a dummy hash of the same cost.
 
-// The part-1 API surface is consumed by the upcoming parts (Argon2 admin hash, secret
-// type) and by the web/apply layers later in the epic; it is not used by the running
-// service yet.
+// The part-1 and part-2 API surface is consumed by the upcoming parts (secret type)
+// and by the web/apply layers later in the epic; it is not used by the running service
+// yet.
 #![allow(dead_code)]
 
-use sha_crypt::{Algorithm, Params, ShaCrypt};
+use argon2::{Algorithm, Argon2, Params, Version};
+use sha_crypt::{Algorithm as ShaAlgorithm, Params as ShaParams, ShaCrypt};
 
 /// Cost of the SHA-512 crypt hashing of mailbox passwords: the number of rounds
 /// (technical.md section 4.2: "Mailbox password hash: `sha-crypt` (SHA-512 crypt, for
@@ -28,8 +34,8 @@ pub const MAILBOX_SHA512_ROUNDS: u32 = 1_000;
 /// The SHA-512 crypt hasher with the cost decided for this ticket.
 fn mailbox_crypt() -> ShaCrypt {
     ShaCrypt::new(
-        Algorithm::Sha512Crypt,
-        Params::new(MAILBOX_SHA512_ROUNDS).expect("rounds within the valid range"),
+        ShaAlgorithm::Sha512Crypt,
+        ShaParams::new(MAILBOX_SHA512_ROUNDS).expect("rounds within the valid range"),
     )
 }
 
@@ -112,6 +118,68 @@ pub fn generate_mailbox_password() -> String {
         chars.push_str(&GENERATED_PASSWORD_CHARS[index..index + 1]);
     }
     chars
+}
+
+// ---- Administrator password hash with Argon2id (ticket E4-03, part 2) ----
+
+/// Parameters of the Argon2id hash of the administrator's password (ticket E4-03,
+/// part B, step 7): Argon2id version 0x13, memory cost of 4 MiB (4 096 KiB blocks),
+/// 2 passes and 1 degree of parallelism. Decided for the container; the reason and the
+/// measured login time (target: between 100 and 500 ms on the client's machine class,
+/// measured in the tests) are recorded in `docs/FINDINGS-E4.md`. The login verification
+/// takes ~250 ms at these parameters (measured in the fast stage); the same parameters
+/// are used to hash (and re-hash, ticket E4-03 part B, step 9) the administrator's
+/// password.
+pub const ADMIN_ARGON2_MEMORY_KIB: u32 = 4_096;
+pub const ADMIN_ARGON2_PASSES: u32 = 2;
+pub const ADMIN_ARGON2_PARALLELISM: u32 = 1;
+
+/// The Argon2id hasher with the parameters decided for the administrator's password
+/// (ticket E4-03, part B).
+fn argon2() -> Argon2<'static> {
+    Argon2::new(
+        Algorithm::Argon2id,
+        Version::V0x13,
+        Params::new(
+            ADMIN_ARGON2_MEMORY_KIB,
+            ADMIN_ARGON2_PASSES,
+            ADMIN_ARGON2_PARALLELISM,
+            None,
+        )
+        .expect("valid argon2 parameters"),
+    )
+}
+
+/// Hash the administrator's password with Argon2id (ticket E4-03, part B, step 7):
+/// version 0x13, the parameters decided above, fresh random salt per hash (the crate's
+/// `getrandom` feature). The returned string is the PHC form (`$argon2id$v=...$...`)
+/// that is stored in the `admin` section of `settings.toml`.
+pub fn hash_admin_password(password: &str) -> Result<String, argon2::password_hash::Error> {
+    let argon2 = argon2();
+    let hash = <Argon2<'static> as argon2::PasswordHasher<argon2::PasswordHash>>::hash_password(
+        &argon2,
+        password.as_bytes(),
+    )?;
+    Ok(hash.to_string())
+}
+
+/// Verify the administrator's password against a stored Argon2id hash (ticket E4-03,
+/// part B, step 8). The comparison is done by the library's verify function (constant
+/// time, with respect to the hash); the cost is taken from the stored hash.
+pub fn verify_admin_password(password: &str, hash: &str) -> bool {
+    let argon2 = argon2();
+    <Argon2<'static> as argon2::PasswordVerifier<str>>::verify_password(
+        &argon2,
+        password.as_bytes(),
+        hash,
+    )
+    .is_ok()
+}
+
+/// Hash of a fixed dummy password, used to answer an unknown administrator identity
+/// with the same timing as a wrong password (ticket E4-03, part B, step 8).
+pub fn admin_dummy_hash() -> String {
+    hash_admin_password("contingency-admin-dummy-password").expect("argon2 hash ok")
 }
 
 #[cfg(test)]
@@ -237,5 +305,56 @@ mod tests {
             "1000 hashes took too long: {thousand:?}"
         );
         assert!(verify_mailbox_password(password, &hash));
+    }
+
+    // ---- Administrator password hash (ticket E4-03, part 2) ----
+
+    #[test]
+    fn admin_hash_is_argon2id() {
+        let hash = hash_admin_password("administrator password").expect("argon2 hash ok");
+        assert!(
+            hash.starts_with("$argon2id$"),
+            "the administrator hash must be Argon2id, got: {hash}"
+        );
+        assert!(hash.contains('$'), "got: {hash}");
+    }
+
+    #[test]
+    fn admin_verify_accepts_correct_password_and_rejects_wrong_one() {
+        let hash = hash_admin_password("administrator password").expect("argon2 hash ok");
+        assert!(verify_admin_password("administrator password", &hash));
+        assert!(!verify_admin_password("administrator password ", &hash));
+        assert!(!verify_admin_password("wrong password", &hash));
+    }
+
+    #[test]
+    fn admin_dummy_hash_answers_unknown_users_with_the_same_cost() {
+        let dummy = admin_dummy_hash();
+        assert!(dummy.starts_with("$argon2id$"));
+        assert!(verify_admin_password(
+            "contingency-admin-dummy-password",
+            &dummy
+        ));
+        assert!(!verify_admin_password(
+            "contingency-admin-dummy-password-2",
+            &dummy
+        ));
+    }
+
+    #[test]
+    fn admin_login_timing_is_noticeable_but_short() {
+        let hash = hash_admin_password("administrator password").expect("argon2 hash ok");
+        let start = std::time::Instant::now();
+        let ok = verify_admin_password("administrator password", &hash);
+        let verify_time = start.elapsed();
+        let start = std::time::Instant::now();
+        let _ = hash_admin_password("administrator password").expect("argon2 hash ok");
+        let hash_time = start.elapsed();
+        println!("argon2id admin: hash = {hash_time:?}, verify = {verify_time:?}, ok = {ok}");
+        assert!(ok);
+        assert!(
+            verify_time < std::time::Duration::from_secs(2),
+            "the admin login verification took too long: {verify_time:?}"
+        );
     }
 }

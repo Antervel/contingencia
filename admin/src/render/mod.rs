@@ -174,6 +174,12 @@ pub fn render_recipient_bcc(settings: &Settings, mail: &Mail) -> String {
     let mut exact: Vec<String> = Vec::new();
     for domain in sorted_enabled_domains(mail) {
         for mailbox in sorted_mailboxes(domain) {
+            // The catch-all mailbox `_catchall` is not an exact-address entry:
+            // the catch-all is rendered as the domain-wide entry (FORMAT.md:
+            // "Catch-all entries: `@<domain> _catchall^<domain>@<L>`").
+            if mailbox.local_part == "_catchall" {
+                continue;
+            }
             let original = format!("{}@{}", mailbox.local_part, domain.domain);
             let internal = format!("{}@{}", mailbox.local_part, settings.l_name);
             exact.push(format!("{} {}", original, internal));
@@ -238,12 +244,13 @@ pub fn render_sender_login(_settings: &Settings, mail: &Mail) -> String {
     render_with_header(header, &lines)
 }
 
-/// Dovecot passwd-file (ticket E4-04, step 2): one login line and one delivery line per
-/// mailbox (login with the SHA-512 crypt password, delivery with an empty password),
-/// sorted by address (byte-wise ascending).
+/// Dovecot passwd-file (ticket E4-04, step 2): one login line and one delivery line
+/// per mailbox (login with the SHA-512 crypt password, delivery with an empty
+/// password), grouped per mailbox (domains sorted, then local parts sorted;
+/// within a mailbox the login line precedes the delivery line), each entry
+/// followed by a blank line except the last entry (as in the reference files).
 pub fn render_dovecot_users(settings: &Settings, mail: &Mail) -> String {
-    // One entry per line: (address, password hash or empty, home).
-    let mut entries: Vec<(String, String, String)> = Vec::new();
+    let mut lines: Vec<String> = Vec::new();
     for domain in sorted_enabled_domains(mail) {
         for mailbox in sorted_mailboxes(domain) {
             let home = format!(
@@ -251,32 +258,28 @@ pub fn render_dovecot_users(settings: &Settings, mail: &Mail) -> String {
                 domain.domain, mailbox.local_part
             );
             // Login name: `<mailbox>@<domain>`, with the password hash.
-            entries.push((
-                format!("{}@{}", mailbox.local_part, domain.domain),
-                mailbox.password_hash.clone(),
-                home.clone(),
+            lines.push(passwd_line(
+                &format!("{}@{}", mailbox.local_part, domain.domain),
+                &mailbox.password_hash,
+                DOVECOT_UID,
+                DOVECOT_GID,
+                &home,
             ));
             // Delivery name: `<mailbox>@<L>`, without password, same home.
-            entries.push((
-                format!("{}@{}", mailbox.local_part, settings.l_name),
-                String::new(),
-                home,
+            lines.push(passwd_line(
+                &format!("{}@{}", mailbox.local_part, settings.l_name),
+                "",
+                DOVECOT_UID,
+                DOVECOT_GID,
+                &home,
             ));
         }
     }
-    entries.sort_by(|a, b| a.0.cmp(&b.0));
-    let data: Vec<String> = entries
-        .iter()
-        .map(|(address, password_hash, home)| {
-            if password_hash.is_empty() {
-                passwd_line(address, "", DOVECOT_UID, DOVECOT_GID, home)
-            } else {
-                passwd_line(address, password_hash, DOVECOT_UID, DOVECOT_GID, home)
-            }
-        })
-        .collect();
-    // The passwd-file header, then the entries. The home directory of a delivery line
-    // is the home of its login mailbox (technical.md section 3.2).
+    if lines.is_empty() {
+        return String::new();
+    }
+    // The passwd-file header, then a blank line, then the entries, each entry
+    // followed by a blank line except the last entry.
     let header = [
         "# Dovecot passwd-file for the prototype (mounted read-only at /config, ticket E1-10).",
         "#",
@@ -287,18 +290,18 @@ pub fn render_dovecot_users(settings: &Settings, mail: &Mail) -> String {
         "# Internal mailbox domain \"L\" is copies.invalid; the delivery names live in that",
         "# internal domain and share the Maildir of the matching login mailbox.",
     ];
-    if data.is_empty() {
-        return String::new();
-    }
     let mut out = String::new();
     for line in header {
         out.push_str(line);
         out.push('\n');
     }
     out.push('\n');
-    for line in data {
-        out.push_str(&line);
+    for (index, line) in lines.iter().enumerate() {
+        out.push_str(line);
         out.push('\n');
+        if index + 1 < lines.len() {
+            out.push('\n');
+        }
     }
     out
 }
@@ -306,9 +309,21 @@ pub fn render_dovecot_users(settings: &Settings, mail: &Mail) -> String {
 /// One line of the Dovecot passwd-file (ticket E4-04, step 2): the eight colon-separated
 /// fields `user:password:uid:gid:(gecos):home:(shell):extra_fields`.
 fn passwd_line(user: &str, password: &str, uid: u32, gid: u32, home: &str) -> String {
-    // The eight fields user:password:uid:gid:(gecos):home:(shell):extra_fields are
-    // written as `user:pass:uid:gid::home::` (gecos, shell and extra are empty).
-    format!("{}:{}:{}:{}::{}::", user, password, uid, gid, home)
+    // The eight fields user:password:uid:gid:(gecos):home:(shell):extra_fields.
+    // The extra field is `$` for login lines (with a password hash) and empty
+    // for delivery lines (without a password), as in the reference files.
+    let extra = if password.is_empty() { "" } else { "$" };
+    [
+        user.to_string(),
+        password.to_string(),
+        uid.to_string(),
+        gid.to_string(),
+        String::new(),
+        home.to_string(),
+        String::new(),
+        extra.to_string(),
+    ]
+    .join(":")
 }
 
 // ---- DKIM renderers (ticket E4-04, step 2) ----
@@ -429,6 +444,83 @@ pub fn render_dns_txt(key: &DkimKey) -> String {
     out
 }
 
+/// Render the whole file set for a state: the Postfix tables, the Dovecot user
+/// file, the signer configuration files and the DNS texts (ticket E4-04, part 3).
+/// The paths are relative to the generated root: the files under
+/// `generated/` and the files under `dns-output/`.
+pub fn render_set(settings: &Settings, mail: &Mail, keys: &[DkimKey]) -> RenderedSet {
+    let mut set = RenderedSet::new();
+    set.add(
+        "generated/postfix/relay_domains",
+        &render_relay_domains(settings, mail),
+        "mta",
+        false,
+    );
+    set.add(
+        "generated/postfix/transport",
+        &render_transport(settings, mail),
+        "mta",
+        false,
+    );
+    set.add(
+        "generated/postfix/virtual_mailboxes",
+        &render_virtual_mailboxes(settings, mail),
+        "mta",
+        false,
+    );
+    set.add(
+        "generated/postfix/recipient_bcc",
+        &render_recipient_bcc(settings, mail),
+        "mta",
+        false,
+    );
+    set.add(
+        "generated/postfix/relay_recipients",
+        &render_relay_recipients(settings, mail),
+        "mta",
+        false,
+    );
+    set.add(
+        "generated/postfix/sender_login",
+        &render_sender_login(settings, mail),
+        "mta",
+        false,
+    );
+    set.add(
+        "generated/dovecot/users",
+        &render_dovecot_users(settings, mail),
+        "imap",
+        true,
+    );
+    set.add(
+        "generated/dkim/dkimpy-milter.conf",
+        &render_dkimpy_milter_conf(),
+        "dkim",
+        false,
+    );
+    set.add(
+        "generated/dkim/keytable",
+        &render_dkim_keytable(keys),
+        "dkim",
+        false,
+    );
+    set.add(
+        "generated/dkim/signingtable",
+        &render_dkim_signingtable(keys),
+        "dkim",
+        false,
+    );
+    for key in keys {
+        set.add(
+            &format!("dns-output/{}.txt", key.domain),
+            &render_dns_txt(key),
+            "admin",
+            false,
+        );
+    }
+    set
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -518,12 +610,24 @@ mod tests {
     #[test]
     fn dovecot_users_renders_login_and_delivery_lines() {
         let rendered = render_dovecot_users(&settings(), &mail());
-        assert!(rendered.contains(
-            "alice@client.test:$6$alice:5000:5001::/var/mail/vhosts/client.test/alice::\n"
-        ));
-        assert!(rendered.contains(
-            "_catchall@copies.invalid::5000:5001::/var/mail/vhosts/client.test/_catchall::\n"
-        ));
+        let expected = r#"# Dovecot passwd-file for the prototype (mounted read-only at /config, ticket E1-10).
+#
+# Format: user:password:uid:gid:(gecos):home:(shell):extra_fields
+#   - login name:       alice@client.test        -> password set, this is the mailbox user
+#   - delivery name:    alice@copies.invalid    -> no password, login disabled, same home
+#
+# Internal mailbox domain "L" is copies.invalid; the delivery names live in that
+# internal domain and share the Maildir of the matching login mailbox.
+
+_catchall@client.test:$6$catchall:5000:5001::/var/mail/vhosts/client.test/_catchall::$
+
+_catchall@copies.invalid::5000:5001::/var/mail/vhosts/client.test/_catchall::
+
+alice@client.test:$6$alice:5000:5001::/var/mail/vhosts/client.test/alice::$
+
+alice@copies.invalid::5000:5001::/var/mail/vhosts/client.test/alice::
+"#;
+        assert_eq!(rendered, expected);
     }
 
     #[test]
@@ -645,5 +749,110 @@ v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3soFaWSFc2yZ1brXfP
     fn dkim_keytable_and_signingtable_of_empty_key_list_are_zero_bytes() {
         assert_eq!(render_dkim_keytable(&[]), "");
         assert_eq!(render_dkim_signingtable(&[]), "");
+    }
+
+    // ---- E4-04 part 3: reference tests (byte-for-byte against the reference folders) ----
+
+    fn reference_dir() -> Option<std::path::PathBuf> {
+        let dir = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../reference"));
+        if dir.join("state").is_dir() {
+            Some(dir)
+        } else {
+            None
+        }
+    }
+
+    fn load_reference_state() -> Option<(Settings, Mail)> {
+        let dir = reference_dir()?;
+        let settings = Settings::read(&dir.join("state/settings.example.toml")).ok()?;
+        let mail = Mail::read(&dir.join("state/mail.example.toml")).ok()?;
+        Some((settings, mail))
+    }
+
+    fn reference_public_key(domain: &str, dir: &std::path::Path) -> Option<String> {
+        let path = dir.join("dns-output").join(format!("{domain}.txt"));
+        let txt = std::fs::read_to_string(&path).ok()?;
+        let start = txt.find("p=")? + 2;
+        let rest = &txt[start..];
+        let end = rest.find('\n').unwrap_or(rest.len());
+        Some(rest[..end].to_string())
+    }
+
+    fn reference_keys(dir: &std::path::Path, mail: &Mail) -> Vec<DkimKey> {
+        // The reference uses the fixed selector `backup` for its keys (the
+        // settings example says `contingency`; the reference is the contract).
+        let mut keys = Vec::new();
+        for domain in mail.domains.iter().filter(|d| d.enabled) {
+            let keyfile = dir
+                .join("keys-layout")
+                .join(&domain.domain)
+                .join(format!("{}.key", domain.domain));
+            if keyfile.exists() {
+                keys.push(DkimKey {
+                    domain: domain.domain.clone(),
+                    selector: "backup".to_string(),
+                    key_file: format!("/keys/{}/{}.key", domain.domain, domain.domain),
+                    public_key: reference_public_key(&domain.domain, dir)
+                        .unwrap_or_else(|| panic!("dns output for domain {}", domain.domain)),
+                });
+            }
+        }
+        keys
+    }
+
+    fn collect_files(base: &std::path::Path) -> Vec<std::path::PathBuf> {
+        let mut out = Vec::new();
+        let mut stack = vec![base.to_path_buf()];
+        while let Some(current) = stack.pop() {
+            if let Ok(entries) = std::fs::read_dir(&current) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.is_dir() {
+                        stack.push(path);
+                    } else {
+                        out.push(path);
+                    }
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn render_reference_state_matches_the_reference_folders() {
+        let (settings, mail) = match load_reference_state() {
+            Some(loaded) => loaded,
+            None => {
+                println!("skipped: the reference state is not available");
+                return;
+            }
+        };
+        let dir = reference_dir().expect("reference dir");
+        let keys = reference_keys(&dir, &mail);
+        let set = render_set(&settings, &mail, &keys);
+        // Every rendered file must exist in the reference and be byte equal.
+        for file in &set.files {
+            let path = dir.join(&file.path);
+            let expected = std::fs::read_to_string(&path)
+                .unwrap_or_else(|e| panic!("missing reference file {}: {e}", file.path));
+            assert_eq!(file.content, expected, "content mismatch for {}", file.path);
+        }
+        // Every reference file under generated/ and dns-output/ must be present
+        // in the rendered set.
+        let mut expected_paths: Vec<String> = Vec::new();
+        for base in [dir.join("generated"), dir.join("dns-output")] {
+            for path in collect_files(&base) {
+                let relative = path.strip_prefix(&dir).expect("prefix");
+                expected_paths.push(relative.to_string_lossy().to_string());
+            }
+        }
+        for path in expected_paths {
+            let found = set.files.iter().any(|f| f.path == path);
+            assert!(
+                found,
+                "reference file {path} is missing from the rendered set"
+            );
+        }
     }
 }

@@ -15,7 +15,7 @@ alice@client.test:$6$WNcTD3C6Qn4dnhb4$TKyZ3Hwd6DjQF77Y3irFZnyUASN4DVWtnPu7YXpONZ
 
 alice@copies.invalid::5000:5001::/var/mail/vhosts/client.test/alice::
 
-bob@client.test:$6$Hxmxl3Ya9AMB4gNl$cCeufl.LR1M4Svp6eX6U.WTGSJLyhu.Eg/4ldl.MgEiDfGSZXEf9uTdpGb/euXy3BO7bcnottZWAIb3aDRZ.:5000:5001::/var/mail/vhosts/client.test/bob::$
+bob@client.test:$6$Hxmxl3Ya9AMB4gNl$cCeufl.LR1M4Svp6eX6U.WTGSJLyhu.Eg/4ldl.MgEiDfGSZXEf9uTdpGb/euXy3BO7UBbcnottZWAIb3aDRZ.:5000:5001::/var/mail/vhosts/client.test/bob::$
 
 bob@copies.invalid::5000:5001::/var/mail/vhosts/client.test/bob::
 

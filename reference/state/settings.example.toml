@@ -1,5 +1,7 @@
 # Example appliance settings (reference state, ticket E1-10; format: technical.md section 4.3).
 
+schema_version = 1
+
 public_hostname = "backup.client.test"
 main = "main"
 

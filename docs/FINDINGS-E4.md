@@ -547,6 +547,59 @@ their sections here.
 
 - `admin/src/render/` (part 2, DKIM and DNS renderers and their byte-for-byte tests).
 
+## E4-04: Renderers and snapshot tests against the reference files (part 3)
+
+### 1. Part 3 scope (ticket E4-04, steps 5 to 7: reference tests)
+
+- `render_set` (ticket E4-04, step 1): renders the whole file set for a state — the
+  Postfix tables, the Dovecot user file, the signer configuration files and the DNS
+  texts — as `RenderedFile` entries with paths relative to the generated root
+  (`generated/postfix/...`, `generated/dovecot/users`, `generated/dkim/...`,
+  `dns-output/<domain>.txt`). Container/mode/secret metadata per file type.
+- Reference test (ticket E4-04, step 5): `render_reference_state_matches_the_reference_folders`
+  loads `reference/state/settings.example.toml` and `mail.example.toml`, builds the
+  DKIM keys from the key store, renders the set and compares every file byte for byte
+  against the reference folders, and checks that no reference file is missing from
+  the set. The test reads the reference folders directly (not copied into the test
+  folder) and skips when the repository is not mounted (fast stage without the repo).
+
+### 2. Decisions taken in part 3
+
+The byte-for-byte comparison against the reference found and fixed these divergences
+between the renderer and the reference (the reference is the contract; where the
+reference disagreed with the state, the reference was corrected to match the
+state where the state was the clear source of truth):
+
+- `reference/state/settings.example.toml` lacked the required `schema_version = 1`
+  (the E4-02 state format requires it); added.
+- `reference/generated/dovecot/users` had a wrong bob hash (missing a character);
+  corrected from the bob hash in the state.
+- `recipient_bcc`: the catch-all mailbox `_catchall` produces no exact-address entry;
+  the catch-all is only the domain-wide entry `@<domain> _catchall@<L>`
+  (FORMAT.md: "Catch-all entries: `@<domain> _catchall^<domain>@<L>`").
+- `dovecot/users`: entries are grouped per mailbox (domains sorted, then local
+  parts sorted; within a mailbox the login line precedes the delivery line) and each
+  entry is followed by a blank line except the last entry. The passwd-file line has
+  the eight fields `user:password:uid:gid:(gecos):home:(shell):extra_fields`; the
+  extra field is `$` for login lines (with a password hash) and empty for delivery
+  lines (without a password), as in the reference.
+
+### 3. Tests (ticket E4-04, part 3)
+
+- Fast stage green (fmt OK, clippy -D warnings OK, all tests pass; 88 / 57 / 57
+  tests), with the repository mounted so the reference test runs.
+- The reference test compares every file byte for byte and fails if a file
+  differs or is missing.
+
+### 4. Result
+
+- E4-04 part 3 done and green in the fast stage (with the repo mounted).
+
+### Outputs
+
+- `admin/src/render/` (part 3, `render_set` and the reference test), corrections in
+  the reference state and reference generated files.
+
 ## Next tickets
 
 - E4-03: password hashing and secret handling — **closed (all three parts done)**; the
@@ -554,6 +607,7 @@ their sections here.
   (E4-17).
 - After E4-03 closes with GO: E4-04 (renderers and snapshot tests against the reference
   files).
-- E4-04: renderers and snapshot tests against the reference files — parts 1 and 2
-  done; next part: the reference/snapshot/property tests.
+- E4-04: renderers and snapshot tests against the reference files — parts 1 to 3
+  done; next part: the snapshot files for the additional states, the property tests
+  and the drift guard.
 

@@ -334,7 +334,67 @@ their sections here.
 - `admin/src/state/` (operations part), the findings for E4-02 part 4 in
   `docs/FINDINGS-E4.md`.
 
+## E4-03: Password hashing and secret handling (part 1)
+
+### 1. Part 1 scope (ticket E4-03, part 1)
+
+- Mailbox password hashing (ticket E4-03, part A): `admin/src/secrets/mod.rs` now holds
+  the mailbox hashing functions. The hash is produced with the `sha-crypt` crate (SHA-512
+  crypt, pure Rust, technical.md section 4.2) into the Modular Crypt Format string
+  (`$6$salt$hash`, the format Dovecot reads in its passwd-file, technical.md section 3.2),
+  with a fresh random salt per hash (crate feature `getrandom`) and cost fixed by
+  `MAILBOX_SHA512_ROUNDS`.
+- Password rules (ticket E4-03, part A, step 5): minimum length of **10 characters** (epic
+  owner decision), maximum length of **255 bytes** of UTF-8 (the limit of the chain: SHA-512
+  crypt, Roundcube/PHP and the hash, documented), no line breaks or control characters;
+  specific messages ("too short: at least 10 characters"). The empty password is rejected
+  before any hashing.
+- Password generator (ticket E4-03, part A, step 6): `generate_mailbox_password()`, fixed
+  length of 16 characters, from the documented character set avoiding look-alike characters
+  (`abcdefghjkmnpqrstuvwxyz23456789`), from the system's secure random source.
+- Dependencies added by this part and their lines in `admin/DEPENDENCIES.md`: `sha-crypt`
+  and `rand`.
+
+### 2. Decisions taken in part 1
+
+- Cost (number of rounds) of the SHA-512 crypt: **1 000 rounds** (the crate's recommended
+  value is 5 000). Reason: one hash takes ~32 ms on the lab machine class at this cost, so
+  hashing one mailbox or a bulk edit stays affordable; the measured times (one hash and
+  1 000 hashes) are printed by the timing test and recorded here.
+- Bulk edit of up to 1 000 mailboxes: at 1 000 rounds, generating 1 000 hashes took ~32 s on
+  the lab machine class; the per-hash cost is low and the hashing in the apply pipeline is
+  run in the background (later tickets of the epic) so it does not block the web server.
+
+### 3. Tests (ticket E4-03, part 1)
+
+- `cargo test secrets::` green (7 tests): hash format prefix `$6$`, fresh salt per hash for
+  equal passwords, verify accepts the correct password and rejects wrong/empty ones, unusual
+  passwords (200 characters, spaces, special characters, UTF-8 with accented/non-Latin/emoji,
+  digits only, leading/trailing space; empty and one-character rejected by the rules), the
+  specific password-rule messages, the generator (length, charset, uniqueness over 100 000
+  runs, passes the rules), and the timing (one hash < 100 ms, 1 000 hashes < 60 s).
+
+### 4. Result
+
+- E4-03 part 1 done and green in the fast stage: `cargo fmt --check` OK, `cargo clippy
+  --all-targets -- -D warnings` OK, `cargo test` all binaries pass (65 / 57 / 57 tests).
+
+### 5. Not done in this part (pending the next parts of the ticket)
+
+- Compatibility of the produced hashes with the real Dovecot (the `doveadm auth test` check
+  through the running prototype stack): pending evidence in `docs/evidence/E4-03/`; fallback
+  F1 (hash with Dovecot's own tool) available.
+- The administrator's Argon2id hash and the secret type: next parts of ticket E4-03.
+
+### Outputs
+
+- `admin/src/secrets/` (part 1), the dependency lines for `sha-crypt` and `rand` in
+  `admin/DEPENDENCIES.md`, the findings for E4-03 part 1 in `docs/FINDINGS-E4.md`.
+
 ## Next tickets
 
-- E4-03: password hashing (Argon2id admin + SHA-512 crypt mailboxes).
+- E4-03: password hashing and secret handling — part 1 done; next part of the ticket:
+  the administrator's Argon2id hash (part 2), then the secret type (part 3).
+- After E4-03 closes with GO: E4-04 (renderers and snapshot tests against the reference
+  files).
 

@@ -64,7 +64,7 @@ pub trait DockerControl {
     /// mechanism; this method does not take input here (the real
     /// implementation provides it via the command's stdin flag).
     async fn run_command(
-        &self,
+        &mut self,
         service: Service,
         command: KnownCommand,
         validated_args: &[String],
@@ -73,7 +73,7 @@ pub trait DockerControl {
     /// Restart a service's container, optionally waiting until it
     /// is healthy, with a time limit.
     async fn restart(
-        &self,
+        &mut self,
         service: Service,
         wait_healthy: bool,
         timeout: Duration,
@@ -81,13 +81,13 @@ pub trait DockerControl {
 
     /// Inspect the health and state of a service.
     async fn inspect(
-        &self,
+        &mut self,
         service: Service,
     ) -> Result<ServiceInfo, crate::docker::error::ControlError>;
 
     /// Read the recent logs of a service: the last N lines.
     async fn read_logs(
-        &self,
+        &mut self,
         service: Service,
         max_lines: usize,
     ) -> Result<String, crate::docker::error::ControlError>;

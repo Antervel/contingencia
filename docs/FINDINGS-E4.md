@@ -661,6 +661,61 @@ state where the state was the clear source of truth):
   control layer applies the settings via known commands, never via
   generated files).
 
+## E4-05: Docker control layer and its fake (part A and part C)
+
+### 1. Part A scope (ticket E4-05, part A)
+
+- `admin/src/docker/`: the interface (`DockerControl` trait with
+  `run_command`, `restart`, `inspect`, `read_logs`), the `Service`
+  enum (the known Compose services: mta, imap, dkim, webmail,
+  admin) with per-service operation permissions: no run command in
+  `webmail`, only restart and inspection for `webmail`, and `admin`
+  is inspection only; and the single list of known commands
+  (`admin/src/docker/known_commands.rs`) with the program, the
+  fixed arguments, where the validated values go, whether standard
+  input is used, the timeout and the maximum output size.
+- The helper `delete-mailbox` (imap image, at
+  `/usr/local/bin/delete-mailbox`): takes the domain and the local
+  part, validates them itself (same rules as the state
+  validation), refuses anything that would leave the mail folder,
+  and deletes only the one directory
+  `/var/mail/vhosts/<domain>/<local_part>`.
+
+### 2. Part C: the fake control layer
+
+- `admin/src/docker/fake.rs`: the fake implements the
+  `DockerControl` trait. It records every call (service, command,
+  arguments, whether standard input was given; never the content
+  of secrets), serves the scripted outcomes in order (default: a
+  success with no output), supports failure injection
+  (`AtCall(n)` or `FirstOfCommand(cmd)`), and has per-service
+  states (running, unhealthy, restarting).
+- The fake enforces the service/known-command permission rules:
+  a run command is rejected for `webmail` and `admin`, and a
+  command that belongs to another service is rejected.
+
+### 3. Not done in this part (blocked)
+
+- Part B (the real implementation with `bollard`) is blocked: the
+  pinned Rust toolchain is 1.85, but the bollard versions that
+  would work with the existing dependency graph (bollard 0.16 and
+  newer) transitively require rustc 1.86 or 1.88
+  (icu_collections, idna_adapter, serde_with). The real
+  implementation needs a toolchain bump or pinned transitive
+  versions; recorded as open.
+
+### 4. Tests (ticket E4-05, part A and part C)
+
+- Fast stage green (fmt OK, clippy -D warnings OK, all tests pass;
+  102 / 57 / 57 tests).
+- New tests: service parse and operation permissions; known
+  command argument building (including the no-shell rule: a value
+  with shell metacharacters arrives as one literal argument);
+  the fake record/script/failure injection/webmail rejection tests;
+  the `delete-mailbox` helper tests
+  (`admin/tests/helper/delete-mailbox_test.sh`, run the script
+  directly, bypassing the service).
+
 ## Next tickets
 
 - E4-03: password hashing and secret handling — **closed (all three parts done)**; the

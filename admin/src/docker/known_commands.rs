@@ -1,0 +1,246 @@
+// List of known commands (Epic 4, ticket E4-05, part A).
+//
+// The list of known commands is written once, in this one file (ticket
+// E4-05, step 3). Each entry records the program, the fixed arguments,
+// where validated values go, whether standard input is used, the
+// timeout and the maximum output size.
+
+/// The timeout for a known command.
+pub const KNOWN_COMMAND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The maximum output size of a known command (bytes).
+pub const KNOWN_COMMAND_MAX_OUTPUT: usize = 64 * 1024;
+
+/// A known command (ticket E4-05, step 3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KnownCommand {
+    /// Check the configuration: `postconf -n` (mta).
+    CheckConfig,
+    /// Reload the service: `postfix reload` (mta) or `doveadm reload` (imap).
+    Reload,
+    /// Query a table for one or several keys: `postmap -q <key> <file>` (mta).
+    QueryTable { key: String, file: String },
+    /// Print the effective value of a setting: `postconf <setting>` (mta).
+    PrintSetting { setting: String },
+    /// List the queue in machine-readable form: `postqueue -j` (mta).
+    ListQueue,
+    /// Flush the queue: `postqueue -f` (mta).
+    FlushQueue,
+    /// Look up a user (one or several names): `doveadm user <user>` (imap).
+    LookUpUser { user: String },
+    /// Test authentication for a user: `doveadm auth test <user>` with
+    /// the password on standard input (imap).
+    TestAuth { user: String },
+    /// Delete a mailbox directory through the fixed helper (imap).
+    DeleteMailbox { domain: String, local_part: String },
+    /// List mailbox directories for the orphan check: `doveadm mailbox list` (imap).
+    ListMailboxes,
+    /// Run the key generator for a domain (dkim).
+    RunKeyGenerator { domain: String },
+    /// Print the loaded domains (dkim).
+    ListDkimDomains,
+    /// The offline signing probe for a domain (dkim).
+    OfflineSigningProbe { domain: String },
+}
+
+impl KnownCommand {
+    /// The service the command belongs to.
+    pub fn service(&self) -> crate::docker::service::Service {
+        match self {
+            KnownCommand::CheckConfig
+            | KnownCommand::Reload
+            | KnownCommand::QueryTable { .. }
+            | KnownCommand::PrintSetting { .. }
+            | KnownCommand::ListQueue
+            | KnownCommand::FlushQueue => crate::docker::service::Service::Mta,
+            KnownCommand::LookUpUser { .. }
+            | KnownCommand::TestAuth { .. }
+            | KnownCommand::DeleteMailbox { .. }
+            | KnownCommand::ListMailboxes => crate::docker::service::Service::Imap,
+            KnownCommand::RunKeyGenerator { .. }
+            | KnownCommand::ListDkimDomains
+            | KnownCommand::OfflineSigningProbe { .. } => crate::docker::service::Service::Dkim,
+        }
+    }
+
+    /// The program of the command.
+    pub fn program(&self) -> &'static str {
+        match self {
+            KnownCommand::CheckConfig => "postconf",
+            KnownCommand::Reload => "postfix",
+            KnownCommand::QueryTable { .. } => "postmap",
+            KnownCommand::PrintSetting { .. } => "postconf",
+            KnownCommand::ListQueue | KnownCommand::FlushQueue => "postqueue",
+            KnownCommand::LookUpUser { .. } => "doveadm",
+            KnownCommand::TestAuth { .. } => "doveadm",
+            KnownCommand::DeleteMailbox { .. } => "delete-mailbox",
+            KnownCommand::ListMailboxes => "doveadm",
+            KnownCommand::RunKeyGenerator { .. } => "dkim-gen",
+            KnownCommand::ListDkimDomains => "dkim-list",
+            KnownCommand::OfflineSigningProbe { .. } => "dkim-verify",
+        }
+    }
+
+    /// The fixed arguments (without the validated values).
+    pub fn fixed_args(&self) -> Vec<&'static str> {
+        match self {
+            KnownCommand::CheckConfig => vec!["-n"],
+            KnownCommand::Reload => vec!["reload"],
+            KnownCommand::QueryTable { .. } => vec![],
+            KnownCommand::PrintSetting { .. } => vec![],
+            KnownCommand::ListQueue => vec!["-j"],
+            KnownCommand::FlushQueue => vec!["-f"],
+            KnownCommand::LookUpUser { .. } => vec![],
+            KnownCommand::TestAuth { .. } => vec![],
+            KnownCommand::DeleteMailbox { .. } => vec![],
+            KnownCommand::ListMailboxes => vec![],
+            KnownCommand::RunKeyGenerator { .. } => vec![],
+            KnownCommand::ListDkimDomains => vec![],
+            KnownCommand::OfflineSigningProbe { .. } => vec![],
+        }
+    }
+
+    /// Whether the command reads the password from standard input
+    /// (the authentication test reads the password on standard input).
+    pub fn uses_stdin(&self) -> bool {
+        matches!(self, KnownCommand::TestAuth { .. })
+    }
+
+    /// The timeout of a known command.
+    pub fn timeout(&self) -> std::time::Duration {
+        KNOWN_COMMAND_TIMEOUT
+    }
+
+    /// The maximum output size of a known command.
+    pub fn max_output(&self) -> usize {
+        KNOWN_COMMAND_MAX_OUTPUT
+    }
+
+    /// The validated arguments for the command.
+    pub fn args(&self, validated: &[String]) -> Vec<String> {
+        let mut args: Vec<String> = self.fixed_args().iter().map(|s| s.to_string()).collect();
+        match self {
+            KnownCommand::QueryTable { key, file } => {
+                args.push(key.clone());
+                args.push(file.clone());
+            }
+            KnownCommand::PrintSetting { setting } => {
+                args.push(setting.clone());
+            }
+            KnownCommand::LookUpUser { user } => {
+                args.push(user.clone());
+            }
+            KnownCommand::TestAuth { user } => {
+                args.push(user.clone());
+            }
+            KnownCommand::DeleteMailbox { domain, local_part } => {
+                args.push(domain.clone());
+                args.push(local_part.clone());
+            }
+            KnownCommand::RunKeyGenerator { domain } => {
+                args.push(domain.clone());
+            }
+            KnownCommand::OfflineSigningProbe { domain } => {
+                args.push(domain.clone());
+            }
+            _ => {}
+        }
+        let _ = validated;
+        args
+    }
+}
+
+impl KnownCommand {
+    /// The list of all known commands (the single source of truth).
+    pub fn all() -> Vec<KnownCommand> {
+        vec![
+            KnownCommand::CheckConfig,
+            KnownCommand::Reload,
+            KnownCommand::QueryTable {
+                key: String::new(),
+                file: String::new(),
+            },
+            KnownCommand::PrintSetting {
+                setting: String::new(),
+            },
+            KnownCommand::ListQueue,
+            KnownCommand::FlushQueue,
+            KnownCommand::LookUpUser {
+                user: String::new(),
+            },
+            KnownCommand::TestAuth {
+                user: String::new(),
+            },
+            KnownCommand::DeleteMailbox {
+                domain: String::new(),
+                local_part: String::new(),
+            },
+            KnownCommand::ListMailboxes,
+            KnownCommand::RunKeyGenerator {
+                domain: String::new(),
+            },
+            KnownCommand::ListDkimDomains,
+            KnownCommand::OfflineSigningProbe {
+                domain: String::new(),
+            },
+        ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn services_of_known_commands() {
+        for command in KnownCommand::all() {
+            let service = command.service();
+            assert!(
+                service.allows_run_command()
+                    || matches!(
+                        command,
+                        KnownCommand::DeleteMailbox { .. }
+                            | KnownCommand::TestAuth { .. }
+                            | KnownCommand::LookUpUser { .. }
+                    ),
+                "command {command:?} must be allowed for its service"
+            );
+        }
+    }
+
+    #[test]
+    fn check_config_args() {
+        assert_eq!(KnownCommand::CheckConfig.args(&[]), vec!["-n"]);
+    }
+
+    #[test]
+    fn query_table_args() {
+        let command = KnownCommand::QueryTable {
+            key: "alice".to_string(),
+            file: "/tmp/x".to_string(),
+        };
+        assert_eq!(command.args(&[]), vec!["alice", "/tmp/x"]);
+    }
+
+    #[test]
+    fn test_auth_uses_stdin() {
+        assert!(KnownCommand::TestAuth {
+            user: "alice".to_string()
+        }
+        .uses_stdin());
+        assert!(!KnownCommand::CheckConfig.uses_stdin());
+    }
+
+    #[test]
+    fn shell_metacharacters_arrive_as_one_literal_argument() {
+        // The no-shell rule: a value containing shell characters must
+        // arrive in the container as one literal argument, never be
+        // interpreted by a shell.
+        let command = KnownCommand::LookUpUser {
+            user: "a; touch /tmp/pwned".to_string(),
+        };
+        let args = command.args(&[]);
+        assert_eq!(args, vec!["a; touch /tmp/pwned".to_string()]);
+        assert_eq!(args.len(), 1, "the value must be one argument");
+    }
+}

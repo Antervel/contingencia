@@ -17,6 +17,11 @@ COPY prototype/config/dovecot/ /config/dovecot
 # reference/generated/dovecot/users and reference/FORMAT.md).
 RUN mkdir -p /var/mail/vhosts && chown -R 5000:5001 /var/mail/vhosts
 
+# Fixed helper for deleting one mailbox directory (Epic 4, ticket E4-05,
+# step 4). It takes a domain and a local part and validates them itself.
+COPY helper/delete-mailbox /usr/local/bin/delete-mailbox
+RUN chmod +x /usr/local/bin/delete-mailbox
+
 EXPOSE 143
 
 CMD ["dovecot", "-F", "-c", "/config/dovecot/dovecot.conf"]

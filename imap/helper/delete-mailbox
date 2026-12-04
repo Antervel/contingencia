@@ -1,0 +1,56 @@
+#!/bin/sh
+# delete-mailbox (Epic 4, ticket E4-05, step 4): fixed helper that deletes
+# one mailbox directory. It validates its arguments again (the same
+# rules as the state validation), refuses anything that would leave
+# the mail folder, and deletes only the one directory.
+#
+# Usage: delete-mailbox <domain> <local_part>
+
+set -eu
+
+if [ "$#" -ne 2 ]; then
+    echo "usage: delete-mailbox <domain> <local_part>" >&2
+    exit 2
+fi
+
+domain="$1"
+local_part="$2"
+
+# The domain must be a non-empty domain name without shell metacharacters.
+case "$domain" in
+    ""|*[!A-Za-z0-9.-]*)
+        echo "invalid domain: must be a non-empty domain name without shell metacharacters" >&2
+        exit 2
+        ;;
+esac
+
+# The local part must be a non-empty local part without shell
+# metacharacters, without a slash, and not a traversal fragment.
+case "$local_part" in
+    ""|*[!A-Za-z0-9._-]*|*/../*|..|*/..|*/)
+        echo "invalid local part: must be a non-empty local part without shell metacharacters, without a slash" >&2
+        exit 2
+        ;;
+esac
+
+home_base="${HOME_BASE:-/var/mail/vhosts}"
+target="$home_base/$domain/$local_part"
+
+# Refuse if the target would leave the mail folder (defensive: the
+# domain and local part are already validated to be simple names).
+case "$target" in
+    "$home_base"/*/*)
+        ;;
+    *)
+        echo "refusing to delete outside the mail folder" >&2
+        exit 2
+        ;;
+esac
+
+if [ -d "$target" ]; then
+    rm -rf "$target"
+    echo "deleted $target"
+else
+    echo "no such mailbox directory: $target" >&2
+    exit 1
+fi

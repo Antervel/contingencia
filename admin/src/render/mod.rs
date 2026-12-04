@@ -858,7 +858,7 @@ v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3soFaWSFc2yZ1brXfP
 
     // ---- E4-04 part 3: property invariants for the fixture states ----
 
-    fn fixture_states() -> Vec<(Settings, Mail)> {
+    fn fixture_states() -> Vec<(String, Settings, Mail)> {
         let settings = Settings::read(std::path::Path::new(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/tests/fixtures/state/settings_min.toml"
@@ -875,8 +875,13 @@ v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3soFaWSFc2yZ1brXfP
                     .and_then(|n| n.to_str())
                     .is_some_and(|n| n.starts_with("mail_"))
             {
+                let name = path
+                    .file_stem()
+                    .and_then(|n| n.to_str())
+                    .expect("file stem")
+                    .to_string();
                 let mail = Mail::read(&path).expect("mail fixture loads");
-                states.push((settings.clone(), mail));
+                states.push((name, settings.clone(), mail));
             }
         }
         states
@@ -915,8 +920,42 @@ v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3soFaWSFc2yZ1brXfP
     }
 
     #[test]
+    fn fixture_state_snapshots_match() {
+        for (name, settings, mail) in fixture_states() {
+            let set = render_set(&settings, &mail, &[]);
+            let base =
+                std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/snapshots"))
+                    .join(&name);
+            // Every rendered file must have a snapshot and match byte for byte.
+            for file in &set.files {
+                let path = base.join(&file.path);
+                let expected = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+                    panic!("missing snapshot {} for state {name}: {e}", file.path)
+                });
+                assert_eq!(
+                    file.content, expected,
+                    "snapshot mismatch for {} in state {name}",
+                    file.path
+                );
+            }
+            // Every snapshot file must be in the rendered set.
+            for path in collect_files(&base) {
+                let relative = path
+                    .strip_prefix(&base)
+                    .expect("prefix")
+                    .to_string_lossy()
+                    .to_string();
+                assert!(
+                    set.files.iter().any(|f| f.path == relative),
+                    "snapshot file {relative} in state {name} is not in the rendered set"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn property_invariants_hold_for_every_fixture_state() {
-        for (settings, mail) in fixture_states() {
+        for (_name, settings, mail) in fixture_states() {
             // Deterministic: rendering twice gives identical bytes.
             let set = render_set(&settings, &mail, &[]);
             let set_again = render_set(&settings, &mail, &[]);

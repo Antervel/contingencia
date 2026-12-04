@@ -597,6 +597,14 @@ state where the state was the clear source of truth):
   passwd line has 8 fields (7 colons); the `^` appears only once per line
   in the internal-address files; the dovecot entry count is twice the
   number of mailboxes in the state.
+- Approved snapshots for the fixture states: `admin/tests/snapshots/<state>/`
+  holds the rendered files of each fixture state (empty, catch-all on,
+  catch-all off, disabled domain, one domain without mailboxes), and the
+  test `fixture_state_snapshots_match` fails if a rendered file differs
+  from its snapshot or a snapshot file is missing from (or extra to) the
+  rendered set.
+- The dump helper `dump_fixture_snapshots` was used once to generate the
+  snapshots; it is not part of the committed tests.
 
 ### 4. Result
 

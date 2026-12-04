@@ -740,11 +740,20 @@ state where the state was the clear source of truth):
   102 / 57 / 57 tests).
 - New tests: service parse and operation permissions; known
   command argument building (including the no-shell rule: a value
-  with shell metacharacters arrives as one literal argument);
-  the fake record/script/failure injection/webmail rejection tests;
-  the `delete-mailbox` helper tests
+  with shell metacharacters arrives as one literal argument; the
+  argument list now also contains the program, so a command runs
+  as `<program> <fixed args> <validated args>`); the fake
+  record/script/failure injection (AtCall(n) and
+  FirstOfCommand(cmd))/webmail rejection tests; the
+  `delete-mailbox` helper tests
   (`admin/tests/helper/delete-mailbox_test.sh`, run the script
   directly, bypassing the service).
+- The real implementation test
+  (`docker::real::tests::real_control_skips_without_the_stack`)
+  runs against the prototype stack when the Docker socket is
+  available: inspect of the mta container, the known
+  `postqueue -j` command (exit code 0) and recent logs of the
+  mta container. Without the socket it skips.
 
 ## Next tickets
 

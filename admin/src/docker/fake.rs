@@ -296,6 +296,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn fake_failure_injection_first_of_command() {
+        let mut fake = FakeDockerControl::new();
+        fake.set_failure_injection(FailureInjection::FirstOfCommand(KnownCommand::ListQueue));
+        let command = KnownCommand::ListQueue;
+        let args = command.args(&[]);
+        // A different command first: must succeed.
+        let other = KnownCommand::CheckConfig;
+        let other_args = other.args(&[]);
+        let output = fake
+            .run_command(Service::Mta, other.clone(), &other_args, None)
+            .await
+            .expect("other command ok");
+        assert_eq!(output.exit_code, 0);
+        // The first call of ListQueue must fail.
+        let result = fake
+            .run_command(Service::Mta, command.clone(), &args, None)
+            .await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
     async fn fake_rejects_webmail_command() {
         let mut fake = FakeDockerControl::new();
         let command = KnownCommand::CheckConfig; // mta command

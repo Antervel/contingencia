@@ -694,15 +694,19 @@ state where the state was the clear source of truth):
   a run command is rejected for `webmail` and `admin`, and a
   command that belongs to another service is rejected.
 
-### 3. Not done in this part (blocked)
+### 3. Part B (the real implementation) not done yet
 
-- Part B (the real implementation with `bollard`) is blocked: the
-  pinned Rust toolchain is 1.85, but the bollard versions that
-  would work with the existing dependency graph (bollard 0.16 and
-  newer) transitively require rustc 1.86 or 1.88
-  (icu_collections, idna_adapter, serde_with). The real
-  implementation needs a toolchain bump or pinned transitive
-  versions; recorded as open.
+- The bollard dependency is now added (bollard 0.16) and the
+  transitive dependencies are pinned to versions compatible with
+  the pinned Rust toolchain 1.85 (idna_adapter 1.1.0,
+  serde_with 3.12.0). The dependency graph now builds with the
+  pinned toolchain, but the real implementation
+  (`admin/src/docker/real.rs`) is not written yet.
+- Known design point still open: how the password for the
+  `doveadm auth test` command (the only known command that reads
+  standard input) reaches the command. The interface's
+  `run_command` currently has no input parameter; a decision is
+  needed (for example an extra parameter or a separate method).
 
 ### 4. Tests (ticket E4-05, part A and part C)
 

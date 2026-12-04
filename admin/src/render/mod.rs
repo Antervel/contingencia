@@ -919,6 +919,96 @@ v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3soFaWSFc2yZ1brXfP
         }
     }
 
+    // The settings used by the generated states (the fixture settings).
+    fn test_settings() -> Settings {
+        Settings::read(std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/state/settings_min.toml"
+        )))
+        .expect("settings_min.toml loads")
+    }
+
+    // Build a valid state with the given domain count, catch-all flag and
+    // mailbox count per domain (for the property tests).
+    fn generated_state(domain_count: usize, catch_all: bool, mailboxes_per_domain: usize) -> Mail {
+        let mut domains = Vec::new();
+        for d in 0..domain_count {
+            let domain_name = format!("d{d}.test");
+            let mut mailboxes = Vec::new();
+            for m in 0..mailboxes_per_domain {
+                mailboxes.push(crate::state::Mailbox {
+                    local_part: format!("u{m}"),
+                    password_hash: "$6$hash".to_string(),
+                });
+            }
+            if catch_all {
+                mailboxes.push(crate::state::Mailbox {
+                    local_part: "_catchall".to_string(),
+                    password_hash: "$6$catchall".to_string(),
+                });
+            }
+            domains.push(crate::state::Domain {
+                domain: domain_name.clone(),
+                enabled: true,
+                catch_all,
+                mailboxes,
+            });
+        }
+        Mail { domains }
+    }
+
+    fn check_render_invariants(set: &RenderedSet, mail: &Mail, settings: &Settings) {
+        // Deterministic: rendering twice gives identical bytes.
+        let set_again = render_set(settings, mail, &[]);
+        assert_eq!(*set, set_again, "rendering must be deterministic");
+
+        for file in &set.files {
+            check_file_invariants(file);
+        }
+
+        // The `^` appears only as the separator in internal addresses
+        // (virtual_mailboxes and recipient_bcc).
+        for path in [
+            "generated/postfix/virtual_mailboxes",
+            "generated/postfix/recipient_bcc",
+        ] {
+            let content = set
+                .files
+                .iter()
+                .find(|f| f.path == path)
+                .map(|f| f.content.as_str())
+                .unwrap_or("")
+                .to_string();
+            for line in content.lines() {
+                if line.contains('^') {
+                    assert_eq!(
+                        line.matches('^').count(),
+                        1,
+                        "{path}: line must have exactly one '^': {line:?}"
+                    );
+                }
+            }
+        }
+
+        // The dovecot/users entry count is twice the number of mailboxes.
+        let users = set
+            .files
+            .iter()
+            .find(|f| f.path == "generated/dovecot/users")
+            .expect("dovecot users file");
+        let entry_count = users
+            .content
+            .lines()
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .count();
+        let mailbox_count: usize = mail.domains.iter().map(|d| d.mailboxes.len()).sum();
+        assert_eq!(
+            entry_count,
+            2 * mailbox_count,
+            "dovecot entry count must be twice the mailbox count"
+        );
+    }
+
     #[test]
     fn fixture_state_snapshots_match() {
         for (name, settings, mail) in fixture_states() {
@@ -956,56 +1046,26 @@ v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3soFaWSFc2yZ1brXfP
     #[test]
     fn property_invariants_hold_for_every_fixture_state() {
         for (_name, settings, mail) in fixture_states() {
-            // Deterministic: rendering twice gives identical bytes.
             let set = render_set(&settings, &mail, &[]);
-            let set_again = render_set(&settings, &mail, &[]);
-            assert_eq!(set, set_again, "rendering must be deterministic");
+            check_render_invariants(&set, &mail, &settings);
+        }
+    }
 
-            for file in &set.files {
-                check_file_invariants(file);
-            }
-
-            // The `^` appears only as the separator in internal addresses
-            // (virtual_mailboxes and recipient_bcc).
-            for path in [
-                "generated/postfix/virtual_mailboxes",
-                "generated/postfix/recipient_bcc",
-            ] {
-                for line in set
-                    .files
-                    .iter()
-                    .find(|f| f.path == path)
-                    .map(|f| f.content.as_str())
-                    .unwrap_or("")
-                    .lines()
-                {
-                    if line.contains('^') {
-                        assert_eq!(
-                            line.matches('^').count(),
-                            1,
-                            "{path}: line must have exactly one '^': {line:?}"
-                        );
-                    }
-                }
-            }
-
-            // The dovecot/users entry count is twice the number of mailboxes.
-            let users = set
-                .files
-                .iter()
-                .find(|f| f.path == "generated/dovecot/users")
-                .expect("dovecot users file");
-            let entry_count = users
-                .content
-                .lines()
-                .filter(|l| !l.is_empty() && !l.starts_with('#'))
-                .count();
-            let mailbox_count: usize = mail.domains.iter().map(|d| d.mailboxes.len()).sum();
-            assert_eq!(
-                entry_count,
-                2 * mailbox_count,
-                "dovecot entry count must be twice the mailbox count"
-            );
+    #[test]
+    fn property_invariants_hold_for_1000_generated_states() {
+        // The property tests must pass for at least 1000 generated states.
+        let settings = test_settings();
+        let mut states = Vec::new();
+        for i in 0..1000 {
+            let domain_count = 1 + (i % 3);
+            let catch_all = i % 2 == 0;
+            let mailboxes_per_domain = 1 + (i % 5);
+            let mail = generated_state(domain_count, catch_all, mailboxes_per_domain);
+            states.push((settings.clone(), mail));
+        }
+        for (settings, mail) in states {
+            let set = render_set(&settings, &mail, &[]);
+            check_render_invariants(&set, &mail, &settings);
         }
     }
 }

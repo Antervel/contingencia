@@ -482,10 +482,12 @@ their sections here.
   sorted by address (byte-wise ascending).
 - The settings→service question (ticket E4-04, step 2): FORMAT.md does not fix how the
   settings values (queue lifetime, recipient policy, submission rate limit) reach
-  their services (no generated include file or command output is specified). Per the
-  ticket, this question is recorded as open and is not resolved in part 1; the
-  renderers take the state where the generated file content depends on it
-  (`main` for the transport map) and ignore the rest for now.
+  their services (no generated include file or command output is specified).
+  Decision recorded in writing (resolved during E4-04, after the renderers were
+  written): the settings are applied by the control layer (E4-05) via the known
+  command list, never by generated files. The renderers take the state where the
+  generated file content depends on it (`main` for the transport map), and ignore
+  the rest for now.
 
 ### 2. Decisions taken in part 1
 

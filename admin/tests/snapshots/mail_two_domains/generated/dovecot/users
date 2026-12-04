@@ -1,0 +1,16 @@
+# Dovecot passwd-file for the prototype (mounted read-only at /config, ticket E1-10).
+#
+# Format: user:password:uid:gid:(gecos):home:(shell):extra_fields
+#   - login name:       alice@client.test        -> password set, this is the mailbox user
+#   - delivery name:    alice@copies.invalid    -> no password, login disabled, same home
+#
+# Internal mailbox domain "L" is copies.invalid; the delivery names live in that
+# internal domain and share the Maildir of the matching login mailbox.
+
+alice@client.test:$6$alice:5000:5001::/var/mail/vhosts/client.test/alice::$
+
+alice@copies.invalid::5000:5001::/var/mail/vhosts/client.test/alice::
+
+carol@other.test:$6$carol:5000:5001::/var/mail/vhosts/other.test/carol::$
+
+carol@copies.invalid::5000:5001::/var/mail/vhosts/other.test/carol::

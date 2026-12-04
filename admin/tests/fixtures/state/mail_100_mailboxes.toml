@@ -1,0 +1,404 @@
+[[domains]]
+domain = "client.test"
+enabled = true
+catch_all = false
+
+[[domains.mailboxes]]
+local_part = "user1"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user2"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user3"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user4"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user5"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user6"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user7"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user8"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user9"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user10"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user11"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user12"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user13"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user14"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user15"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user16"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user17"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user18"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user19"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user20"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user21"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user22"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user23"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user24"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user25"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user26"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user27"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user28"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user29"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user30"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user31"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user32"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user33"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user34"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user35"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user36"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user37"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user38"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user39"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user40"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user41"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user42"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user43"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user44"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user45"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user46"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user47"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user48"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user49"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user50"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user51"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user52"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user53"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user54"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user55"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user56"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user57"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user58"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user59"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user60"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user61"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user62"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user63"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user64"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user65"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user66"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user67"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user68"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user69"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user70"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user71"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user72"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user73"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user74"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user75"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user76"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user77"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user78"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user79"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user80"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user81"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user82"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user83"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user84"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user85"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user86"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user87"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user88"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user89"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user90"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user91"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user92"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user93"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user94"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user95"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user96"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user97"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user98"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user99"
+password_hash = "$6$hash"
+
+[[domains.mailboxes]]
+local_part = "user100"
+password_hash = "$6$hash"

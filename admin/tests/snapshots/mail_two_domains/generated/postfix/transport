@@ -1,0 +1,7 @@
+# Transport map for the prototype (ticket E1-10).
+#
+# Relay every relay domain to the fake main sink at [main]:1025 (square brackets:
+# no MX lookup, so mail cannot loop back to the appliance).
+
+client.test relay:[main]:1025
+other.test relay:[main]:1025

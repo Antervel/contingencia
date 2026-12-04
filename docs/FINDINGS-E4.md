@@ -639,6 +639,18 @@ state where the state was the clear source of truth):
   `admin/src/render/README.md`, the drift guard CI step, corrections
   in the reference state and reference generated files.
 
+### 7. Remaining acceptance criteria of the ticket
+
+- The round-trip with the real containers (render the reference state,
+  put the files into the running prototype stack in place of the
+  hand-written ones, restart or reload as `FORMAT.md` says, and run
+  the whole scenario suite 01 to 67) is not done in this part; it is
+  covered by the apply pipeline (E4-06 to E4-09) and the integration
+  tickets of the epic.
+- The settings→service question is resolved as recorded above (the
+  control layer applies the settings via known commands, never via
+  generated files).
+
 ## Next tickets
 
 - E4-03: password hashing and secret handling — **closed (all three parts done)**; the
@@ -646,7 +658,8 @@ state where the state was the clear source of truth):
   (E4-17).
 - After E4-03 closes with GO: E4-04 (renderers and snapshot tests against the reference
   files).
-- E4-04: renderers and snapshot tests against the reference files — parts 1 to 3
-  done; next part: the snapshot files for the additional states, the property tests
-  and the drift guard.
+- E4-04: renderers and snapshot tests against the reference files — **all parts done**
+  (renderers, reference test, snapshots for all fixture states, property tests for
+  1000 generated states, drift guard, README). The round-trip with the real
+  containers is left to the apply pipeline (E4-06 to E4-09).
 

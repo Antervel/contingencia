@@ -114,6 +114,7 @@ impl DockerControl for FakeDockerControl {
         service: Service,
         command: KnownCommand,
         validated_args: &[String],
+        _stdin: Option<String>,
     ) -> Result<CommandOutput, crate::docker::error::ControlError> {
         use crate::docker::error::ControlError;
         // The service must allow run commands and the command must
@@ -255,7 +256,7 @@ mod tests {
         let command = KnownCommand::CheckConfig;
         let args = command.args(&[]);
         let output = fake
-            .run_command(Service::Mta, command.clone(), &args)
+            .run_command(Service::Mta, command.clone(), &args, None)
             .await
             .expect("command ok");
         assert_eq!(output.exit_code, 0);
@@ -276,7 +277,7 @@ mod tests {
         let command = KnownCommand::ListQueue;
         let args = command.args(&[]);
         let output = fake
-            .run_command(Service::Mta, command.clone(), &args)
+            .run_command(Service::Mta, command.clone(), &args, None)
             .await
             .expect("ok");
         assert_eq!(output.stdout, "hello");
@@ -288,7 +289,9 @@ mod tests {
         fake.set_failure_injection(FailureInjection::AtCall(0));
         let command = KnownCommand::CheckConfig;
         let args = command.args(&[]);
-        let result = fake.run_command(Service::Mta, command.clone(), &args).await;
+        let result = fake
+            .run_command(Service::Mta, command.clone(), &args, None)
+            .await;
         assert!(result.is_err());
     }
 
@@ -297,7 +300,7 @@ mod tests {
         let mut fake = FakeDockerControl::new();
         let command = KnownCommand::CheckConfig; // mta command
         let result = fake
-            .run_command(Service::Webmail, command.clone(), &[])
+            .run_command(Service::Webmail, command.clone(), &[], None)
             .await;
         assert!(result.is_err());
     }

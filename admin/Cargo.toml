@@ -6,6 +6,7 @@ rust-version = "1.85.0"
 
 [dependencies]
 anyhow = "1.0"
+futures-util = "0.3"
 axum = { version = "0.7", features = ["json"] }
 argon2 = "0.6"
 bollard = "0.16"

@@ -118,7 +118,8 @@ impl KnownCommand {
 
     /// The validated arguments for the command.
     pub fn args(&self, validated: &[String]) -> Vec<String> {
-        let mut args: Vec<String> = self.fixed_args().iter().map(|s| s.to_string()).collect();
+        let mut args: Vec<String> = vec![self.program().to_string()];
+        args.extend(self.fixed_args().iter().map(|s| s.to_string()));
         match self {
             KnownCommand::QueryTable { key, file } => {
                 args.push(key.clone());
@@ -210,7 +211,7 @@ mod tests {
 
     #[test]
     fn check_config_args() {
-        assert_eq!(KnownCommand::CheckConfig.args(&[]), vec!["-n"]);
+        assert_eq!(KnownCommand::CheckConfig.args(&[]), vec!["postconf", "-n"]);
     }
 
     #[test]
@@ -219,7 +220,7 @@ mod tests {
             key: "alice".to_string(),
             file: "/tmp/x".to_string(),
         };
-        assert_eq!(command.args(&[]), vec!["alice", "/tmp/x"]);
+        assert_eq!(command.args(&[]), vec!["postmap", "alice", "/tmp/x"]);
     }
 
     #[test]
@@ -240,7 +241,10 @@ mod tests {
             user: "a; touch /tmp/pwned".to_string(),
         };
         let args = command.args(&[]);
-        assert_eq!(args, vec!["a; touch /tmp/pwned".to_string()]);
-        assert_eq!(args.len(), 1, "the value must be one argument");
+        assert_eq!(
+            args,
+            vec!["doveadm".to_string(), "a; touch /tmp/pwned".to_string()]
+        );
+        assert_eq!(args.len(), 2, "the program plus the one literal argument");
     }
 }

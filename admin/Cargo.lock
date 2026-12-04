@@ -10,6 +10,7 @@ dependencies = [
  "argon2",
  "axum",
  "bollard",
+ "futures-util",
  "rand",
  "serde",
  "sha-crypt",

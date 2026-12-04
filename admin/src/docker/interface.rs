@@ -60,14 +60,16 @@ pub trait DockerControl {
     /// arguments. The output is capped at the command's maximum
     /// output size; if the output is cut, the result reports it.
     /// The password (when the command reads one from standard
-    /// input) must be given through the control layer's input
-    /// mechanism; this method does not take input here (the real
-    /// implementation provides it via the command's stdin flag).
+    /// input) must be given through the `stdin` parameter; it is
+    /// written to the container's standard input and closed
+    /// afterwards (the caller passes `None` when the command does
+    /// not read standard input).
     async fn run_command(
         &mut self,
         service: Service,
         command: KnownCommand,
         validated_args: &[String],
+        stdin: Option<String>,
     ) -> Result<CommandOutput, crate::docker::error::ControlError>;
 
     /// Restart a service's container, optionally waiting until it

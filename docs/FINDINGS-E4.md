@@ -694,19 +694,45 @@ state where the state was the clear source of truth):
   a run command is rejected for `webmail` and `admin`, and a
   command that belongs to another service is rejected.
 
-### 3. Part B (the real implementation) not done yet
+### 3. Part B: the real implementation (admin/src/docker/real.rs)
 
-- The bollard dependency is now added (bollard 0.16) and the
+- The bollard dependency is added (bollard 0.16) and the
   transitive dependencies are pinned to versions compatible with
   the pinned Rust toolchain 1.85 (idna_adapter 1.1.0,
-  serde_with 3.12.0). The dependency graph now builds with the
-  pinned toolchain, but the real implementation
-  (`admin/src/docker/real.rs`) is not written yet.
-- Known design point still open: how the password for the
-  `doveadm auth test` command (the only known command that reads
-  standard input) reaches the command. The interface's
-  `run_command` currently has no input parameter; a decision is
-  needed (for example an extra parameter or a separate method).
+  serde_with 3.12.0).
+- The real implementation (`admin/src/docker/real.rs`) implements
+  the `DockerControl` trait with bollard: containers are found by
+  the Compose service label (`com.docker.compose.service`),
+  never by a fixed container name.
+- `run_command`: creates and starts an exec without a terminal,
+  with the argument list (no shell; the known commands' `args`
+  include the program), attaches to stdout/stderr, caps the
+  output at the command's maximum output size (and reports that
+  the output was cut), reads the exit code from the exec inspect
+  after the output ends, and enforces the command timeout by
+  cancelling the wait (returning `ControlError::Timeout`).
+- `restart`, `inspect` and `read_logs` are implemented with the
+  bollard container APIs.
+- Verified against the prototype stack (the Docker socket was
+  mounted into the test container): the inspect of the mta
+  container reports it as running, the known `postqueue -j`
+  command runs with exit code 0, and recent logs can be read.
+
+### 4. Not done in this part (open)
+
+- Standard input: the `run_command` signature takes a `stdin`
+  parameter, but the real layer does not yet write it to the
+  container's standard input (the password for the
+  `doveadm auth test` command is therefore not delivered).
+- Retries: only a failed connection to the socket would be
+  retried (a small fixed number of times with a short delay);
+  this is not implemented.
+- Startup check: at startup the socket is checked and every
+  required service is checked to exist and be running (with a
+  wait with a limit); not implemented.
+- Contract tests for both implementations (the real one against
+  the prototype stack, the fake with scripted answers) are not
+  written as a single suite.
 
 ### 4. Tests (ticket E4-05, part A and part C)
 

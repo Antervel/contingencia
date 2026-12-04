@@ -41,6 +41,13 @@ jobs:
       - name: Rust unit tests
         run: cargo test
 
+      # Drift guard (ticket E4-04, step 7): the reference test compares the
+      # renderer output against the files under reference/generated/ and
+      # reference/dns-output/ byte for byte, so a change in a reference file
+      # without a matching change in the renderer's tests fails the build.
+      - name: Reference drift check (reference folders compared byte for byte)
+        run: cargo test render_reference_state_matches_the_reference_folders
+
       - name: Install cargo-deny (dependency check)
         run: cargo install --locked cargo-deny
 

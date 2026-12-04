@@ -610,10 +610,32 @@ state where the state was the clear source of truth):
 
 - E4-04 part 3 done and green in the fast stage (with the repo mounted).
 
+### 5. Drift guard (ticket E4-04, step 7)
+
+- The drift guard is the reference test
+  `render_reference_state_matches_the_reference_folders`: it loads the
+  reference state, renders the file set and compares every file byte for
+  byte against the files under `reference/generated/` and the texts under
+  `reference/dns-output/`, and checks that no reference file is missing
+  from the rendered set.
+- A CI step (`.github/workflows/images.yml`) runs this test explicitly
+  after the unit tests, so a change in a reference file without a
+  matching change in the renderer's tests fails the build. Verified
+  both directions locally: a deliberate one-character change in a
+  reference file, and a deliberate change in a renderer, each make the
+  test fail.
+
+### 6. Documentation
+
+- `admin/src/render/README.md` documents how to add a new generated
+  file: the specification entry first, the reference example, the
+  renderer, the tests, and the entry in the apply plan (E4-06).
+
 ### Outputs
 
-- `admin/src/render/` (part 3, `render_set` and the reference test), corrections in
-  the reference state and reference generated files.
+- `admin/src/render/` (part 3, `render_set` and the reference test),
+  `admin/src/render/README.md`, the drift guard CI step, corrections
+  in the reference state and reference generated files.
 
 ## Next tickets
 

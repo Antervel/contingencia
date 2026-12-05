@@ -718,7 +718,7 @@ state where the state was the clear source of truth):
   container reports it as running, the known `postqueue -j`
   command runs with exit code 0, and recent logs can be read.
 
-### 4. Open items
+### 4. Stdin, contract tests and now-done items
 
 - Standard input is delivered: the real layer writes the
   `stdin` value to the container's standard input for commands
@@ -736,7 +736,7 @@ state where the state was the clear source of truth):
   exists and is running (waiting up to 10 s for services that
   are still starting), and returns the list of problems.
 
-### 4. Tests (ticket E4-05, part A and part C)
+### 5. Tests (ticket E4-05, part A and part C)
 
 - Fast stage green (fmt OK, clippy -D warnings OK, all tests pass;
   102 / 57 / 57 tests).

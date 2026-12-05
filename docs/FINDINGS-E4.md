@@ -757,6 +757,108 @@ state where the state was the clear source of truth):
   `postqueue -j` command (exit code 0) and recent logs of the
   mta container. Without the socket it skips.
 
+## E4-06: Apply planning (the change set, the plan, the ordering rules, the summary)
+
+### 1. Scope and decisions
+
+- Outputs: `admin/src/apply/plan/` (`mod.rs`, `change.rs`, `steps.rs`, `order.rs`,
+  `summary.rs`, `testutil.rs`). The plan is pure data: the module does not use
+  the control layer, the files, the clock or randomness (tested by
+  `apply::plan::steps::tests::plan_module_has_no_side_effect_dependencies`).
+- The change set is the difference between two states
+  (`StateSet` = settings + mail), computed by diffing the settings fields,
+  the domains (by domain name) and the mailboxes (by local part within a
+  domain). A domain that is removed also lists its mailboxes as removed;
+  the mailboxes of a domain that is added are also listed as added.
+- Safety checks: a domain that is removed must not still appear in another
+  change (error); the change set is checked against the state limits
+  (MAX_DOMAINS=20, MAX_MAILBOXES=1000 per domain). The removal of the
+  last domain or mailbox is allowed (an empty state is valid).
+- Plan steps: each step has a stable name, a target (file store,
+  container, keys volume or none), an action (create key; write
+  generated files; reload service X; restart service X; verify; delete
+  mailbox data; delete key; commit the state) and data. Files are
+  derived from the apply sequence table: domain add/remove also touch
+  the DKIM keytable/signingtable and the key is created/deleted for
+  a domain add/remove; mailbox add/remove (and catch-all changes)
+  touch the postfix copy rule files and the dovecot users; a mailbox
+  password change only touches the users file; settings changes only
+  add the reload of the reading service.
+- Ordering: for adds the key (0), the signer files and the dkim
+  restart (1), the mail server and mailbox server files (2), the
+  reloads (3), the verification (4) and the commit (5); for removes
+  the mail files (0), the signer entry (1), the reloads (2), the
+  verification (3), the commit (4), then the key and the stored
+  mail (5). The checks are in `order::ordering_violations`.
+
+### 2. Recorded questions (not decided by the state diff)
+
+- **K3 (replace the key of an existing domain)**: the key volume is
+  outside the state, so a simple key replacement produces no change
+  in the change set and no plan step from the diff. It is a
+  question for E4-08 (key replacement must never overwrite an
+  existing key; it is an explicit administrator action).
+- **K4 (change the appliance's selector)**: the selector is fixed
+  after install (rejected by the state layer), so it is out of
+  scope for the plan.
+- **Step names** are stable identifiers (logs, journal, fault
+  injection); renaming them later breaks recovery of an old
+  journal.
+
+### 3. Tests
+
+- Table tests, one per row of the apply sequence table
+  (K1 to K5, P1 to P10, D1 to D4), in
+  `admin/src/apply/plan/steps.rs` (`tests` and `table_tests`
+  modules).
+- Property tests for the ordering rules:
+  `cargo test apply::plan::order -- --ignored --nocapture`
+  runs the 5000-pair version (`ordering_property_5000_pairs`);
+  the fast version (`ordering_rules_hold_for_random_pairs`) checks
+  50 random pairs.
+- Minimality tests: a mailbox password change causes only the
+  imap reload (`d2_password_change_minimality`), a queue lifetime
+  change only the mta reload (`p8_queue_lifetime_only_mta_reload`).
+- Completeness: one verify per change (`one_verify_per_change`).
+- Summary tests: `summary_of_an_added_mailbox`,
+  `summary_mentions_deletions` (the summary names the deleted
+  mailboxes and that their stored mail is destroyed).
+- No-side-effect test: the plan module source contains none of
+  `DockerControl`, `std::path`, `Instant`, `SystemTime`,
+  `thread_rng`, `rand::`.
+
+### 4. Traceability table (document row to test)
+
+| Document row | Test |
+|---|---|
+| K1 (add a domain: new key, new config entry) | `apply::plan::steps::tests::k1_add_domain` |
+| K2 (remove a domain) | `apply::plan::steps::tests::k2_remove_domain` |
+| K3 (replace the key of an existing domain) | not detectable from the state diff (recorded question) |
+| K4 (change the selector) | rejected by the state layer (recorded question) |
+| K5 (add several domains in one change) | `apply::plan::steps::table_tests::k5_bulk_domains` |
+| P1 (add a new client domain) | `apply::plan::steps::table_tests::p1_add_domain_files` |
+| P2 (remove a client domain) | `apply::plan::steps::table_tests::p2_remove_domain_files` |
+| P3 (add a mailbox) | `apply::plan::steps::tests::p3_add_mailbox_files` |
+| P4 (remove a mailbox) | `apply::plan::steps::table_tests::p4_remove_mailbox_files` |
+| P5 (enable a catch-all) | `apply::plan::steps::tests::p5_catch_all_on_files` |
+| P6 (disable a catch-all) | `apply::plan::steps::table_tests::p6_catch_all_off_files` |
+| P7 (switch recipient policy) | `apply::plan::steps::table_tests::p7_recipient_policy_files` |
+| P8 (change the queue lifetime) | `apply::plan::steps::tests::p8_queue_lifetime_only_mta_reload` |
+| P9 (change the address of main) | `apply::plan::steps::table_tests::p9_main_address_file` |
+| P10 (add several mailboxes in one change) | `apply::plan::steps::table_tests::p10_bulk_mailboxes` |
+| D1 (add a mailbox) | `apply::plan::steps::table_tests::d1_add_mailbox_users` |
+| D2 (change a mailbox password) | `apply::plan::steps::tests::d2_password_change_minimality` |
+| D3 (remove a mailbox) | `apply::plan::steps::table_tests::p4_remove_mailbox_files` |
+| D4 (add several mailboxes in one change) | `apply::plan::steps::table_tests::d4_bulk_mailboxes` |
+
+### 5. Result
+
+- The change set, the plan, the ordering rules (5000-pair property
+  test), the summary and the safety checks are implemented and
+  tested. The fast stage is green (fmt OK, clippy -D warnings OK,
+  all tests pass; the plan tests are 31 passed, 1 ignored
+  (the 5000-pair run)).
+
 ## Next tickets
 
 - E4-03: password hashing and secret handling — **closed (all three parts done)**; the

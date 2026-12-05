@@ -19,15 +19,41 @@ use bollard::models::{ContainerInspectResponse, ExecInspectResponse};
 use bollard::{models::HealthStatusEnum, Docker};
 use futures_util::TryStreamExt;
 
+/// How long to wait for a service container to become running
+/// during the startup check, and how often to poll.
+const CHECK_SERVICE_WAIT_SECS: u64 = 10;
+const CHECK_SERVICE_POLL_MS: u64 = 500;
+
 pub struct RealDockerControl {
     client: Docker,
 }
 
+/// How many times to try to reach the Docker socket before giving
+/// up, and how long to wait between attempts.
+const MAX_CONNECT_ATTEMPTS: usize = 3;
+const CONNECT_RETRY_DELAY_MS: u64 = 500;
+
 impl RealDockerControl {
-    pub fn connect() -> Result<Self, ControlError> {
-        let client =
-            Docker::connect_with_socket_defaults().map_err(|_| ControlError::SocketMissing)?;
-        Ok(Self { client })
+    /// Connect to the Docker socket, retrying a few times on a
+    /// failed connection (ticket E4-05, step 9: only connection
+    /// failures are retried, never a command that may have run).
+    pub async fn connect() -> Result<Self, ControlError> {
+        let mut attempts = 0;
+        loop {
+            let client =
+                Docker::connect_with_socket_defaults().map_err(|_| ControlError::SocketMissing)?;
+            match client.ping().await {
+                Ok(_) => return Ok(Self { client }),
+                Err(_) => {
+                    attempts += 1;
+                    if attempts >= MAX_CONNECT_ATTEMPTS {
+                        return Err(ControlError::SocketMissing);
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(CONNECT_RETRY_DELAY_MS))
+                        .await;
+                }
+            }
+        }
     }
 
     /// Whether the Docker socket is reachable (used by tests to
@@ -70,15 +96,7 @@ impl RealDockerControl {
             .inspect_container(&container_id, Some(InspectContainerOptions { size: false }))
             .await
             .map_err(map_bollard_error)?;
-        let running = inspect
-            .state
-            .as_ref()
-            .and_then(|s| s.running)
-            .unwrap_or(false)
-            || matches!(
-                inspect.state.as_ref().and_then(|s| s.status.as_ref()),
-                Some(bollard::models::ContainerStateStatusEnum::RUNNING)
-            );
+        let running = container_running(&inspect);
         let healthy = inspect
             .state
             .as_ref()
@@ -111,6 +129,63 @@ impl RealDockerControl {
             started_at,
         })
     }
+
+    /// Check that the Docker socket answers and that every required
+    /// service container exists and is running (the services may
+    /// still be starting; this waits up to a limit). Returns the
+    /// list of problems (empty when everything is fine).
+    pub async fn check_all_services(&self) -> Vec<String> {
+        let mut problems: Vec<String> = Vec::new();
+        if !self.connected().await {
+            problems.push("docker socket does not answer".to_string());
+            return problems;
+        }
+        for service in [
+            Service::Mta,
+            Service::Imap,
+            Service::Dkim,
+            Service::Webmail,
+            Service::Admin,
+        ] {
+            let container_id = match self.find_container_id(service).await {
+                Ok(id) => id,
+                Err(ControlError::ContainerNotFound) => {
+                    problems.push(format!("service {} container not found", service.name()));
+                    continue;
+                }
+                Err(e) => {
+                    problems.push(format!("service {}: {}", service.name(), e));
+                    continue;
+                }
+            };
+            // Wait (up to a limit) for the container to be running.
+            let deadline = tokio::time::Instant::now()
+                + std::time::Duration::from_secs(CHECK_SERVICE_WAIT_SECS);
+            loop {
+                let inspect: ContainerInspectResponse = match self
+                    .client
+                    .inspect_container(&container_id, Some(InspectContainerOptions { size: false }))
+                    .await
+                {
+                    Ok(inspect) => inspect,
+                    Err(_) => {
+                        problems.push(format!("service {} could not be inspected", service.name()));
+                        break;
+                    }
+                };
+                if container_running(&inspect) {
+                    break;
+                }
+                if tokio::time::Instant::now() >= deadline {
+                    problems.push(format!("service {} is not running", service.name()));
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(CHECK_SERVICE_POLL_MS)).await;
+            }
+        }
+        problems
+    }
+
     async fn run_command_inner(
         &mut self,
         service: Service,
@@ -229,6 +304,19 @@ fn map_bollard_error(_e: bollard::errors::Error) -> ControlError {
     ControlError::DaemonRefused
 }
 
+/// Whether the container inspect says the container is running.
+fn container_running(inspect: &ContainerInspectResponse) -> bool {
+    inspect
+        .state
+        .as_ref()
+        .and_then(|s| s.running)
+        .unwrap_or(false)
+        || matches!(
+            inspect.state.as_ref().and_then(|s| s.status.as_ref()),
+            Some(bollard::models::ContainerStateStatusEnum::RUNNING)
+        )
+}
+
 impl DockerControl for RealDockerControl {
     async fn run_command(
         &mut self,
@@ -330,7 +418,7 @@ mod tests {
 
     #[tokio::test]
     async fn real_control_skips_without_the_stack() {
-        let mut control = match RealDockerControl::connect() {
+        let mut control = match RealDockerControl::connect().await {
             Ok(c) => c,
             Err(_) => return,
         };
@@ -351,5 +439,9 @@ mod tests {
         // Read recent logs of the mta container.
         let logs = control.read_logs(Service::Mta, 5).await.expect("logs");
         assert!(!logs.is_empty());
+        // The startup check must report no problems when the
+        // prototype stack is up.
+        let problems = control.check_all_services().await;
+        assert!(problems.is_empty(), "startup check problems: {problems:?}");
     }
 }

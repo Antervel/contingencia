@@ -49,7 +49,7 @@ mod tests {
     #[tokio::test]
     async fn contract_real() {
         // Skip when the prototype stack is not available.
-        let mut control = match RealDockerControl::connect() {
+        let mut control = match RealDockerControl::connect().await {
             Ok(c) => c,
             Err(_) => return,
         };

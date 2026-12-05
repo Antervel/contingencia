@@ -718,15 +718,9 @@ state where the state was the clear source of truth):
   container reports it as running, the known `postqueue -j`
   command runs with exit code 0, and recent logs can be read.
 
-### 4. Not done in this part (open)
+### 4. Open items
 
-- Retries: only a failed connection to the socket would be
-  retried (a small fixed number of times with a short delay);
-  this is not implemented.
-- Startup check: at startup the socket is checked and every
-  required service is checked to exist and be running (with a
-  wait with a limit); not implemented.
-- Standard input is now delivered: the real layer writes the
+- Standard input is delivered: the real layer writes the
   `stdin` value to the container's standard input for commands
   that read it (the `doveadm auth test` password) and closes
   it afterwards.
@@ -734,6 +728,13 @@ state where the state was the clear source of truth):
   (`admin/src/docker/contract_tests.rs`, `contract_basic`):
   the same suite runs against the fake (scripted) and the real
   implementation (against the prototype stack when available).
+- Now done in this part: retries for a failed connection to
+  the socket (up to 3 attempts, 500 ms apart; never a command
+  that may have run) and the startup check
+  (`RealDockerControl::check_all_services`): it checks that the
+  socket answers and that every required service container
+  exists and is running (waiting up to 10 s for services that
+  are still starting), and returns the list of problems.
 
 ### 4. Tests (ticket E4-05, part A and part C)
 

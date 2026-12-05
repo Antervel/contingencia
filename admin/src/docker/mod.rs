@@ -13,5 +13,6 @@ pub mod service;
 
 // Part B (the real implementation) will be added in a later part of
 // the ticket; Part C (the fake) is added next.
+pub mod contract_tests;
 pub mod fake;
 pub mod real;

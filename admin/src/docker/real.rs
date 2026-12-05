@@ -116,6 +116,7 @@ impl RealDockerControl {
         service: Service,
         command: KnownCommand,
         validated_args: &[String],
+        stdin: Option<String>,
     ) -> Result<CommandOutput, crate::docker::error::ControlError> {
         let container_id = self.find_container_id(service).await?;
         let args = command.args(validated_args);
@@ -148,12 +149,21 @@ impl RealDockerControl {
             )
             .await
             .map_err(map_bollard_error)?;
-        let (output, _input) = match start {
+        let (output, input) = match start {
             bollard::exec::StartExecResults::Attached { output, input } => (output, Some(input)),
             bollard::exec::StartExecResults::Detached => {
                 return Err(crate::docker::error::ControlError::CommandNotFound);
             }
         };
+        // Give standard input to the command if it needs one
+        // (and close it afterwards).
+        if command.uses_stdin() {
+            if let (Some(mut input), Some(value)) = (input, stdin) {
+                use tokio::io::AsyncWriteExt;
+                let _ = input.write_all(value.as_bytes()).await;
+                let _ = input.shutdown().await;
+            }
+        }
         // Read the output until the command ends.
         let items: Vec<bollard::container::LogOutput> =
             output.try_collect().await.map_err(map_bollard_error)?;
@@ -225,13 +235,13 @@ impl DockerControl for RealDockerControl {
         service: Service,
         command: KnownCommand,
         validated_args: &[String],
-        _stdin: Option<String>,
+        stdin: Option<String>,
     ) -> Result<CommandOutput, crate::docker::error::ControlError> {
         if !service.allows_run_command() || command.service() != service {
             return Err(crate::docker::error::ControlError::ServiceDisallowsOperation);
         }
         let timeout = command.timeout();
-        let fut = self.run_command_inner(service, command, validated_args);
+        let fut = self.run_command_inner(service, command, validated_args, stdin);
         match tokio::time::timeout(timeout, fut).await {
             Ok(result) => result,
             Err(_) => Err(crate::docker::error::ControlError::Timeout),

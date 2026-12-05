@@ -901,8 +901,16 @@ Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs
 
 ### 2. Recorded questions / not done in this part
 
-- Pre-check: the pre-check commands from the apply sequence
-  table against the staged files are not implemented.
+- The pre-check is implemented for the Postfix texthash
+  tables (relay_domains, virtual_mailboxes, recipient_bcc,
+  relay_recipients, sender_login): each key of the staged
+  file is looked up through the mail server's own lookup
+  tool (`postmap -q <key> <file>`, KnownCommand::QueryTable
+  in the mta service). A lookup that fails stops the
+  pipeline before anything live changed (the result is
+  `FailedAndRollbackFailed` with failing step "precheck").
+- Free disk space for the staging and the pre-check for the
+  dovecot users (LookUpUser) are not implemented.
 - Free disk space for the staging and the pre-check against
   the staged files are not implemented.
 - Fault injection at every named step (the ticket's main test)

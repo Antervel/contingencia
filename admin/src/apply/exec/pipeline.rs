@@ -88,7 +88,22 @@ impl Executor {
             }
         }
 
-        // 4. Snapshot the live files (the old rendered set)
+        // 4. Pre-check: run the pre-check commands of the
+        //    apply sequence table against the staged files
+        //    in the containers that read them (for example,
+        //    look up the known keys in the staged tables
+        //    through the mail server's own lookup tool). A
+        //    staged file that cannot be read stops the
+        //    pipeline before anything live changed.
+        if let Err(reason) = precheck(control, &new_set).await {
+            let _ = fs::remove_dir_all(&staging_dir);
+            return ApplyResult::FailedAndRollbackFailed {
+                failing_step: "precheck".to_string(),
+                error: reason,
+            };
+        }
+
+        // 5. Snapshot the live files (the old rendered set)
         //    into the previous folder, before any swap.
         let old_set = render::render_set(&old.settings, &old.mail, &[]);
         let previous_dir = self.volume_root.join("previous");
@@ -312,6 +327,63 @@ impl Executor {
     }
 }
 
+/// The files that are Postfix texthash tables (the others
+/// are not queried by `postmap -q`).
+fn is_texthash_file(path: &str) -> bool {
+    matches!(
+        path,
+        "generated/postfix/relay_domains"
+            | "generated/postfix/virtual_mailboxes"
+            | "generated/postfix/recipient_bcc"
+            | "generated/postfix/relay_recipients"
+            | "generated/postfix/sender_login"
+    )
+}
+
+/// Pre-check (ticket E4-07, step 4): for every texthash table
+/// of the staged set, look up each of its keys through the
+/// mail server's own lookup tool (KnownCommand::QueryTable).
+async fn precheck<C: DockerControl>(
+    control: &mut C,
+    new_set: &render::RenderedSet,
+) -> Result<(), String> {
+    for file in &new_set.files {
+        if !is_texthash_file(&file.path) {
+            continue;
+        }
+        for line in file.content.lines() {
+            let key = line.trim();
+            if key.is_empty() || key.starts_with('#') {
+                continue;
+            }
+            let result = control
+                .run_command(
+                    crate::docker::service::Service::Mta,
+                    KnownCommand::QueryTable {
+                        key: key.to_string(),
+                        file: file.path.clone(),
+                    },
+                    &[key.to_string()],
+                    None,
+                )
+                .await;
+            match result {
+                Ok(output) if output.exit_code == 0 => {}
+                Ok(output) => {
+                    return Err(format!(
+                        "lookup of {key} in {} failed (exit code {})",
+                        file.path, output.exit_code
+                    ));
+                }
+                Err(e) => {
+                    return Err(format!("lookup of {key} in {} failed: {e:?}", file.path));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn write_file(dir: &Path, relative: &str, content: &str, mode: u32) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let path = dir.join(relative);
@@ -453,7 +525,7 @@ mod tests {
         let old = setup_volume(&dir);
         let executor = Executor::new(dir.clone());
         let mut control = FakeDockerControl::new();
-        control.set_failure_injection(FailureInjection::AtCall(0));
+        control.set_failure_injection(FailureInjection::FirstOfCommand(KnownCommand::Reload));
         let new = state_with_carol();
         let result = executor.apply(&mut control, old, new).await;
         match result {
@@ -470,6 +542,60 @@ mod tests {
         assert!(!content.contains("carol@client.test"));
         // The state files are not written (the commit did not
         // happen).
+        assert!(!dir.join("settings.toml").exists());
+    }
+}
+
+#[cfg(test)]
+mod tests3 {
+    use super::*;
+    use crate::apply::plan::testutil::{base_settings, mailbox};
+    use crate::docker::fake::{FailureInjection, FakeDockerControl};
+    use crate::render;
+    use crate::state::Domain;
+
+    #[tokio::test]
+    async fn precheck_failure_stops_before_any_live_change() {
+        let dir = std::env::temp_dir().join("exec-test-precheck");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        // Live files of the base state.
+        let state = crate::apply::plan::testutil::base_state();
+        let set = render::render_set(&state.settings, &state.mail, &[]);
+        for file in &set.files {
+            let path = dir.join(&file.path);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).unwrap();
+            }
+            fs::write(&path, &file.content).unwrap();
+        }
+        let mut control = FakeDockerControl::new();
+        control.set_failure_injection(FailureInjection::AtCall(0));
+        let domain = Domain {
+            domain: "client.test".to_string(),
+            enabled: true,
+            catch_all: false,
+            mailboxes: vec![mailbox("alice"), mailbox("bob"), mailbox("carol")],
+        };
+        let new = crate::apply::plan::StateSet {
+            settings: base_settings(),
+            mail: crate::state::Mail {
+                domains: vec![domain],
+            },
+        };
+        let executor = Executor::new(dir.clone());
+        let result = executor.apply(&mut control, state, new).await;
+        match result {
+            ApplyResult::FailedAndRollbackFailed { failing_step, .. } => {
+                assert_eq!(failing_step, "precheck");
+            }
+            other => panic!("expected FailedAndRollbackFailed, got {other:?}"),
+        }
+        // No live file changed (the pre-check stopped the
+        // pipeline before anything live changed) and no
+        // state file was written.
+        let content = fs::read_to_string(dir.join("generated/postfix/recipient_bcc")).unwrap();
+        assert!(!content.contains("carol@client.test"));
         assert!(!dir.join("settings.toml").exists());
     }
 }

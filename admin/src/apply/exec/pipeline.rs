@@ -68,6 +68,12 @@ impl Executor {
         new: StateSet,
         change_set: &ChangeSet,
     ) -> ApplyResult {
+        // 0. Resource checks before starting (ticket
+        //    E4-07, step 13): every required service must
+        //    be running.
+        if let Err(reason) = self.check_resources(control).await {
+            return ApplyResult::Refused { reason };
+        }
         // 3. Stage the new generated set in a staging folder
         //    named by a unique apply identifier.
         let new_set = render::render_set(&new.settings, &new.mail, &[]);
@@ -282,6 +288,27 @@ impl Executor {
             failing_step,
             error,
         }
+    }
+}
+
+impl Executor {
+    /// The resource checks before starting: every required
+    /// service (mta, imap, dkim) must be running (the Docker
+    /// socket answering is implied by the control layer
+    /// calls succeeding).
+    async fn check_resources<C: DockerControl>(&self, control: &mut C) -> Result<(), String> {
+        for service in [
+            crate::docker::service::Service::Mta,
+            crate::docker::service::Service::Imap,
+            crate::docker::service::Service::Dkim,
+        ] {
+            match control.inspect(service).await {
+                Ok(info) if info.running => {}
+                Ok(_) => return Err(format!("service {} is not running", service.name())),
+                Err(e) => return Err(format!("service {}: {}", service.name(), e)),
+            }
+        }
+        Ok(())
     }
 }
 

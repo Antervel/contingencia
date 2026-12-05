@@ -888,6 +888,10 @@ Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs
   are executed through the control layer with
   `KnownCommand::Reload` (postfix reload). The dovecot reload
   has no known command yet (recorded question).
+- Resource checks before starting (ticket E4-07, step 13):
+  every required service (mta, imap, dkim) must be running
+  (checked through the control layer's inspect); otherwise
+  the apply is refused.
 - Commit: the new state file is written (settings.toml,
   mail.toml) — the only place the state file is written.
   (The verification is E4-08.)
@@ -899,9 +903,8 @@ Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs
 
 - Pre-check: the pre-check commands from the apply sequence
   table against the staged files are not implemented.
-- Resource checks before starting (free disk space for the
-  staging, the Docker socket answering, all required services
-  running) are not implemented.
+- Free disk space for the staging and the pre-check against
+  the staged files are not implemented.
 - Fault injection at every named step (the ticket's main test)
   is not implemented; the current tests use the fake control
   layer with `AtCall(0)` (a failure at the first control call)

@@ -926,9 +926,17 @@ Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs
 - `apply::exec::pipeline::tests`: nothing to do; a successful
   apply (the live files are swapped, the state files are
   written, the staging folders are cleaned up); a failure at
-  the first control call (the reload) leads to
-  `FailedAndRolledBack` and the live files are restored to
-  the old state (the commit did not happen).
+  the reload (injected with `FirstOfCommand(KnownCommand::Reload)`)
+  leads to `FailedAndRolledBack` and the live files are
+  restored to the old state (the commit did not happen).
+- `apply::exec::pipeline::tests3::precheck_failure_stops_before_any_live_change`
+  (the pre-check failure stops the pipeline before anything
+  live changed).
+- `apply::exec::pipeline::tests_matrix::failure_at_every_control_call_is_rolled_back`
+  (the fault-injection matrix: for every control call of a
+  representative plan, a failure at that call must leave
+  the live files equal to the snapshot and no state file
+  written).
 
 ## Next tickets
 

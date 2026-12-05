@@ -599,3 +599,119 @@ mod tests3 {
         assert!(!dir.join("settings.toml").exists());
     }
 }
+
+#[cfg(test)]
+mod tests_matrix {
+    use super::*;
+    use crate::apply::plan::testutil::{base_settings, mailbox};
+    use crate::docker::fake::{FailureInjection, FakeDockerControl};
+    use crate::render;
+    use crate::state::Domain;
+    use std::fs;
+
+    fn state_with_carol() -> crate::apply::plan::StateSet {
+        let domain = Domain {
+            domain: "client.test".to_string(),
+            enabled: true,
+            catch_all: false,
+            mailboxes: vec![mailbox("alice"), mailbox("bob"), mailbox("carol")],
+        };
+        crate::apply::plan::StateSet {
+            settings: base_settings(),
+            mail: crate::state::Mail {
+                domains: vec![domain],
+            },
+        }
+    }
+
+    fn setup_volume(root: &Path) -> crate::apply::plan::StateSet {
+        let state = crate::apply::plan::testutil::base_state();
+        let set = render::render_set(&state.settings, &state.mail, &[]);
+        for file in &set.files {
+            let path = root.join(&file.path);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).unwrap();
+            }
+            fs::write(&path, &file.content).unwrap();
+        }
+        state
+    }
+
+    fn snapshot_files(root: &Path) -> Vec<(String, String)> {
+        let mut files = Vec::new();
+        let mut all = walk_files(root);
+        all.sort();
+        for path in all {
+            let relative = path
+                .strip_prefix(root)
+                .unwrap()
+                .to_string_lossy()
+                .to_string();
+            if relative.starts_with("settings.toml") || relative.starts_with("mail.toml") {
+                continue;
+            }
+            let content = fs::read_to_string(&path).unwrap();
+            files.push((relative, content));
+        }
+        files
+    }
+
+    /// The fault-injection matrix: for every control call
+    /// index of a representative plan (base -> base plus
+    /// one mailbox), inject a failure at that index and
+    /// check that the live files are restored to the old
+    /// state (rolled back) and the state files are not
+    /// written.
+    #[tokio::test]
+    async fn failure_at_every_control_call_is_rolled_back() {
+        // A base volume, used as the expected snapshot.
+        let base_dir = std::env::temp_dir().join("exec-matrix-base");
+        let _ = fs::remove_dir_all(&base_dir);
+        fs::create_dir_all(&base_dir).unwrap();
+        let _ = setup_volume(&base_dir);
+        let expected = snapshot_files(&base_dir);
+
+        // First find the number of control calls of a
+        // successful apply.
+        let count_dir = std::env::temp_dir().join("exec-matrix-count");
+        let _ = fs::remove_dir_all(&count_dir);
+        fs::create_dir_all(&count_dir).unwrap();
+        let old = setup_volume(&count_dir);
+        let new = state_with_carol();
+        let executor = Executor::new(count_dir.clone());
+        let mut control = FakeDockerControl::new();
+        let result = executor.apply(&mut control, old, new).await;
+        assert_eq!(result, ApplyResult::AppliedAndVerified);
+        let call_count = control.call_count();
+        assert!(
+            call_count > 0,
+            "the representative plan must use the control layer"
+        );
+
+        for n in 0..call_count {
+            let dir = std::env::temp_dir().join(format!("exec-matrix-{}", n));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).unwrap();
+            let old = setup_volume(&dir);
+            let mut control = FakeDockerControl::new();
+            control.set_failure_injection(FailureInjection::AtCall(n));
+            let executor = Executor::new(dir.clone());
+            let result = executor.apply(&mut control, old, state_with_carol()).await;
+            assert_ne!(
+                result,
+                ApplyResult::AppliedAndVerified,
+                "failure at call {n} must fail the apply"
+            );
+            // The live files are unchanged (rolled back
+            // or stopped before the swap).
+            assert_eq!(
+                snapshot_files(&dir),
+                expected,
+                "failure at call {n} must leave the live files equal to the snapshot"
+            );
+            // No state file was written.
+            assert!(!dir.join("settings.toml").exists());
+            assert!(!dir.join("mail.toml").exists());
+        }
+    }
+}

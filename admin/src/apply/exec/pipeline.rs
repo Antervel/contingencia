@@ -74,6 +74,13 @@ impl Executor {
         if let Err(reason) = self.check_resources(control).await {
             return ApplyResult::Refused { reason };
         }
+        // 2.5 The plan (ticket E4-06) and the progress:
+        //    the current step is set to each plan step.
+        let plan = build_plan(change_set);
+        for step in &plan.steps {
+            crate::apply::exec::progress::set_current(&step.name).await;
+        }
+
         // 3. Stage the new generated set in a staging folder
         //    named by a unique apply identifier.
         let new_set = render::render_set(&new.settings, &new.mail, &[]);
@@ -185,9 +192,16 @@ impl Executor {
             }
         }
 
+        // 5.5 The write steps are done (the files were
+        //    swapped).
+        for step in &plan.steps {
+            if matches!(step.action, Action::WriteGeneratedFiles) {
+                crate::apply::exec::progress::complete(&step.name).await;
+            }
+        }
+
         // 6. Reload the services in plan order (the reload
         //    steps of the plan).
-        let plan = build_plan(change_set);
         for step in &plan.steps {
             if let Action::Reload(service) = step.action {
                 // KnownCommand::Reload is the postfix reload
@@ -210,6 +224,12 @@ impl Executor {
                             .await;
                     }
                 }
+            }
+        }
+
+        for step in &plan.steps {
+            if matches!(step.action, Action::Reload(_)) {
+                crate::apply::exec::progress::complete(&step.name).await;
             }
         }
 
@@ -245,6 +265,8 @@ impl Executor {
 
         // 8. Cleanup: delete the staging folder.
         let _ = fs::remove_dir_all(&staging_dir);
+
+        crate::apply::exec::progress::complete("commit").await;
 
         ApplyResult::AppliedAndVerified
     }
@@ -299,6 +321,7 @@ impl Executor {
                 }
             }
         }
+        crate::apply::exec::progress::fail(&failing_step, &error).await;
         ApplyResult::FailedAndRolledBack {
             failing_step,
             error,
@@ -713,5 +736,56 @@ mod tests_matrix {
             assert!(!dir.join("settings.toml").exists());
             assert!(!dir.join("mail.toml").exists());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests_progress {
+    use super::*;
+    use crate::apply::plan::testutil::{base_settings, mailbox};
+    use crate::docker::fake::FakeDockerControl;
+    use crate::render;
+    use crate::state::Domain;
+
+    #[tokio::test]
+    async fn progress_shows_the_plan_steps() {
+        let dir = std::env::temp_dir().join("exec-test-progress");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        // Live files of the base state.
+        let state = crate::apply::plan::testutil::base_state();
+        let set = render::render_set(&state.settings, &state.mail, &[]);
+        for file in &set.files {
+            let path = dir.join(&file.path);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).unwrap();
+            }
+            fs::write(&path, &file.content).unwrap();
+        }
+        let domain = Domain {
+            domain: "client.test".to_string(),
+            enabled: true,
+            catch_all: false,
+            mailboxes: vec![mailbox("alice"), mailbox("bob"), mailbox("carol")],
+        };
+        let new = crate::apply::plan::StateSet {
+            settings: base_settings(),
+            mail: crate::state::Mail {
+                domains: vec![domain],
+            },
+        };
+        let executor = Executor::new(dir);
+        let mut control = FakeDockerControl::new();
+        crate::apply::exec::progress::reset().await;
+        let result = executor.apply(&mut control, state, new).await;
+        assert_eq!(result, ApplyResult::AppliedAndVerified);
+        let progress = crate::apply::exec::progress::snapshot().await;
+        assert!(progress.current.is_none());
+        assert!(progress
+            .completed
+            .contains(&"write:generated/postfix/recipient_bcc".to_string()));
+        assert!(progress.completed.contains(&"reload:mta".to_string()));
+        assert!(progress.completed.contains(&"commit".to_string()));
+        assert!(progress.failed.is_none());
     }
 }

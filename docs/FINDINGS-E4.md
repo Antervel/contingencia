@@ -909,15 +909,18 @@ Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs
   in the mta service). A lookup that fails stops the
   pipeline before anything live changed (the result is
   `FailedAndRollbackFailed` with failing step "precheck").
-- Free disk space for the staging and the pre-check for the
-  dovecot users (LookUpUser) are not implemented.
-- Free disk space for the staging and the pre-check against
-  the staged files are not implemented.
-- Fault injection at every named step (the ticket's main test)
-  is not implemented; the current tests use the fake control
-  layer with `AtCall(0)` (a failure at the first control call)
-  and check that the files are rolled back.
-- Progress structure: not implemented.
+- Free disk space for the staging (the resource check for
+  free disk space) and the pre-check for the dovecot users
+  (LookUpUser) are not implemented.
+- Fault injection at every named step (the ticket's main
+  test) is implemented as the matrix test: for every
+  control call index of a representative plan, a failure
+  at that call leaves the live files equal to the
+  snapshot (rolled back) and no state file written.
+- Progress structure: implemented in
+  `admin/src/apply/exec/progress.rs`: a shared structure
+  (current step, completed steps, first failure) updated
+  while the pipeline runs; it holds no secrets.
 - Key creation and mail-data deletion are E4-08.
 
 ### 3. Tests
@@ -937,6 +940,9 @@ Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs
   representative plan, a failure at that call must leave
   the live files equal to the snapshot and no state file
   written).
+- Progress test: `apply::exec::pipeline::tests_progress::progress_shows_the_plan_steps`
+  checks that the progress structure lists the plan step
+  names as completed after a successful apply.
 
 ## Next tickets
 

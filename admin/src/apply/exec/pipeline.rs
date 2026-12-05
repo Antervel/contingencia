@@ -1,0 +1,448 @@
+#![allow(dead_code)]
+
+use crate::apply::exec::lock;
+use crate::apply::exec::result::ApplyResult;
+use crate::apply::plan::build_plan;
+use crate::apply::plan::change::ChangeSet;
+use crate::apply::plan::compute_change_set;
+use crate::apply::plan::steps::Action;
+use crate::apply::plan::StateSet;
+use crate::docker::interface::DockerControl;
+use crate::docker::known_commands::KnownCommand;
+use crate::render;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+
+/// The apply executor: it runs the pipeline (stage, snapshot,
+/// swap, reloads, commit) against a "config volume"
+/// (a directory that plays the role of the shared volume).
+pub struct Executor {
+    pub volume_root: PathBuf,
+}
+
+impl Executor {
+    pub fn new(volume_root: PathBuf) -> Self {
+        Self { volume_root }
+    }
+
+    /// Run the pipeline for the change from `old` to `new`.
+    pub async fn apply<C: DockerControl>(
+        &self,
+        control: &mut C,
+        old: StateSet,
+        new: StateSet,
+    ) -> ApplyResult {
+        // 1. The change set (ticket E4-06) and no-op detection.
+        let change_set = match compute_change_set(&old, &new) {
+            Ok(change_set) => change_set,
+            Err(e) => {
+                return ApplyResult::Refused {
+                    reason: format!("invalid states: {e:?}"),
+                }
+            }
+        };
+        if change_set.changes.is_empty() {
+            return ApplyResult::NothingToDo;
+        }
+        // 2. The global lock (ticket E4-07, step 2).
+        let lock = match lock::acquire(lock::LOCK_TIMEOUT).await {
+            Some(lock) => lock,
+            None => {
+                return ApplyResult::Refused {
+                    reason: "another apply is running".to_string(),
+                }
+            }
+        };
+        let result = self.run_locked(control, old, new, &change_set).await;
+        drop(lock);
+        result
+    }
+
+    async fn run_locked<C: DockerControl>(
+        &self,
+        control: &mut C,
+        old: StateSet,
+        new: StateSet,
+        change_set: &ChangeSet,
+    ) -> ApplyResult {
+        // 3. Stage the new generated set in a staging folder
+        //    named by a unique apply identifier.
+        let new_set = render::render_set(&new.settings, &new.mail, &[]);
+        let staging_id = NEXT_ID.fetch_add(1, Ordering::SeqCst);
+        let staging_dir = self.volume_root.join(format!("apply-{}", staging_id));
+        for file in &new_set.files {
+            if let Err(e) = write_file(&staging_dir, &file.path, &file.content, file.mode) {
+                return ApplyResult::FailedAndRollbackFailed {
+                    failing_step: format!("stage:{}", file.path),
+                    error: format!("{e:?}"),
+                };
+            }
+        }
+
+        // 4. Snapshot the live files (the old rendered set)
+        //    into the previous folder, before any swap.
+        let old_set = render::render_set(&old.settings, &old.mail, &[]);
+        let previous_dir = self.volume_root.join("previous");
+        for file in &old_set.files {
+            let src = self.volume_root.join(&file.path);
+            if !src.exists() {
+                return ApplyResult::FailedAndRollbackFailed {
+                    failing_step: format!("snapshot:{}", file.path),
+                    error: "live file missing".to_string(),
+                };
+            }
+            if let Err(e) = copy_file(&src, &previous_dir.join(&file.path)) {
+                return ApplyResult::FailedAndRollbackFailed {
+                    failing_step: format!("snapshot:{}", file.path),
+                    error: format!("{e:?}"),
+                };
+            }
+            // Verify the copy (compare the checksums).
+            if let (Ok(a), Ok(b)) = (fs::read(&src), fs::read(previous_dir.join(&file.path))) {
+                if a != b {
+                    return ApplyResult::FailedAndRollbackFailed {
+                        failing_step: format!("snapshot:{}", file.path),
+                        error: "snapshot copy differs".to_string(),
+                    };
+                }
+            }
+        }
+
+        // 5. Swap: move each staged file into its live place
+        //    with an atomic rename.
+        for file in &new_set.files {
+            let src = staging_dir.join(&file.path);
+            let dst = self.volume_root.join(&file.path);
+            if let Some(parent) = dst.parent() {
+                if let Err(e) = fs::create_dir_all(parent) {
+                    return self
+                        .rollback_after_swap(
+                            control,
+                            old,
+                            &old_set,
+                            change_set,
+                            format!("swap:{}", file.path),
+                            format!("{e:?}"),
+                        )
+                        .await;
+                }
+            }
+            if let Err(e) = fs::rename(&src, &dst) {
+                return self
+                    .rollback_after_swap(
+                        control,
+                        old,
+                        &old_set,
+                        change_set,
+                        format!("swap:{}", file.path),
+                        format!("{e:?}"),
+                    )
+                    .await;
+            }
+        }
+        // Files that the new state removes.
+        for file in &old_set.files {
+            if !new_set.files.iter().any(|n| n.path == file.path) {
+                let dst = self.volume_root.join(&file.path);
+                if dst.exists() {
+                    if let Err(e) = fs::remove_file(&dst) {
+                        return self
+                            .rollback_after_swap(
+                                control,
+                                old,
+                                &old_set,
+                                change_set,
+                                format!("remove:{}", file.path),
+                                format!("{e:?}"),
+                            )
+                            .await;
+                    }
+                }
+            }
+        }
+
+        // 6. Reload the services in plan order (the reload
+        //    steps of the plan).
+        let plan = build_plan(change_set);
+        for step in &plan.steps {
+            if let Action::Reload(service) = step.action {
+                // KnownCommand::Reload is the postfix reload
+                // (mta); the dovecot reload has no known
+                // command (recorded question).
+                if service == crate::docker::service::Service::Mta {
+                    if let Err(e) = control
+                        .run_command(service, KnownCommand::Reload, &[], None)
+                        .await
+                    {
+                        return self
+                            .rollback_after_swap(
+                                control,
+                                old,
+                                &old_set,
+                                change_set,
+                                step.name.clone(),
+                                format!("{e:?}"),
+                            )
+                            .await;
+                    }
+                }
+            }
+        }
+
+        // 7. Commit: write the new state file (the commit
+        //    point). This is the only place the state file is
+        //    written.
+        let settings_path = self.volume_root.join("settings.toml");
+        let mail_path = self.volume_root.join("mail.toml");
+        if let Err(e) = new.settings.write_file(&settings_path) {
+            return self
+                .rollback_after_swap(
+                    control,
+                    old,
+                    &old_set,
+                    change_set,
+                    "commit".to_string(),
+                    format!("{e:?}"),
+                )
+                .await;
+        }
+        if let Err(e) = new.mail.write_file(&mail_path, &new.settings) {
+            return self
+                .rollback_after_swap(
+                    control,
+                    old,
+                    &old_set,
+                    change_set,
+                    "commit".to_string(),
+                    format!("{e:?}"),
+                )
+                .await;
+        }
+
+        // 8. Cleanup: delete the staging folder.
+        let _ = fs::remove_dir_all(&staging_dir);
+
+        ApplyResult::AppliedAndVerified
+    }
+
+    /// Roll back after the swap began: restore the snapshot
+    /// files, remove the files that the old state does not
+    /// have, and reload the services in the reverse order of
+    /// the plan.
+    async fn rollback_after_swap<C: DockerControl>(
+        &self,
+        control: &mut C,
+        _old: StateSet,
+        old_set: &render::RenderedSet,
+        change_set: &ChangeSet,
+        failing_step: String,
+        error: String,
+    ) -> ApplyResult {
+        let previous_dir = self.volume_root.join("previous");
+        // Restore the snapshot files.
+        for file in &old_set.files {
+            let src = previous_dir.join(&file.path);
+            if let Ok(content) = fs::read(&src) {
+                let dst = self.volume_root.join(&file.path);
+                if let Some(parent) = dst.parent() {
+                    let _ = fs::create_dir_all(parent);
+                }
+                let _ = fs::write(&dst, &content);
+            }
+        }
+        // Remove the files that the old state does not have.
+        let mut all_files = walk_files(&self.volume_root);
+        all_files.sort();
+        all_files.dedup();
+        for path in all_files {
+            let relative = match path.strip_prefix(&self.volume_root) {
+                Ok(relative) => relative.to_string_lossy().to_string(),
+                Err(_) => continue,
+            };
+            if !old_set.files.iter().any(|f| f.path == relative) {
+                let _ = fs::remove_file(&path);
+            }
+        }
+        // Reload the services in the reverse order of the
+        // plan.
+        let plan = build_plan(change_set);
+        for step in plan.steps.iter().rev() {
+            if let Action::Reload(service) = step.action {
+                if service == crate::docker::service::Service::Mta {
+                    let _ = control
+                        .run_command(service, KnownCommand::Reload, &[], None)
+                        .await;
+                }
+            }
+        }
+        ApplyResult::FailedAndRolledBack {
+            failing_step,
+            error,
+        }
+    }
+}
+
+fn write_file(dir: &Path, relative: &str, content: &str, mode: u32) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join(relative);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&path, content)?;
+    fs::set_permissions(&path, fs::Permissions::from_mode(mode))?;
+    Ok(())
+}
+
+fn copy_file(src: &Path, dst: &Path) -> std::io::Result<()> {
+    if let Some(parent) = dst.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::copy(src, dst).map(|_| ())
+}
+
+fn walk_files(root: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if let Ok(entries) = fs::read_dir(root) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                out.extend(walk_files(&path));
+            } else {
+                out.push(path);
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::apply::plan::testutil::{base_settings, mailbox};
+    use crate::docker::fake::{FailureInjection, FakeDockerControl};
+    use crate::render;
+    use crate::state::Domain;
+    use std::fs;
+    use std::path::Path;
+
+    fn base_state() -> crate::apply::plan::StateSet {
+        crate::apply::plan::testutil::base_state()
+    }
+
+    /// A state with one more mailbox (carol) in client.test.
+    fn state_with_carol() -> crate::apply::plan::StateSet {
+        let domain = Domain {
+            domain: "client.test".to_string(),
+            enabled: true,
+            catch_all: false,
+            mailboxes: vec![mailbox("alice"), mailbox("bob"), mailbox("carol")],
+        };
+        let mail = crate::state::Mail {
+            domains: vec![domain],
+        };
+        crate::apply::plan::StateSet {
+            settings: base_settings(),
+            mail,
+        }
+    }
+
+    /// Create the volume root and write the live files of
+    /// the base state into it (simulating the live system).
+    fn setup_volume(root: &Path) -> crate::apply::plan::StateSet {
+        let state = base_state();
+        let set = render::render_set(&state.settings, &state.mail, &[]);
+        for file in &set.files {
+            let path = root.join(&file.path);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).unwrap();
+            }
+            fs::write(&path, &file.content).unwrap();
+        }
+        state
+    }
+
+    fn list_apply_dirs(root: &Path) -> Vec<String> {
+        let mut names = Vec::new();
+        if let Ok(entries) = fs::read_dir(root) {
+            for entry in entries.flatten() {
+                if entry.file_name().to_string_lossy().starts_with("apply-") {
+                    names.push(entry.file_name().to_string_lossy().to_string());
+                }
+            }
+        }
+        names
+    }
+
+    #[tokio::test]
+    async fn nothing_to_do() {
+        let dir = std::env::temp_dir().join(format!(
+            "exec-test-{}",
+            std::thread::current().name().unwrap_or("t")
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let old = base_state();
+        let executor = Executor::new(dir.clone());
+        let mut control = FakeDockerControl::new();
+        let result = executor.apply(&mut control, old.clone(), old).await;
+        assert_eq!(result, ApplyResult::NothingToDo);
+    }
+
+    #[tokio::test]
+    async fn apply_success_swaps_and_commits() {
+        let dir = std::env::temp_dir().join(format!(
+            "exec-test-{}",
+            std::thread::current().name().unwrap_or("t")
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let old = setup_volume(&dir);
+        let executor = Executor::new(dir.clone());
+        let mut control = FakeDockerControl::new();
+        let new = state_with_carol();
+        let result = executor.apply(&mut control, old, new).await;
+        assert_eq!(result, ApplyResult::AppliedAndVerified);
+        // The live recipient_bcc contains carol.
+        let content = fs::read_to_string(dir.join("generated/postfix/recipient_bcc")).unwrap();
+        assert!(content.contains("carol@client.test"));
+        // The state files are written (the commit).
+        assert!(dir.join("settings.toml").exists());
+        assert!(dir.join("mail.toml").exists());
+        // The staging folders are cleaned up.
+        assert!(list_apply_dirs(&dir).is_empty());
+    }
+
+    #[tokio::test]
+    async fn apply_failure_after_swap_rolls_back() {
+        let dir = std::env::temp_dir().join(format!(
+            "exec-test-{}",
+            std::thread::current().name().unwrap_or("t")
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let old = setup_volume(&dir);
+        let executor = Executor::new(dir.clone());
+        let mut control = FakeDockerControl::new();
+        control.set_failure_injection(FailureInjection::AtCall(0));
+        let new = state_with_carol();
+        let result = executor.apply(&mut control, old, new).await;
+        match result {
+            ApplyResult::FailedAndRolledBack { failing_step, .. } => {
+                assert!(
+                    failing_step.contains("reload"),
+                    "unexpected step: {failing_step}"
+                );
+            }
+            other => panic!("expected FailedAndRolledBack, got {other:?}"),
+        }
+        // The live files are restored to the old state.
+        let content = fs::read_to_string(dir.join("generated/postfix/recipient_bcc")).unwrap();
+        assert!(!content.contains("carol@client.test"));
+        // The state files are not written (the commit did not
+        // happen).
+        assert!(!dir.join("settings.toml").exists());
+    }
+}

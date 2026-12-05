@@ -1,0 +1,52 @@
+#![allow(dead_code)]
+
+use std::sync::OnceLock;
+use std::time::Duration;
+use tokio::sync::{Mutex, MutexGuard};
+
+fn lock() -> &'static Mutex<()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+}
+
+/// Acquire the global apply lock, waiting at most `timeout`.
+///
+/// The lock is global: a second apply waits (up to the limit)
+/// and is then refused as busy.
+pub async fn acquire(timeout: Duration) -> Option<MutexGuard<'static, ()>> {
+    match tokio::time::timeout(timeout, lock().lock()).await {
+        Ok(guard) => Some(guard),
+        Err(_) => None,
+    }
+}
+
+/// The timeout for the global lock (ticket E4-07, step 2:
+/// wait for a limited time and then refuse with a clear
+/// message).
+pub const LOCK_TIMEOUT: Duration = Duration::from_secs(30);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn lock_is_serialized() {
+        let first = acquire(Duration::from_secs(5)).await;
+        assert!(first.is_some());
+        // While the first holder keeps the lock, a second
+        // acquire with a short timeout fails.
+        let second =
+            tokio::time::timeout(Duration::from_millis(200), acquire(Duration::from_secs(5))).await;
+        assert!(second.is_err());
+        drop(first);
+    }
+
+    #[tokio::test]
+    async fn lock_is_available_again_after_release() {
+        let first = acquire(Duration::from_secs(5)).await;
+        assert!(first.is_some());
+        drop(first);
+        let second = acquire(Duration::from_millis(200)).await;
+        assert!(second.is_some());
+    }
+}

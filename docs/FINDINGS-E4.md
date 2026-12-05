@@ -859,6 +859,66 @@ state where the state was the clear source of truth):
   all tests pass; the plan tests are 31 passed, 1 ignored
   (the 5000-pair run)).
 
+## E4-07: Apply execution (part 1: lock, stage, snapshot, swap, reloads, commit, rollback)
+
+### 1. Scope and decisions
+
+Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs`).
+
+- The apply entry point is `Executor::apply(control, old, new)`: it
+  computes the change set (E4-06), returns **Nothing to do** for an
+  empty change set, takes the global lock (ticket E4-07, step 2:
+  wait up to a short limit, then refuse with a clear message),
+  then runs the pipeline.
+- Result enum: `AppliedAndVerified`, `NothingToDo`,
+  `FailedAndRolledBack { failing_step, error }`,
+  `FailedAndRollbackFailed { failing_step, error }`,
+  `Refused { reason }`.
+- Stage: the new generated set is rendered (E4-04,
+  `render::render_set`) into a staging folder named
+  `apply-<id>` (unique id) inside the config volume (the volume
+  root passed to the executor). The staging folder is deleted at
+  the end.
+- Snapshot: the live files (the old rendered set) are copied
+  into the `previous` folder, and the copy is verified
+  (checksums compared).
+- Swap: each staged file is moved into its live place with an
+  atomic rename; files that the new state removes are removed.
+- Reloads: the reload steps of the plan (from the plan steps)
+  are executed through the control layer with
+  `KnownCommand::Reload` (postfix reload). The dovecot reload
+  has no known command yet (recorded question).
+- Commit: the new state file is written (settings.toml,
+  mail.toml) — the only place the state file is written.
+  (The verification is E4-08.)
+- Rollback (after the swap began): restore the snapshot files,
+  remove the files that the old state does not have, and reload
+  the services in the reverse order of the plan.
+
+### 2. Recorded questions / not done in this part
+
+- Pre-check: the pre-check commands from the apply sequence
+  table against the staged files are not implemented.
+- Resource checks before starting (free disk space for the
+  staging, the Docker socket answering, all required services
+  running) are not implemented.
+- Fault injection at every named step (the ticket's main test)
+  is not implemented; the current tests use the fake control
+  layer with `AtCall(0)` (a failure at the first control call)
+  and check that the files are rolled back.
+- Progress structure: not implemented.
+- Key creation and mail-data deletion are E4-08.
+
+### 3. Tests
+
+- `apply::exec::lock::tests` (lock serialization).
+- `apply::exec::pipeline::tests`: nothing to do; a successful
+  apply (the live files are swapped, the state files are
+  written, the staging folders are cleaned up); a failure at
+  the first control call (the reload) leads to
+  `FailedAndRolledBack` and the live files are restored to
+  the old state (the commit did not happen).
+
 ## Next tickets
 
 - E4-03: password hashing and secret handling — **closed (all three parts done)**; the

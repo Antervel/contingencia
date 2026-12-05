@@ -81,4 +81,4 @@ pub fn summarize(plan: &Plan, change_set: &ChangeSet) -> PlanSummary {
 }
 
 #[cfg(test)]
-mod testutil;
+pub mod testutil;

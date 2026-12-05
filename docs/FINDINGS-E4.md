@@ -720,19 +720,20 @@ state where the state was the clear source of truth):
 
 ### 4. Not done in this part (open)
 
-- Standard input: the `run_command` signature takes a `stdin`
-  parameter, but the real layer does not yet write it to the
-  container's standard input (the password for the
-  `doveadm auth test` command is therefore not delivered).
 - Retries: only a failed connection to the socket would be
   retried (a small fixed number of times with a short delay);
   this is not implemented.
 - Startup check: at startup the socket is checked and every
   required service is checked to exist and be running (with a
   wait with a limit); not implemented.
-- Contract tests for both implementations (the real one against
-  the prototype stack, the fake with scripted answers) are not
-  written as a single suite.
+- Standard input is now delivered: the real layer writes the
+  `stdin` value to the container's standard input for commands
+  that read it (the `doveadm auth test` password) and closes
+  it afterwards.
+- Contract tests for both implementations are written
+  (`admin/src/docker/contract_tests.rs`, `contract_basic`):
+  the same suite runs against the fake (scripted) and the real
+  implementation (against the prototype stack when available).
 
 ### 4. Tests (ticket E4-05, part A and part C)
 

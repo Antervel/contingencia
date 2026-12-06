@@ -922,8 +922,17 @@ Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs
   Executor has a `total_timeout` field (default
   `TOTAL_TIMEOUT`) and a timed-out apply is refused with
   "the apply timed out (the total time limit was
-  exceeded)". Per-step timeouts (the plan/command list
-  has no timeout data) are not implemented.
+  exceeded)".
+- Per-step timeouts (ticket E4-07, step 10): every
+  control command run by the pipeline (the pre-check
+  lookups, the reloads, and the rollback reloads) goes
+  through `run_command_with_timeout`, which applies the
+  command's timeout (`KnownCommand::timeout()`,
+  `KNOWN_COMMAND_TIMEOUT` = 10 s). A command that times
+  out is a failed step: a pre-check timeout stops the
+  pipeline (precheck failure), a reload timeout is a
+  step failure (rollback), and a rollback reload timeout
+  is a rollback failure.
 - Progress structure: implemented in
   `admin/src/apply/exec/progress.rs`: a shared structure
   (current step, completed steps, first failure,
@@ -933,13 +942,14 @@ Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs
 
 ### 2. Recorded questions / not done in this part
 
-- Per-step timeouts are not implemented (the plan has no
-  timeout data; only the total time limit is).
 - Key creation and mail-data deletion are E4-08.
 - The real-stack tests (a small change on the real
   prototype, stop at "reloaded", total time recorded,
   checksums before/after a forced pre-check failure) are
-  not implemented in this part.
+  not implemented: the prototype compose files mount the
+  config directories read-only for the mta and imap
+  containers, so an apply cannot write into the volume
+  the containers read.
 
 ### 3. Tests
 
@@ -975,6 +985,9 @@ Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs
 - `apply::exec::pipeline::tests4::apply_times_out_when_the_total_limit_is_exceeded`
   (a total timeout smaller than the sleep in inspect
   refuses the apply as timed out).
+- `apply::exec::pipeline::tests4::command_timeout_is_reported`
+  (a control command that takes longer than its command
+  timeout is reported as `ControlError::Timeout`).
 
 ## Next tickets
 

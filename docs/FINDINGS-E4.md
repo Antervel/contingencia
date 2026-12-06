@@ -1118,6 +1118,51 @@ Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs
   a domain that is removed: its key folder is
   deleted after the apply).
 
+## E4-08 (part A (part 1): verification structure and lookups)
+
+### 1. Scope and decisions
+
+- The verification of the new state against the live
+  services (`admin/src/apply/verify/`), to run after
+  the reloads and before the commit.
+- Structure level: every required service (mta,
+  imap, dkim) is running and healthy (the control
+  layer's inspect); the mail server's own
+  configuration check passes
+  (`KnownCommand::CheckConfig`); the signer's
+  start-up record (`KnownCommand::ListDkimDomains`)
+  lists exactly the domains of the new state.
+- Lookup level: for every key/value texthash table
+  of the new render, every key is looked up in the
+  live mail server (`KnownCommand::QueryTable` in
+  the mta service, against the live map file) and
+  the answer is compared with the expected value
+  from the table; every user of the new state is
+  looked up in the dovecot container
+  (`KnownCommand::LookUpUser`, user =
+  `local_part@domain`). A wrong or missing answer
+  fails the verification.
+- The table key is the first whitespace-separated
+  token of a line (a line is `<key> <value>`);
+  list-style lines have no lookup value and are not
+  checked.
+- The verify module is not yet wired into the apply
+  pipeline: the pipeline tests would have to script
+  the verification command outputs. The wiring
+  comes with the remaining part A work (authentication, batching,
+  deliberate-break tests).
+
+### 2. Tests
+
+- `apply::verify::tests::table_entries_takes_the_first_token_as_key`
+  (the key extraction rule).
+- `apply::verify::tests::verify_fails_when_a_service_is_unhealthy`
+  (the structure check fails when a service is not
+  running/healthy).
+- `apply::verify::tests::verify_fails_when_the_signer_domain_list_is_wrong`
+  (the start-up record does not list the domains
+  of the state).
+
 ## Next tickets
 
 - E4-03: password hashing and secret handling — **closed (all three parts done)**; the

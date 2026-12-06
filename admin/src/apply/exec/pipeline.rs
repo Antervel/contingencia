@@ -567,7 +567,7 @@ fn texthash_map_spec(staging_rel: &str, file_path: &str) -> String {
 /// The files that are Postfix key/value texthash
 /// tables (the list-style tables are not queried by
 /// `postmap -q`).
-fn is_texthash_file(path: &str) -> bool {
+pub(crate) fn is_texthash_file(path: &str) -> bool {
     // Only the key/value tables can be checked by looking
     // up each key (postmap -q <key> <map>). The list
     // style tables (relay_domains, relay_recipients) have

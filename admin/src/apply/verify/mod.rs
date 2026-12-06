@@ -1,0 +1,245 @@
+#![allow(dead_code)]
+// Verification of a state against the live services
+// (ticket E4-08, part A).
+//
+// The verification runs after the reloads and before the
+// commit. It has two levels:
+// - Structure: every required service is running and
+//   healthy; the mail server's own configuration check
+//   passes; the signer's start-up record lists exactly
+//   the domains of the new state.
+// - Lookups: for every key/value texthash table of the
+//   new render, every key is looked up in the live
+//   mail server and the answer is compared with the
+//   expected value; every user of the new state is
+//   looked up in the dovecot container.
+
+use crate::apply::exec::pipeline::is_texthash_file;
+use crate::apply::plan::StateSet;
+use crate::docker::interface::{DockerControl, ServiceInfo};
+use crate::docker::known_commands::KnownCommand;
+use crate::docker::service::Service;
+use crate::render;
+use std::collections::HashSet;
+
+/// Run the verification of the new state against the
+/// live services.
+pub async fn verify<C: DockerControl>(
+    control: &mut C,
+    new_set: &render::RenderedSet,
+    new: &StateSet,
+) -> Result<(), String> {
+    verify_structure(control, new).await?;
+    verify_lookups(control, new_set, new).await
+}
+
+/// The structure checks: service health, the mail
+// server's configuration check and the signer's start-up
+/// record.
+async fn verify_structure<C: DockerControl>(control: &mut C, new: &StateSet) -> Result<(), String> {
+    // Every required service must be running and
+    // healthy.
+    for service in [Service::Mta, Service::Imap, Service::Dkim] {
+        let info: ServiceInfo = control
+            .inspect(service)
+            .await
+            .map_err(|e| format!("inspect {service:?} failed: {e}"))?;
+        if !info.running || !info.healthy {
+            return Err(format!(
+                "service {service:?} is not running/healthy (running: {}, healthy: {})",
+                info.running, info.healthy
+            ));
+        }
+    }
+    // The mail server's own configuration check.
+    let command = KnownCommand::CheckConfig;
+    let output = control
+        .run_command(Service::Mta, command, &[], None)
+        .await
+        .map_err(|e| format!("run the check config command: {e}"))?;
+    if output.exit_code != 0 {
+        return Err(format!(
+            "check config failed (exit code {})",
+            output.exit_code
+        ));
+    }
+    // The signer's start-up record lists exactly the
+    // domains of the new state.
+    let command = KnownCommand::ListDkimDomains;
+    let output = control
+        .run_command(Service::Dkim, command, &[], None)
+        .await
+        .map_err(|e| format!("run the list dkim domains command: {e}"))?;
+    if output.exit_code != 0 {
+        return Err(format!(
+            "list dkim domains failed (exit code {})",
+            output.exit_code
+        ));
+    }
+    let listed: HashSet<String> = output
+        .stdout
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect();
+    let expected: HashSet<String> = new.mail.domains.iter().map(|d| d.domain.clone()).collect();
+    if listed != expected {
+        return Err(format!(
+            "the signer start-up record lists {:?}, the state requires {:?}",
+            listed, expected
+        ));
+    }
+    Ok(())
+}
+
+/// The lookup checks: every key of every key/value
+/// texthash table of the new render must return the
+/// expected value in the live mail server, and every
+/// user of the new state must be found in the
+/// dovecot container.
+async fn verify_lookups<C: DockerControl>(
+    control: &mut C,
+    new_set: &render::RenderedSet,
+    new: &StateSet,
+) -> Result<(), String> {
+    // Postfix table lookups.
+    for file in &new_set.files {
+        if !is_texthash_file(&file.path) {
+            continue;
+        }
+        for (key, value) in table_entries(&file.content) {
+            let command = KnownCommand::QueryTable {
+                key: key.clone(),
+                file: live_texthash_map_spec(&file.path),
+            };
+            let output = control
+                .run_command(Service::Mta, command, &[], None)
+                .await
+                .map_err(|e| format!("lookup of {key} in {}: {e}", file.path))?;
+            if output.exit_code != 0 {
+                return Err(format!(
+                    "lookup of {key} in {} failed (exit code {})",
+                    file.path, output.exit_code
+                ));
+            }
+            if output.stdout.trim() != value {
+                return Err(format!(
+                    "lookup of {key} in {} returned {:?}, expected {:?}",
+                    file.path,
+                    output.stdout.trim(),
+                    value
+                ));
+            }
+        }
+    }
+    // Dovecot user lookups (the users of the new
+    // state must exist in the live dovecot).
+    for domain in &new.mail.domains {
+        for mailbox in &domain.mailboxes {
+            let user = format!("{}@{}", mailbox.local_part, domain.domain);
+            let command = KnownCommand::LookUpUser { user: user.clone() };
+            let output = control
+                .run_command(Service::Imap, command, &[], None)
+                .await
+                .map_err(|e| format!("look up user {user}: {e}"))?;
+            if output.exit_code != 0 {
+                return Err(format!(
+                    "look up user {user} failed (exit code {})",
+                    output.exit_code
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The lookup entries of a key/value texthash table:
+/// each line is `<key> <value>`; the lookup key is
+/// the first whitespace-separated token.
+fn table_entries(content: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for line in content.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut parts = line.splitn(2, char::is_whitespace);
+        let key = match parts.next() {
+            Some(k) if !k.is_empty() => k.to_string(),
+            _ => continue,
+        };
+        if let Some(value) = parts.next() {
+            out.push((key, value.trim().to_string()));
+        }
+    }
+    out
+}
+
+/// The map spec of a live texthash file (the file is
+/// at `/config/<file.path>`).
+fn live_texthash_map_spec(file_path: &str) -> String {
+    format!("texthash:/config/{file_path}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::apply::plan::testutil::base_state;
+    use crate::docker::fake::{FakeDockerControl, ScriptedOutcome};
+    use crate::render;
+
+    fn base_set() -> render::RenderedSet {
+        let state = base_state();
+        render::render_set(&state.settings, &state.mail, &[])
+    }
+
+    fn temp_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn table_entries_takes_the_first_token_as_key() {
+        let entries = table_entries("# comment\n\nkey1 value1\nkey2 value2\nlistline\n");
+        assert_eq!(
+            entries,
+            vec![
+                ("key1".to_string(), "value1".to_string()),
+                ("key2".to_string(), "value2".to_string())
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn verify_fails_when_a_service_is_unhealthy() {
+        let set = base_set();
+        let state = base_state();
+        let mut control = FakeDockerControl::new();
+        control.set_service_state(Service::Mta, crate::docker::fake::ServiceState::Unhealthy);
+        let result = verify(&mut control, &set, &state).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn verify_fails_when_the_signer_domain_list_is_wrong() {
+        let set = base_set();
+        let state = base_state();
+        let mut control = FakeDockerControl::new();
+        // The first two run_command calls are CheckConfig
+        // and ListDkimDomains.
+        control.script.push(ScriptedOutcome::Ok {
+            exit_code: 0,
+            stdout: String::new(),
+            stderr: String::new(),
+        });
+        control.script.push(ScriptedOutcome::Ok {
+            exit_code: 0,
+            stdout: String::new(),
+            stderr: String::new(),
+        });
+        let result = verify(&mut control, &set, &state).await;
+        assert!(result.is_err());
+    }
+}

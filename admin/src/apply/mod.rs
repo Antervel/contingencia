@@ -5,3 +5,4 @@ pub mod delete;
 pub mod exec;
 pub mod keys;
 pub mod plan;
+pub mod verify;

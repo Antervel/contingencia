@@ -879,21 +879,25 @@ Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs
   `apply-<id>` (unique id) inside the config volume (the volume
   root passed to the executor). The staging folder is deleted at
   the end.
-- Pre-check: the Postfix texthash tables of the staged set
-  (relay_domains, virtual_mailboxes, recipient_bcc,
-  relay_recipients, sender_login) are checked by looking up
+- Pre-check: the Postfix key/value texthash tables of
+  the staged set (virtual_mailboxes, recipient_bcc,
+  sender_login, transport) are checked by looking up
   every key through the mail server's own lookup tool
   (`KnownCommand::QueryTable` in the mta service; the
   command is `postmap -q <key> texthash:/config/<staging
-  folder>/<file>`). Every mailbox of the old state is also
-  looked up in the dovecot container through
-  `KnownCommand::LookUpUser` (`doveadm user <user>`,
-  user = `local_part@domain`); the lookup reads the live
-  passwd-file, so only the old state's users can be
-  checked before the swap (the new state's users arrive
-  with the staged users file). A lookup that fails stops
-  the pipeline before anything live changed (the result
-  is `FailedAndRollbackFailed` with failing step
+  folder>/<file>`; a table line is `<key> <value>`, so
+  the lookup key is the first whitespace-separated
+  token). The list-style tables (relay_domains,
+  relay_recipients) have bare lines without a lookup
+  value and are not key lookups. Every mailbox of the
+  old state is also looked up in the dovecot container
+  through `KnownCommand::LookUpUser` (`doveadm user
+  <user>`, user = `local_part@domain`); the lookup reads
+  the live passwd-file, so only the old state's users
+  can be checked before the swap (the new state's users
+  arrive with the staged users file). A lookup that fails
+  stops the pipeline before anything live changed (the
+  result is `FailedAndRollbackFailed` with failing step
   "precheck").
 - Resource checks before starting (ticket E4-07, step 13):
   every required service (mta, imap, dkim) must be running
@@ -962,9 +966,16 @@ Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs
   KeyTable/SigningTable paths were updated to
   `/config/generated/dkim/...` (matching the updated
   renderer, reference and test snapshots).
-- The real-stack tests are not yet implemented (they
-  still need the apply to be triggered against the
-  real stack).
+- The real-stack test (admin/src/apply/exec/real_tests.rs)
+  runs the apply against the prototype stack through the
+  real Docker control (it is skipped when the Docker
+  socket is not reachable). It loads the reference
+  state, adds one mailbox (dave) to client.test, sets
+  the config volume root to prototype/config, and
+  asserts an AppliedAndVerified result, the written
+  state files (commit point) and that every live file
+  equals the render of the new state. The total time
+  of the apply is printed by the test.
 
 ### 3. Tests
 

@@ -451,16 +451,20 @@ fn texthash_map_spec(staging_rel: &str, file_path: &str) -> String {
     format!("texthash:/config/{staging_rel}/{file_path}")
 }
 
-/// The files that are Postfix texthash tables (the others
-/// are not queried by `postmap -q`).
+/// The files that are Postfix key/value texthash
+/// tables (the list-style tables are not queried by
+/// `postmap -q`).
 fn is_texthash_file(path: &str) -> bool {
+    // Only the key/value tables can be checked by looking
+    // up each key (postmap -q <key> <map>). The list
+    // style tables (relay_domains, relay_recipients) have
+    // bare lines without a lookup value.
     matches!(
         path,
-        "generated/postfix/relay_domains"
-            | "generated/postfix/virtual_mailboxes"
+        "generated/postfix/virtual_mailboxes"
             | "generated/postfix/recipient_bcc"
-            | "generated/postfix/relay_recipients"
             | "generated/postfix/sender_login"
+            | "generated/postfix/transport"
     )
 }
 
@@ -495,7 +499,10 @@ async fn precheck<C: DockerControl>(
             continue;
         }
         for line in file.content.lines() {
-            let key = line.trim();
+            // A table line is "<key> <value>"; the lookup
+            // key is the first token (a line without a
+            // value is its own key).
+            let key = line.split_whitespace().next().unwrap_or("");
             if key.is_empty() || key.starts_with('#') {
                 continue;
             }

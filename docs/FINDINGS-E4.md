@@ -1049,6 +1049,75 @@ Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs
   `AppliedWithWarnings` and the pending file still contains
   the line).
 
+## E4-08 (part 2: key creation and deletion)
+
+### 1. Scope and decisions
+
+- The keys volume of an apply: the key folder of a domain is
+  `<keys_dir>/<domain>`, where the keys dir is the `dkim-keys`
+  folder next to the config volume's parent (for example
+  `/data/config` and `/data/dkim-keys`, technical.md
+  section 4.3).
+- Key layout (technical.md section 4.3): one folder per
+  signing domain with the private key (`<domain>.pem`) and
+  the public record (`<domain>.txt`).
+- Idempotence (ticket E4-08, step 6): a key is created
+  only when the domain's key folder does not exist and no
+  key file exists; an existing key is never overwritten
+  (creating a key a second time would invalidate the DNS
+  record the client published).
+- The create procedure: run the key generator in the
+  signer's container (`RunKeyGenerator`, the known command
+  `dkim-gen <domain>`), capture the private key and the
+  public record from its output, check the pair (the
+  public record must correspond to the private key), and
+  write the files into the keys volume with a temporary
+  name and an atomic rename (no existing file replaced).
+  If any part fails, what the run created is removed and
+  the apply fails.
+- The private key never appears in logs, progress,
+  journal or the DNS text.
+- Key deletion (ticket E4-08, step 9): for a domain
+  removed by the change, the key folder is deleted last
+  (after the commit). A failure is a warning (the key
+  remains on disk, harmless but untidy).
+- Missing key for an existing domain: the apply does not
+  create a new key for it (no create-key step exists
+  for a domain that is not added by the change). The
+  missing key is a critical condition (E4-09, E4-14);
+  the only way to create the key is the explicit
+  replace operation, which requires the explicit
+  `confirm` argument (without it the operation fails).
+- The explicit replace operation (`replace_key` in
+  `apply::keys`) removes the existing key and creates a
+  new one, but only when `confirm` is true.
+
+### 2. The DER pair check
+
+- `check_key_pair` reads the RSA public key parameters
+  from the PKCS#8 private key (the second and third
+  INTEGERs of the RSAPrivateKey sequence) and from the
+  public record (the base64 after `p=` is a DER
+  SubjectPublicKeyInfo), and compares them. The
+  parameters are compared as byte strings (an RSA
+  modulus does not fit in u64).
+- Tests use a generated fixture key pair
+  (`admin/src/apply/keys/testdata/fixture-private.key`
+  and `fixture-record.txt`).
+
+### 3. Tests
+
+- `apply::keys::tests` (parse of the generator output,
+  the pair check with the fixture and a wrong record,
+  key path/presence helpers, idempotence, creation
+  through the fake control layer, the failure cases,
+  key folder deletion, the confirm requirement).
+- `apply::exec::pipeline::tests_keys`
+  (a domain that is added with its key already
+  present: no key generator call (idempotence);
+  a domain that is removed: its key folder is
+  deleted after the apply).
+
 ## Next tickets
 
 - E4-03: password hashing and secret handling — **closed (all three parts done)**; the

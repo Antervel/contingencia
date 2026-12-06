@@ -103,6 +103,15 @@ impl Executor {
         for step in &plan.steps {
             crate::apply::exec::progress::set_current(&step.name).await;
         }
+        // The keys volume of this apply (ticket
+        // E4-08, part B): the key folder of a domain is
+        // <keys_dir>/<domain> in the dedicated keys
+        // volume (technical.md section 4.3).
+        let keys_dir = crate::apply::keys::keys_dir_for(&self.volume_root);
+        // The domains whose key this run created (for
+        // the rollback of a key created for an apply
+        // that rolls back).
+        let mut created_keys: Vec<String> = Vec::new();
 
         // 2.6 Resource check (ticket E4-07, step 13): the
         //    staging and the previous snapshot need disk
@@ -152,6 +161,45 @@ impl Executor {
             };
         }
 
+        // The create-key steps (ticket E4-08, part B):
+        // create the key of a domain that is added by
+        // this change and does not have one yet. A key
+        // is created only when its folder is absent
+        // (idempotence).
+        for step in &plan.steps {
+            if let Action::CreateKey = step.action {
+                let domain = step.data.clone();
+                if crate::apply::keys::key_present(&keys_dir, &domain) {
+                    continue;
+                }
+                match crate::apply::keys::create_key(control, &keys_dir, &domain).await {
+                    Ok(()) => {
+                        created_keys.push(domain);
+                    }
+                    Err(e) => {
+                        // Remove the keys this run
+                        // created (a key created for an
+                        // apply that rolls back must
+                        // be removed).
+                        for k in &created_keys {
+                            let _ = crate::apply::keys::delete_key_folder(&keys_dir, k);
+                        }
+                        return self
+                            .rollback_after_swap(
+                                control,
+                                old,
+                                &old_set,
+                                change_set,
+                                format!("create-key:{}", domain),
+                                e,
+                                &created_keys,
+                            )
+                            .await;
+                    }
+                }
+            }
+        }
+
         // 5. Snapshot the live files (the old rendered set)
         //    into the previous folder, before any swap.
         let previous_dir = self.volume_root.join("previous");
@@ -195,6 +243,7 @@ impl Executor {
                             change_set,
                             format!("swap:{}", file.path),
                             format!("{e:?}"),
+                            &created_keys,
                         )
                         .await;
                 }
@@ -208,6 +257,7 @@ impl Executor {
                         change_set,
                         format!("swap:{}", file.path),
                         format!("{e:?}"),
+                        &created_keys,
                     )
                     .await;
             }
@@ -226,6 +276,7 @@ impl Executor {
                                 change_set,
                                 format!("remove:{}", file.path),
                                 format!("{e:?}"),
+                                &created_keys,
                             )
                             .await;
                     }
@@ -271,6 +322,7 @@ impl Executor {
                                 change_set,
                                 step.name.clone(),
                                 format!("{e:?}"),
+                                &created_keys,
                             )
                             .await;
                     }
@@ -302,6 +354,7 @@ impl Executor {
                     change_set,
                     "pending-deletions".to_string(),
                     format!("{e:?}"),
+                    &created_keys,
                 )
                 .await;
         }
@@ -320,6 +373,7 @@ impl Executor {
                     change_set,
                     "commit".to_string(),
                     format!("{e:?}"),
+                    &created_keys,
                 )
                 .await;
         }
@@ -332,6 +386,7 @@ impl Executor {
                     change_set,
                     "commit".to_string(),
                     format!("{e:?}"),
+                    &created_keys,
                 )
                 .await;
         }
@@ -346,10 +401,21 @@ impl Executor {
         // the pending-deletions file.
         let outcome =
             crate::apply::delete::delete_pending(control, &self.volume_root, &new, &pending).await;
-        if !outcome.warnings.is_empty() {
-            return ApplyResult::AppliedWithWarnings {
-                warnings: outcome.warnings,
-            };
+        // Key deletion (ticket E4-08, part B): for each
+        // delete-key step, delete the domain's key
+        // folder (last, after the commit).
+        let keys_dir = crate::apply::keys::keys_dir_for(&self.volume_root);
+        let mut warnings: Vec<String> = outcome.warnings;
+        for step in &plan.steps {
+            if let Action::DeleteKey = step.action {
+                let domain = &step.data;
+                if let Err(e) = crate::apply::keys::delete_key_folder(&keys_dir, domain) {
+                    warnings.push(format!("delete key folder {domain}: {e}"));
+                }
+            }
+        }
+        if !warnings.is_empty() {
+            return ApplyResult::AppliedWithWarnings { warnings };
         }
         ApplyResult::AppliedAndVerified
     }
@@ -358,6 +424,7 @@ impl Executor {
     /// files, remove the files that the old state does not
     /// have, and reload the services in the reverse order of
     /// the plan.
+    #[allow(clippy::too_many_arguments)]
     async fn rollback_after_swap<C: DockerControl>(
         &self,
         control: &mut C,
@@ -366,7 +433,15 @@ impl Executor {
         change_set: &ChangeSet,
         failing_step: String,
         error: String,
+        created_keys: &[String],
     ) -> ApplyResult {
+        // Remove the keys this run created (a key
+        // created for an apply that rolls back must
+        // be removed).
+        let keys_dir = crate::apply::keys::keys_dir_for(&self.volume_root);
+        for domain in created_keys {
+            let _ = crate::apply::keys::delete_key_folder(&keys_dir, domain);
+        }
         // The pending deletions never happened (the
         // commit did not happen): remove the file.
         let _ = fs::remove_file(
@@ -1185,6 +1260,7 @@ mod tests4 {
                 &change_set,
                 "swap:generated/postfix/recipient_bcc".to_string(),
                 "swap failed".to_string(),
+                &[],
             )
             .await;
         match result {
@@ -1428,5 +1504,115 @@ mod tests_delete {
         // The pending file still contains the line.
         let content = fs::read_to_string(dir.join("pending-deletions")).unwrap();
         assert_eq!(content, "client.test:bob\n");
+    }
+}
+
+#[cfg(test)]
+mod tests_keys {
+    use super::*;
+    use crate::apply::keys::{key_dir, key_paths};
+    use crate::apply::plan::testutil::{base_state, mailbox};
+    use crate::docker::fake::FakeDockerControl;
+    use crate::state::Domain;
+    use std::fs;
+    use std::path::Path;
+
+    /// A state with alice only (bob removed).
+    fn state_without_bob() -> crate::apply::plan::StateSet {
+        let domain = Domain {
+            domain: "client.test".to_string(),
+            enabled: true,
+            catch_all: false,
+            mailboxes: vec![mailbox("alice")],
+        };
+        crate::apply::plan::StateSet {
+            settings: base_state().settings,
+            mail: crate::state::Mail {
+                domains: vec![domain],
+            },
+        }
+    }
+
+    /// A state without any domain.
+    fn state_without_domains() -> crate::apply::plan::StateSet {
+        crate::apply::plan::StateSet {
+            settings: base_state().settings,
+            mail: crate::state::Mail {
+                domains: Vec::new(),
+            },
+        }
+    }
+
+    /// A state with one extra domain (new.test with alice).
+    fn state_with_new_domain() -> crate::apply::plan::StateSet {
+        let domain = Domain {
+            domain: "new.test".to_string(),
+            enabled: true,
+            catch_all: false,
+            mailboxes: vec![mailbox("alice")],
+        };
+        let mut state = base_state();
+        state.mail.domains.push(domain);
+        state
+    }
+
+    /// Create the volume root (volume_root = root/config) and
+    /// write the live files of the base state into it.
+    fn setup_volume(root: &Path) -> crate::apply::plan::StateSet {
+        let state = base_state();
+        let set = render::render_set(&state.settings, &state.mail, &[]);
+        for file in &set.files {
+            let path = root.join("config").join(&file.path);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).unwrap();
+            }
+            fs::write(&path, &file.content).unwrap();
+        }
+        state
+    }
+
+    fn pre_create_key(root: &Path, domain: &str) {
+        let keys_dir = root.join("dkim-keys");
+        let (pem, txt) = key_paths(&keys_dir, domain);
+        fs::create_dir_all(pem.parent().unwrap()).unwrap();
+        fs::write(&pem, "key").unwrap();
+        fs::write(&txt, "record").unwrap();
+    }
+
+    #[tokio::test]
+    async fn apply_skips_the_key_of_a_domain_that_already_has_one() {
+        let root = std::env::temp_dir().join("exec-test-keys-idem");
+        let _ = fs::remove_dir_all(&root);
+        let old = setup_volume(&root);
+        // Pre-create the keys of client.test and new.test.
+        pre_create_key(&root, "client.test");
+        pre_create_key(&root, "new.test");
+        // The change: add a domain (new.test).
+        let new = state_with_new_domain();
+        let executor = Executor::new(root.join("config"));
+        let mut control = FakeDockerControl::new();
+        let result = executor.apply(&mut control, old, new).await;
+        assert_eq!(result, ApplyResult::AppliedAndVerified);
+        // No key generator was run: both keys already
+        // existed (idempotence).
+        assert!(control.calls.iter().all(|c| !matches!(
+            &c.command,
+            crate::docker::known_commands::KnownCommand::RunKeyGenerator { .. }
+        )));
+    }
+
+    #[tokio::test]
+    async fn apply_deletes_the_key_of_a_removed_domain() {
+        let root = std::env::temp_dir().join("exec-test-keys-delete");
+        let _ = fs::remove_dir_all(&root);
+        let old = setup_volume(&root);
+        pre_create_key(&root, "client.test");
+        let new = state_without_domains();
+        let executor = Executor::new(root.join("config"));
+        let mut control = FakeDockerControl::new();
+        let result = executor.apply(&mut control, old, new).await;
+        assert_eq!(result, ApplyResult::AppliedAndVerified);
+        // The key folder of client.test is removed.
+        assert!(!key_dir(&root.join("dkim-keys"), "client.test").exists());
     }
 }

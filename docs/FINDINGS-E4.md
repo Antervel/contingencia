@@ -1015,6 +1015,40 @@ Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs
   (a control command that takes longer than its command
   timeout is reported as `ControlError::Timeout`).
 
+## E4-08 (part 1: mail-data deletion and the pending-deletions list)
+
+### 1. Scope and decisions
+
+- The pending-deletions list (ticket E4-08, part C): before the commit,
+  the pipeline writes the list of mailbox data that must be deleted
+  after it into the pending-deletions file (`pending-deletions` in
+  the data folder, i.e. the volume root). The file is plain text,
+  one line per mailbox, no secrets: `domain:local_part`.
+- The list is derived from the plan's `delete-mailbox-data` steps.
+- After the commit, each listed mailbox is deleted through the
+  `delete-mailbox` helper (the `DeleteMailbox` known command,
+  imap service). Each deletion is independent: a failure does
+  not stop the others, keeps the line in the pending-deletions
+  file and produces a warning.
+- Safety check: a mailbox that is present in the committed
+  state is never deleted (the line is removed).
+- A deletion that fails does not roll back the apply (the
+  commit is final); the result is `AppliedWithWarnings` with
+  the warnings (the apply otherwise reports
+  `AppliedAndVerified`).
+
+### 2. Tests
+
+- `apply::delete::tests` (parse_line, write_pending,
+  delete_pending success/failure/safety).
+- `apply::exec::pipeline::tests_delete::apply_removes_mailbox_deletes_pending`
+  (a removed mailbox: the pending file is written, the
+  delete-mailbox call is made, the line is removed).
+- `apply::exec::pipeline::tests_delete::apply_removes_mailbox_delete_fails`
+  (the delete-mailbox call fails: the result is
+  `AppliedWithWarnings` and the pending file still contains
+  the line).
+
 ## Next tickets
 
 - E4-03: password hashing and secret handling — **closed (all three parts done)**; the

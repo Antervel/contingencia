@@ -284,6 +284,28 @@ impl Executor {
             }
         }
 
+        // Pending deletions (ticket E4-08, part C): before
+        // the commit, write the list of mailbox data that
+        // must be deleted after it.
+        let pending: Vec<(String, String)> = plan
+            .steps
+            .iter()
+            .filter(|s| matches!(s.action, Action::DeleteMailboxData))
+            .filter_map(|s| crate::apply::delete::parse_line(&s.data))
+            .collect();
+        if let Err(e) = crate::apply::delete::write_pending(&self.volume_root, &pending) {
+            return self
+                .rollback_after_swap(
+                    control,
+                    old,
+                    &old_set,
+                    change_set,
+                    "pending-deletions".to_string(),
+                    format!("{e:?}"),
+                )
+                .await;
+        }
+
         // 7. Commit: write the new state file (the commit
         //    point). This is the only place the state file is
         //    written.
@@ -319,6 +341,16 @@ impl Executor {
 
         crate::apply::exec::progress::complete("commit").await;
 
+        // Mail-data deletion (ticket E4-08, part C): after
+        // the commit, delete the mailbox data listed in
+        // the pending-deletions file.
+        let outcome =
+            crate::apply::delete::delete_pending(control, &self.volume_root, &new, &pending).await;
+        if !outcome.warnings.is_empty() {
+            return ApplyResult::AppliedWithWarnings {
+                warnings: outcome.warnings,
+            };
+        }
         ApplyResult::AppliedAndVerified
     }
 
@@ -335,6 +367,12 @@ impl Executor {
         failing_step: String,
         error: String,
     ) -> ApplyResult {
+        // The pending deletions never happened (the
+        // commit did not happen): remove the file.
+        let _ = fs::remove_file(
+            self.volume_root
+                .join(crate::apply::delete::PENDING_FILE_NAME),
+        );
         let previous_dir = self.volume_root.join("previous");
         // Restore the snapshot files (best effort:
         // every step runs even if some fail).
@@ -1298,5 +1336,97 @@ mod tests4 {
             matches!(result, Err(ControlError::Timeout)),
             "expected a timeout, got {result:?}"
         );
+    }
+}
+
+#[cfg(test)]
+mod tests_delete {
+    use super::*;
+    use crate::apply::plan::testutil::{base_settings, mailbox};
+    use crate::docker::fake::{FailureInjection, FakeDockerControl};
+    use crate::docker::known_commands::KnownCommand;
+    use crate::state::Domain;
+    use std::fs;
+    use std::path::Path;
+
+    /// A base state (alice, bob) with bob removed.
+    fn state_without_bob() -> crate::apply::plan::StateSet {
+        let domain = Domain {
+            domain: "client.test".to_string(),
+            enabled: true,
+            catch_all: false,
+            mailboxes: vec![mailbox("alice")],
+        };
+        crate::apply::plan::StateSet {
+            settings: base_settings(),
+            mail: crate::state::Mail {
+                domains: vec![domain],
+            },
+        }
+    }
+
+    /// Create the volume root and write the live files of
+    /// the base state into it.
+    fn setup_volume(root: &Path) -> crate::apply::plan::StateSet {
+        let state = crate::apply::plan::testutil::base_state();
+        let set = render::render_set(&state.settings, &state.mail, &[]);
+        for file in &set.files {
+            let path = root.join(&file.path);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).unwrap();
+            }
+            fs::write(&path, &file.content).unwrap();
+        }
+        state
+    }
+
+    #[tokio::test]
+    async fn apply_removes_mailbox_deletes_pending() {
+        let dir = std::env::temp_dir().join("exec-test-delete-pending");
+        let _ = fs::remove_dir_all(&dir);
+        let old = setup_volume(&dir);
+        let executor = Executor::new(dir.clone());
+        let mut control = FakeDockerControl::new();
+        let new = state_without_bob();
+        let result = executor.apply(&mut control, old, new).await;
+        assert_eq!(result, ApplyResult::AppliedAndVerified);
+        // A DeleteMailbox call was made for bob.
+        assert!(control
+            .calls
+            .iter()
+            .any(|c| matches!(&c.command, KnownCommand::DeleteMailbox { .. })));
+        // The pending-deletions file is empty after the
+        // successful deletion.
+        let content = fs::read_to_string(dir.join("pending-deletions")).unwrap();
+        assert!(content.is_empty());
+    }
+
+    #[tokio::test]
+    async fn apply_removes_mailbox_delete_fails() {
+        let dir = std::env::temp_dir().join("exec-test-delete-pending-fail");
+        let _ = fs::remove_dir_all(&dir);
+        let old = setup_volume(&dir);
+        let executor = Executor::new(dir.clone());
+        let mut control = FakeDockerControl::new();
+        control.set_failure_injection(FailureInjection::FirstOfCommand(
+            KnownCommand::DeleteMailbox {
+                domain: "client.test".to_string(),
+                local_part: "bob".to_string(),
+            },
+        ));
+        let new = state_without_bob();
+        let result = executor.apply(&mut control, old, new).await;
+        match result {
+            ApplyResult::AppliedWithWarnings { warnings } => {
+                assert_eq!(
+                    warnings,
+                    vec!["delete-mailbox for client.test:bob failed".to_string()]
+                );
+            }
+            other => panic!("expected AppliedWithWarnings, got {other:?}"),
+        }
+        // The pending file still contains the line.
+        let content = fs::read_to_string(dir.join("pending-deletions")).unwrap();
+        assert_eq!(content, "client.test:bob\n");
     }
 }

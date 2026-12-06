@@ -13,19 +13,30 @@ use crate::render;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+
+/// The total time limit of an apply (ticket E4-07, step
+/// 10): the total time of an apply has a limit; the value
+/// is tied to the scale target of the epic.
+pub const TOTAL_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The apply executor: it runs the pipeline (stage, snapshot,
 /// swap, reloads, commit) against a "config volume"
 /// (a directory that plays the role of the shared volume).
 pub struct Executor {
     pub volume_root: PathBuf,
+    /// The total time limit of an apply.
+    pub total_timeout: Duration,
 }
 
 impl Executor {
     pub fn new(volume_root: PathBuf) -> Self {
-        Self { volume_root }
+        Self {
+            volume_root,
+            total_timeout: TOTAL_TIMEOUT,
+        }
     }
 
     /// Run the pipeline for the change from `old` to `new`.
@@ -56,7 +67,17 @@ impl Executor {
                 }
             }
         };
-        let result = self.run_locked(control, old, new, &change_set).await;
+        let result = match tokio::time::timeout(
+            self.total_timeout,
+            self.run_locked(control, old, new, &change_set),
+        )
+        .await
+        {
+            Ok(result) => result,
+            Err(_) => ApplyResult::Refused {
+                reason: "the apply timed out (the total time limit was exceeded)".to_string(),
+            },
+        };
         drop(lock);
         result
     }
@@ -81,9 +102,27 @@ impl Executor {
             crate::apply::exec::progress::set_current(&step.name).await;
         }
 
+        // 2.6 Resource check (ticket E4-07, step 13): the
+        //    staging and the previous snapshot need disk
+        //    space in the config volume.
+        let new_set = render::render_set(&new.settings, &new.mail, &[]);
+        let old_set = render::render_set(&old.settings, &old.mail, &[]);
+        let required: u64 = new_set
+            .files
+            .iter()
+            .map(|f| f.content.len() as u64)
+            .sum::<u64>()
+            + old_set
+                .files
+                .iter()
+                .map(|f| f.content.len() as u64)
+                .sum::<u64>();
+        if let Err(reason) = check_disk_space(&self.volume_root, required) {
+            return ApplyResult::Refused { reason };
+        }
+
         // 3. Stage the new generated set in a staging folder
         //    named by a unique apply identifier.
-        let new_set = render::render_set(&new.settings, &new.mail, &[]);
         let staging_id = NEXT_ID.fetch_add(1, Ordering::SeqCst);
         let staging_dir = self.volume_root.join(format!("apply-{}", staging_id));
         for file in &new_set.files {
@@ -112,7 +151,6 @@ impl Executor {
 
         // 5. Snapshot the live files (the old rendered set)
         //    into the previous folder, before any swap.
-        let old_set = render::render_set(&old.settings, &old.mail, &[]);
         let previous_dir = self.volume_root.join("previous");
         for file in &old_set.files {
             let src = self.volume_root.join(&file.path);
@@ -285,15 +323,29 @@ impl Executor {
         error: String,
     ) -> ApplyResult {
         let previous_dir = self.volume_root.join("previous");
-        // Restore the snapshot files.
+        // Restore the snapshot files (best effort:
+        // every step runs even if some fail).
+        let mut rollback_failures: Vec<(String, String)> = Vec::new();
         for file in &old_set.files {
             let src = previous_dir.join(&file.path);
-            if let Ok(content) = fs::read(&src) {
-                let dst = self.volume_root.join(&file.path);
-                if let Some(parent) = dst.parent() {
-                    let _ = fs::create_dir_all(parent);
+            match fs::read(&src) {
+                Ok(content) => {
+                    let dst = self.volume_root.join(&file.path);
+                    if let Some(parent) = dst.parent() {
+                        if let Err(e) = fs::create_dir_all(parent) {
+                            rollback_failures
+                                .push((format!("restore:{}", file.path), format!("{e:?}")));
+                            continue;
+                        }
+                    }
+                    if let Err(e) = fs::write(&dst, &content) {
+                        rollback_failures
+                            .push((format!("restore:{}", file.path), format!("{e:?}")));
+                    }
                 }
-                let _ = fs::write(&dst, &content);
+                Err(e) => {
+                    rollback_failures.push((format!("restore:{}", file.path), format!("{e:?}")));
+                }
             }
         }
         // Remove the files that the old state does not have.
@@ -305,23 +357,43 @@ impl Executor {
                 Ok(relative) => relative.to_string_lossy().to_string(),
                 Err(_) => continue,
             };
+            // Keep the previous snapshot itself.
+            if relative.starts_with("previous/") {
+                continue;
+            }
             if !old_set.files.iter().any(|f| f.path == relative) {
-                let _ = fs::remove_file(&path);
+                if let Err(e) = fs::remove_file(&path) {
+                    rollback_failures.push((format!("remove:{}", relative), format!("{e:?}")));
+                }
             }
         }
-        // Reload the services in the reverse order of the
-        // plan.
+        // Reload the services in the reverse order of
+        // the plan (best effort).
         let plan = build_plan(change_set);
         for step in plan.steps.iter().rev() {
             if let Action::Reload(service) = step.action {
                 if service == crate::docker::service::Service::Mta {
-                    let _ = control
+                    if let Err(e) = control
                         .run_command(service, KnownCommand::Reload, &[], None)
-                        .await;
+                        .await
+                    {
+                        rollback_failures.push((step.name.clone(), format!("{e:?}")));
+                    }
                 }
             }
         }
         crate::apply::exec::progress::fail(&failing_step, &error).await;
+        if !rollback_failures.is_empty() {
+            // The rollback itself failed: set the
+            // persistent inconsistent marker and
+            // report the "rollback failed" result.
+            let (step, error) = &rollback_failures[0];
+            crate::apply::exec::progress::set_inconsistent(true).await;
+            return ApplyResult::FailedAndRollbackFailed {
+                failing_step: step.clone(),
+                error: error.clone(),
+            };
+        }
         ApplyResult::FailedAndRolledBack {
             failing_step,
             error,
@@ -405,6 +477,18 @@ async fn precheck<C: DockerControl>(
         }
     }
     Ok(())
+}
+
+/// The free disk space check for the staging and the
+/// previous snapshot (ticket E4-07, step 13).
+fn check_disk_space(volume_root: &Path, required: u64) -> Result<(), String> {
+    match fs4::free_space(volume_root) {
+        Ok(free) if free >= required => Ok(()),
+        Ok(free) => Err(format!(
+            "not enough free disk space: {free} bytes free, {required} bytes required"
+        )),
+        Err(e) => Err(format!("cannot check free disk space: {e}")),
+    }
 }
 
 fn write_file(dir: &Path, relative: &str, content: &str, mode: u32) -> std::io::Result<()> {
@@ -539,16 +623,29 @@ mod tests {
 
     #[tokio::test]
     async fn apply_failure_after_swap_rolls_back() {
-        let dir = std::env::temp_dir().join(format!(
-            "exec-test-{}",
-            std::thread::current().name().unwrap_or("t")
-        ));
+        // First count the control calls of a successful
+        // apply: the reload is the last call.
+        let count_dir = std::env::temp_dir().join("exec-count-reload");
+        let _ = fs::remove_dir_all(&count_dir);
+        fs::create_dir_all(&count_dir).unwrap();
+        let old = setup_volume(&count_dir);
+        let executor = Executor::new(count_dir.clone());
+        let mut control = FakeDockerControl::new();
+        let new = state_with_carol();
+        let result = executor.apply(&mut control, old, new).await;
+        assert_eq!(result, ApplyResult::AppliedAndVerified);
+        let reload_index = control.call_count() - 1;
+        assert!(reload_index > 0);
+
+        // Now a fresh volume with the failure injected at
+        // the reload call only.
+        let dir = std::env::temp_dir().join("exec-rollback-reload");
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let old = setup_volume(&dir);
         let executor = Executor::new(dir.clone());
         let mut control = FakeDockerControl::new();
-        control.set_failure_injection(FailureInjection::FirstOfCommand(KnownCommand::Reload));
+        control.set_failure_injection(FailureInjection::AtCall(reload_index));
         let new = state_with_carol();
         let result = executor.apply(&mut control, old, new).await;
         match result {
@@ -670,7 +767,12 @@ mod tests_matrix {
                 .unwrap()
                 .to_string_lossy()
                 .to_string();
-            if relative.starts_with("settings.toml") || relative.starts_with("mail.toml") {
+            // The previous snapshot is kept after a
+            // failed apply (by design).
+            if relative.starts_with("settings.toml")
+                || relative.starts_with("mail.toml")
+                || relative.starts_with("previous/")
+            {
                 continue;
             }
             let content = fs::read_to_string(&path).unwrap();
@@ -787,5 +889,189 @@ mod tests_progress {
         assert!(progress.completed.contains(&"reload:mta".to_string()));
         assert!(progress.completed.contains(&"commit".to_string()));
         assert!(progress.failed.is_none());
+    }
+}
+
+#[cfg(test)]
+mod tests4 {
+    use super::*;
+    use crate::apply::plan::testutil::{base_settings, mailbox};
+    use crate::docker::error::{CommandOutput, ControlError};
+    use crate::docker::fake::{FailureInjection, FakeDockerControl};
+    use crate::docker::interface::{DockerControl, ServiceInfo};
+    use crate::docker::service::Service;
+    use crate::render;
+    use crate::state::Domain;
+    use std::fs;
+    use std::path::Path;
+    use std::time::Duration;
+
+    fn base_state() -> crate::apply::plan::StateSet {
+        crate::apply::plan::testutil::base_state()
+    }
+
+    fn state_with_carol() -> crate::apply::plan::StateSet {
+        let domain = Domain {
+            domain: "client.test".to_string(),
+            enabled: true,
+            catch_all: false,
+            mailboxes: vec![mailbox("alice"), mailbox("bob"), mailbox("carol")],
+        };
+        crate::apply::plan::StateSet {
+            settings: base_settings(),
+            mail: crate::state::Mail {
+                domains: vec![domain],
+            },
+        }
+    }
+
+    fn setup_volume(root: &Path) -> crate::apply::plan::StateSet {
+        let state = base_state();
+        let set = render::render_set(&state.settings, &state.mail, &[]);
+        for file in &set.files {
+            let path = root.join(&file.path);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).unwrap();
+            }
+            fs::write(&path, &file.content).unwrap();
+        }
+        state
+    }
+
+    /// The free disk space check: a requirement above the
+    /// free space is refused, a small requirement passes.
+    #[test]
+    fn disk_check_requires_enough_space() {
+        let dir = std::env::temp_dir().join("exec-disk-check");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let free = fs4::free_space(&dir).unwrap();
+        assert!(check_disk_space(&dir, 0).is_ok());
+        assert!(check_disk_space(&dir, free + 1).is_err());
+    }
+
+    /// When a step of the rollback fails (here: the
+    /// rollback reload), the pipeline continues with the
+    /// remaining rollback steps, returns the
+    /// "rollback failed" result and sets the persistent
+    /// inconsistent marker.
+    #[tokio::test]
+    async fn rollback_failure_returns_rollback_failed_and_sets_the_marker() {
+        crate::apply::exec::progress::reset().await;
+        let dir = std::env::temp_dir().join("exec-rollback-fail");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let old = setup_volume(&dir);
+        // Simulate the snapshot: copy the live files
+        // into previous/.
+        let old_set = render::render_set(&old.settings, &old.mail, &[]);
+        for file in &old_set.files {
+            let src = dir.join(&file.path);
+            let dst = dir.join("previous").join(&file.path);
+            fs::create_dir_all(dst.parent().unwrap()).unwrap();
+            fs::copy(&src, &dst).unwrap();
+        }
+        let new = state_with_carol();
+        let change_set = crate::apply::plan::compute_change_set(&old, &new).unwrap();
+        // A control that fails its first call (the
+        // rollback reload).
+        let mut control = FakeDockerControl::new();
+        control.set_failure_injection(FailureInjection::AtCall(0));
+        let executor = Executor::new(dir.clone());
+        let result = executor
+            .rollback_after_swap(
+                &mut control,
+                old.clone(),
+                &old_set,
+                &change_set,
+                "swap:generated/postfix/recipient_bcc".to_string(),
+                "swap failed".to_string(),
+            )
+            .await;
+        match result {
+            ApplyResult::FailedAndRollbackFailed { failing_step, .. } => {
+                assert!(
+                    failing_step.contains("reload"),
+                    "unexpected step: {failing_step}"
+                );
+            }
+            other => panic!("expected FailedAndRollbackFailed, got {other:?}"),
+        }
+        // The inconsistent marker is set.
+        let progress = crate::apply::exec::progress::snapshot().await;
+        assert!(progress.inconsistent);
+        // The previous snapshot itself is kept.
+        assert!(dir
+            .join("previous/generated/postfix/recipient_bcc")
+            .exists());
+    }
+
+    /// A control that sleeps in inspect: with a total
+    /// timeout smaller than the sleep, the apply is
+    /// refused (timed out).
+    struct SlowInspectControl {
+        inner: FakeDockerControl,
+        delay: Duration,
+    }
+
+    impl DockerControl for SlowInspectControl {
+        async fn run_command(
+            &mut self,
+            service: Service,
+            command: crate::docker::known_commands::KnownCommand,
+            validated_args: &[String],
+            stdin: Option<String>,
+        ) -> Result<CommandOutput, ControlError> {
+            self.inner
+                .run_command(service, command, validated_args, stdin)
+                .await
+        }
+
+        async fn restart(
+            &mut self,
+            service: Service,
+            wait_healthy: bool,
+            timeout: Duration,
+        ) -> Result<(), ControlError> {
+            self.inner.restart(service, wait_healthy, timeout).await
+        }
+
+        async fn inspect(&mut self, service: Service) -> Result<ServiceInfo, ControlError> {
+            tokio::time::sleep(self.delay).await;
+            self.inner.inspect(service).await
+        }
+
+        async fn read_logs(
+            &mut self,
+            service: Service,
+            max_lines: usize,
+        ) -> Result<String, ControlError> {
+            self.inner.read_logs(service, max_lines).await
+        }
+    }
+
+    /// The total time limit: with a total timeout smaller
+    /// than the sleep in inspect, the apply is refused.
+    #[tokio::test]
+    async fn apply_times_out_when_the_total_limit_is_exceeded() {
+        crate::apply::exec::progress::reset().await;
+        let dir = std::env::temp_dir().join("exec-timeout");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let old = setup_volume(&dir);
+        let new = state_with_carol();
+        let mut executor = Executor::new(dir.clone());
+        executor.total_timeout = Duration::from_millis(100);
+        let mut control = SlowInspectControl {
+            inner: FakeDockerControl::new(),
+            delay: Duration::from_millis(500),
+        };
+        let result = executor.apply(&mut control, old, new).await;
+        match result {
+            ApplyResult::Refused { reason } => {
+                assert!(reason.contains("timed out"), "unexpected reason: {reason}");
+            }
+            other => panic!("expected Refused, got {other:?}"),
+        }
     }
 }

@@ -17,6 +17,10 @@ pub struct Progress {
     pub completed: Vec<String>,
     /// The first failure, if any: (step name, error).
     pub failed: Option<(String, String)>,
+    /// Whether the system is inconsistent (set when a
+    /// rollback step failed; shown as a prominent warning
+    /// until a repair succeeds).
+    pub inconsistent: bool,
 }
 
 impl Progress {
@@ -25,6 +29,7 @@ impl Progress {
             current: None,
             completed: Vec::new(),
             failed: None,
+            inconsistent: false,
         }
     }
 
@@ -47,6 +52,11 @@ impl Progress {
         if self.failed.is_none() {
             self.failed = Some((step.to_string(), error.to_string()));
         }
+    }
+
+    /// Set the inconsistent marker (a rollback failure).
+    pub fn set_inconsistent(&mut self, value: bool) {
+        self.inconsistent = value;
     }
 }
 
@@ -71,6 +81,12 @@ pub async fn complete(step: &str) {
 pub async fn fail(step: &str, error: &str) {
     let mut progress = store().lock().await;
     progress.fail(step, error);
+}
+
+/// Set the inconsistent marker (a rollback failure).
+pub async fn set_inconsistent(value: bool) {
+    let mut progress = store().lock().await;
+    progress.set_inconsistent(value);
 }
 
 /// Reset the progress (for tests).

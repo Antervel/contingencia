@@ -859,11 +859,11 @@ state where the state was the clear source of truth):
   all tests pass; the plan tests are 31 passed, 1 ignored
   (the 5000-pair run)).
 
-## E4-07: Apply execution (part 1: lock, stage, snapshot, swap, reloads, commit, rollback)
+## E4-07: Apply execution (part 1: lock, stage, pre-check, snapshot, swap, reloads, commit, rollback, progress, disk check, total timeout)
 
 ### 1. Scope and decisions
 
-Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs`).
+Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs`, `progress.rs`).
 
 - The apply entry point is `Executor::apply(control, old, new)`: it
   computes the change set (E4-06), returns **Nothing to do** for an
@@ -879,59 +879,76 @@ Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs
   `apply-<id>` (unique id) inside the config volume (the volume
   root passed to the executor). The staging folder is deleted at
   the end.
+- Pre-check: the Postfix texthash tables of the staged set
+  (relay_domains, virtual_mailboxes, recipient_bcc,
+  relay_recipients, sender_login) are checked by looking up
+  every key through the mail server's own lookup tool
+  (`KnownCommand::QueryTable` in the mta service). A lookup
+  that fails stops the pipeline before anything live
+  changed (the result is `FailedAndRollbackFailed` with
+  failing step "precheck").
+- Resource checks before starting (ticket E4-07, step 13):
+  every required service (mta, imap, dkim) must be running
+  (checked through the control layer's inspect); additionally
+  the free disk space of the config volume must cover the
+  new files (staging) plus the old files (previous
+  snapshot); otherwise the apply is refused.
 - Snapshot: the live files (the old rendered set) are copied
   into the `previous` folder, and the copy is verified
   (checksums compared).
-- Swap: each staged file is moved into its live place with an
-  atomic rename; files that the new state removes are removed.
-- Reloads: the reload steps of the plan (from the plan steps)
-  are executed through the control layer with
-  `KnownCommand::Reload` (postfix reload). The dovecot reload
-  has no known command yet (recorded question).
-- Resource checks before starting (ticket E4-07, step 13):
-  every required service (mta, imap, dkim) must be running
-  (checked through the control layer's inspect); otherwise
-  the apply is refused.
+- Swap: each staged file is moved into its live place with
+  an atomic rename; files that the new state removes are
+  removed.
+- Reloads: the reload steps of the plan (from the plan
+  steps) are executed through the control layer with
+  `KnownCommand::Reload` (postfix reload). The dovecot
+  reload has no known command yet (recorded question).
 - Commit: the new state file is written (settings.toml,
   mail.toml) — the only place the state file is written.
   (The verification is E4-08.)
-- Rollback (after the swap began): restore the snapshot files,
-  remove the files that the old state does not have, and reload
-  the services in the reverse order of the plan.
+- Rollback (after the swap began): restore the snapshot
+  files, remove the files that the old state does not
+  have, and reload the services in the reverse order of
+  the plan. The rollback is **best effort**: every step
+  runs even if some fail; if a rollback step fails, the
+  pipeline returns `FailedAndRollbackFailed` (the
+  rollback failure) and sets a persistent "inconsistent"
+  marker in the progress structure.
+- Total time limit (ticket E4-07, step 10): the whole
+  pipeline is bounded by `TOTAL_TIMEOUT` (120 s); the
+  Executor has a `total_timeout` field (default
+  `TOTAL_TIMEOUT`) and a timed-out apply is refused with
+  "the apply timed out (the total time limit was
+  exceeded)". Per-step timeouts (the plan/command list
+  has no timeout data) are not implemented.
+- Progress structure: implemented in
+  `admin/src/apply/exec/progress.rs`: a shared structure
+  (current step, completed steps, first failure,
+  inconsistent flag) updated while the pipeline runs; it
+  holds no secrets. The inconsistent flag is set when a
+  rollback step failed and stays set (until a repair).
 
 ### 2. Recorded questions / not done in this part
 
-- The pre-check is implemented for the Postfix texthash
-  tables (relay_domains, virtual_mailboxes, recipient_bcc,
-  relay_recipients, sender_login): each key of the staged
-  file is looked up through the mail server's own lookup
-  tool (`postmap -q <key> <file>`, KnownCommand::QueryTable
-  in the mta service). A lookup that fails stops the
-  pipeline before anything live changed (the result is
-  `FailedAndRollbackFailed` with failing step "precheck").
-- Free disk space for the staging (the resource check for
-  free disk space) and the pre-check for the dovecot users
-  (LookUpUser) are not implemented.
-- Fault injection at every named step (the ticket's main
-  test) is implemented as the matrix test: for every
-  control call index of a representative plan, a failure
-  at that call leaves the live files equal to the
-  snapshot (rolled back) and no state file written.
-- Progress structure: implemented in
-  `admin/src/apply/exec/progress.rs`: a shared structure
-  (current step, completed steps, first failure) updated
-  while the pipeline runs; it holds no secrets.
+- The pre-check for the dovecot users (LookUpUser) is
+  not implemented.
+- Per-step timeouts are not implemented (the plan has no
+  timeout data; only the total time limit is).
 - Key creation and mail-data deletion are E4-08.
+- The real-stack tests (a small change on the real
+  prototype, stop at "reloaded", total time recorded,
+  checksums before/after a forced pre-check failure) are
+  not implemented in this part.
 
 ### 3. Tests
 
 - `apply::exec::lock::tests` (lock serialization).
 - `apply::exec::pipeline::tests`: nothing to do; a successful
   apply (the live files are swapped, the state files are
-  written, the staging folders are cleaned up); a failure at
-  the reload (injected with `FirstOfCommand(KnownCommand::Reload)`)
-  leads to `FailedAndRolledBack` and the live files are
-  restored to the old state (the commit did not happen).
+  written, the staging folders are cleaned up); a failure
+  at the reload (injected with `AtCall` at the reload call
+  index) leads to `FailedAndRolledBack` and the live files
+  are restored to the old state (the commit did not happen).
 - `apply::exec::pipeline::tests3::precheck_failure_stops_before_any_live_change`
   (the pre-check failure stops the pipeline before anything
   live changed).
@@ -943,6 +960,16 @@ Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs
 - Progress test: `apply::exec::pipeline::tests_progress::progress_shows_the_plan_steps`
   checks that the progress structure lists the plan step
   names as completed after a successful apply.
+- `apply::exec::pipeline::tests4::disk_check_requires_enough_space`
+  (the free disk space check: a requirement above the
+  free space is refused).
+- `apply::exec::pipeline::tests4::rollback_failure_returns_rollback_failed_and_sets_the_marker`
+  (a failing rollback reload leads to
+  `FailedAndRollbackFailed` and sets the inconsistent
+  marker).
+- `apply::exec::pipeline::tests4::apply_times_out_when_the_total_limit_is_exceeded`
+  (a total timeout smaller than the sleep in inspect
+  refuses the apply as timed out).
 
 ## Next tickets
 

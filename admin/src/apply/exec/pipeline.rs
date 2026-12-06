@@ -7,8 +7,10 @@ use crate::apply::plan::change::ChangeSet;
 use crate::apply::plan::compute_change_set;
 use crate::apply::plan::steps::Action;
 use crate::apply::plan::StateSet;
+use crate::docker::error::ControlError;
 use crate::docker::interface::DockerControl;
 use crate::docker::known_commands::KnownCommand;
+use crate::docker::service::Service;
 use crate::render;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -246,10 +248,20 @@ impl Executor {
                 // (mta); the dovecot reload has no known
                 // command (recorded question).
                 if service == crate::docker::service::Service::Mta {
-                    if let Err(e) = control
-                        .run_command(service, KnownCommand::Reload, &[], None)
-                        .await
+                    let outcome = match run_command_with_timeout(
+                        control,
+                        service,
+                        KnownCommand::Reload,
+                        &[],
+                        KnownCommand::Reload.timeout(),
+                    )
+                    .await
                     {
+                        Ok(Ok(_)) => None,
+                        Ok(Err(e)) => Some(e),
+                        Err(_) => Some(ControlError::Timeout),
+                    };
+                    if let Some(e) = outcome {
                         return self
                             .rollback_after_swap(
                                 control,
@@ -373,10 +385,20 @@ impl Executor {
         for step in plan.steps.iter().rev() {
             if let Action::Reload(service) = step.action {
                 if service == crate::docker::service::Service::Mta {
-                    if let Err(e) = control
-                        .run_command(service, KnownCommand::Reload, &[], None)
-                        .await
+                    let outcome = match run_command_with_timeout(
+                        control,
+                        service,
+                        KnownCommand::Reload,
+                        &[],
+                        KnownCommand::Reload.timeout(),
+                    )
+                    .await
                     {
+                        Ok(Ok(_)) => None,
+                        Ok(Err(e)) => Some(e),
+                        Err(_) => Some(ControlError::Timeout),
+                    };
+                    if let Some(e) = outcome {
                         rollback_failures.push((step.name.clone(), format!("{e:?}")));
                     }
                 }
@@ -438,6 +460,23 @@ fn is_texthash_file(path: &str) -> bool {
 /// Pre-check (ticket E4-07, step 4): for every texthash table
 /// of the staged set, look up each of its keys through the
 /// mail server's own lookup tool (KnownCommand::QueryTable).
+/// (ticket E4-07, step 10): a step that times out is a
+/// failed step (ControlError::Timeout).
+async fn run_command_with_timeout<C: DockerControl>(
+    control: &mut C,
+    service: Service,
+    command: KnownCommand,
+    validated_args: &[String],
+    timeout: Duration,
+) -> Result<Result<crate::docker::error::CommandOutput, ControlError>, ControlError> {
+    let fut = control.run_command(service, command, validated_args, None);
+    match tokio::time::timeout(timeout, fut).await {
+        Ok(Ok(result)) => Ok(Ok(result)),
+        Ok(Err(e)) => Ok(Err(e)),
+        Err(_) => Err(ControlError::Timeout),
+    }
+}
+
 async fn precheck<C: DockerControl>(
     control: &mut C,
     new_set: &render::RenderedSet,
@@ -452,28 +491,33 @@ async fn precheck<C: DockerControl>(
             if key.is_empty() || key.starts_with('#') {
                 continue;
             }
-            let result = control
-                .run_command(
-                    crate::docker::service::Service::Mta,
-                    KnownCommand::QueryTable {
-                        key: key.to_string(),
-                        file: file.path.clone(),
-                    },
-                    &[key.to_string()],
-                    None,
-                )
-                .await;
-            match result {
-                Ok(output) if output.exit_code == 0 => {}
-                Ok(output) => {
-                    return Err(format!(
-                        "lookup of {key} in {} failed (exit code {})",
-                        file.path, output.exit_code
-                    ));
-                }
-                Err(e) => {
+            let command = KnownCommand::QueryTable {
+                key: key.to_string(),
+                file: file.path.clone(),
+            };
+            let timeout = command.timeout();
+            let output = match run_command_with_timeout(
+                control,
+                Service::Mta,
+                command,
+                &[key.to_string()],
+                timeout,
+            )
+            .await
+            {
+                Ok(Ok(output)) => output,
+                Ok(Err(e)) => {
                     return Err(format!("lookup of {key} in {} failed: {e:?}", file.path));
                 }
+                Err(_) => {
+                    return Err(format!("lookup of {key} in {} timed out", file.path));
+                }
+            };
+            if output.exit_code != 0 {
+                return Err(format!(
+                    "lookup of {key} in {} failed (exit code {})",
+                    file.path, output.exit_code
+                ));
             }
         }
     }
@@ -483,25 +527,24 @@ async fn precheck<C: DockerControl>(
     for domain in &new.mail.domains {
         for mailbox in &domain.mailboxes {
             let user = format!("{}@{}", mailbox.local_part, domain.domain);
-            let result = control
-                .run_command(
-                    crate::docker::service::Service::Imap,
-                    KnownCommand::LookUpUser { user: user.clone() },
-                    &[],
-                    None,
-                )
-                .await;
-            match result {
-                Ok(output) if output.exit_code == 0 => {}
-                Ok(output) => {
-                    return Err(format!(
-                        "look up user {user} failed (exit code {})",
-                        output.exit_code
-                    ));
-                }
-                Err(e) => {
-                    return Err(format!("look up user {user} failed: {e:?}"));
-                }
+            let command = KnownCommand::LookUpUser { user: user.clone() };
+            let timeout = command.timeout();
+            let output =
+                match run_command_with_timeout(control, Service::Imap, command, &[], timeout).await
+                {
+                    Ok(Ok(output)) => output,
+                    Ok(Err(e)) => {
+                        return Err(format!("look up user {user} failed: {e:?}"));
+                    }
+                    Err(_) => {
+                        return Err(format!("look up user {user} timed out"));
+                    }
+                };
+            if output.exit_code != 0 {
+                return Err(format!(
+                    "look up user {user} failed (exit code {})",
+                    output.exit_code
+                ));
             }
         }
     }
@@ -999,6 +1042,7 @@ mod tests4 {
     use crate::docker::error::{CommandOutput, ControlError};
     use crate::docker::fake::{FailureInjection, FakeDockerControl};
     use crate::docker::interface::{DockerControl, ServiceInfo};
+    use crate::docker::known_commands::KnownCommand;
     use crate::docker::service::Service;
     use crate::render;
     use crate::state::Domain;
@@ -1173,5 +1217,69 @@ mod tests4 {
             }
             other => panic!("expected Refused, got {other:?}"),
         }
+    }
+
+    /// A control that sleeps in run_command.
+    struct SlowRunControl {
+        inner: FakeDockerControl,
+        delay: Duration,
+    }
+
+    impl DockerControl for SlowRunControl {
+        async fn run_command(
+            &mut self,
+            service: Service,
+            command: KnownCommand,
+            validated_args: &[String],
+            stdin: Option<String>,
+        ) -> Result<CommandOutput, ControlError> {
+            tokio::time::sleep(self.delay).await;
+            self.inner
+                .run_command(service, command, validated_args, stdin)
+                .await
+        }
+
+        async fn restart(
+            &mut self,
+            service: Service,
+            wait_healthy: bool,
+            timeout: Duration,
+        ) -> Result<(), ControlError> {
+            self.inner.restart(service, wait_healthy, timeout).await
+        }
+
+        async fn inspect(&mut self, service: Service) -> Result<ServiceInfo, ControlError> {
+            self.inner.inspect(service).await
+        }
+
+        async fn read_logs(
+            &mut self,
+            service: Service,
+            max_lines: usize,
+        ) -> Result<String, ControlError> {
+            self.inner.read_logs(service, max_lines).await
+        }
+    }
+
+    /// A command that takes longer than the command's
+    /// timeout is reported as a timeout.
+    #[tokio::test]
+    async fn command_timeout_is_reported() {
+        let mut control = SlowRunControl {
+            inner: FakeDockerControl::new(),
+            delay: Duration::from_millis(300),
+        };
+        let result = run_command_with_timeout(
+            &mut control,
+            Service::Mta,
+            KnownCommand::Reload,
+            &[],
+            Duration::from_millis(50),
+        )
+        .await;
+        assert!(
+            matches!(result, Err(ControlError::Timeout)),
+            "expected a timeout, got {result:?}"
+        );
     }
 }

@@ -141,7 +141,7 @@ impl Executor {
         //    through the mail server's own lookup tool). A
         //    staged file that cannot be read stops the
         //    pipeline before anything live changed.
-        if let Err(reason) = precheck(control, &new_set).await {
+        if let Err(reason) = precheck(control, &new_set, &new).await {
             let _ = fs::remove_dir_all(&staging_dir);
             return ApplyResult::FailedAndRollbackFailed {
                 failing_step: "precheck".to_string(),
@@ -441,6 +441,7 @@ fn is_texthash_file(path: &str) -> bool {
 async fn precheck<C: DockerControl>(
     control: &mut C,
     new_set: &render::RenderedSet,
+    new: &StateSet,
 ) -> Result<(), String> {
     for file in &new_set.files {
         if !is_texthash_file(&file.path) {
@@ -472,6 +473,34 @@ async fn precheck<C: DockerControl>(
                 }
                 Err(e) => {
                     return Err(format!("lookup of {key} in {} failed: {e:?}", file.path));
+                }
+            }
+        }
+    }
+    // Dovecot users: every mailbox of the new state must
+    // exist (looked up through the imap service's own
+    // lookup tool).
+    for domain in &new.mail.domains {
+        for mailbox in &domain.mailboxes {
+            let user = format!("{}@{}", mailbox.local_part, domain.domain);
+            let result = control
+                .run_command(
+                    crate::docker::service::Service::Imap,
+                    KnownCommand::LookUpUser { user: user.clone() },
+                    &[],
+                    None,
+                )
+                .await;
+            match result {
+                Ok(output) if output.exit_code == 0 => {}
+                Ok(output) => {
+                    return Err(format!(
+                        "look up user {user} failed (exit code {})",
+                        output.exit_code
+                    ));
+                }
+                Err(e) => {
+                    return Err(format!("look up user {user} failed: {e:?}"));
                 }
             }
         }
@@ -714,6 +743,77 @@ mod tests3 {
         // No live file changed (the pre-check stopped the
         // pipeline before anything live changed) and no
         // state file was written.
+        let content = fs::read_to_string(dir.join("generated/postfix/recipient_bcc")).unwrap();
+        assert!(!content.contains("carol@client.test"));
+        assert!(!dir.join("settings.toml").exists());
+    }
+
+    /// A failing dovecot user lookup (LookUpUser) during
+    /// the pre-check also stops the pipeline before
+    /// anything live changed.
+    #[tokio::test]
+    async fn precheck_user_lookup_failure_stops_before_any_live_change() {
+        // The new state: base plus one mailbox (carol).
+        let domain = Domain {
+            domain: "client.test".to_string(),
+            enabled: true,
+            catch_all: false,
+            mailboxes: vec![mailbox("alice"), mailbox("bob"), mailbox("carol")],
+        };
+        let new = crate::apply::plan::StateSet {
+            settings: base_settings(),
+            mail: crate::state::Mail {
+                domains: vec![domain],
+            },
+        };
+        let state = crate::apply::plan::testutil::base_state();
+
+        // Find the index of the first LookUpUser call by
+        // counting the calls of a successful apply.
+        let count_dir = std::env::temp_dir().join("exec-count-userlookup");
+        let _ = fs::remove_dir_all(&count_dir);
+        fs::create_dir_all(&count_dir).unwrap();
+        let count_set = render::render_set(&state.settings, &state.mail, &[]);
+        for file in &count_set.files {
+            let path = count_dir.join(&file.path);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).unwrap();
+            }
+            fs::write(&path, &file.content).unwrap();
+        }
+        let mut count_control = FakeDockerControl::new();
+        let count_result = Executor::new(count_dir.clone())
+            .apply(&mut count_control, state.clone(), new.clone())
+            .await;
+        assert_eq!(count_result, ApplyResult::AppliedAndVerified);
+        let user_index = count_control
+            .calls
+            .iter()
+            .position(|c| matches!(&c.command, KnownCommand::LookUpUser { .. }))
+            .expect("a LookUpUser call must happen");
+        // A volume with the live files of the base state.
+        let dir = std::env::temp_dir().join("exec-test-precheck-user");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let set = render::render_set(&state.settings, &state.mail, &[]);
+        for file in &set.files {
+            let path = dir.join(&file.path);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).unwrap();
+            }
+            fs::write(&path, &file.content).unwrap();
+        }
+        let mut control = FakeDockerControl::new();
+        control.set_failure_injection(FailureInjection::AtCall(user_index));
+        let executor = Executor::new(dir.clone());
+        let result = executor.apply(&mut control, state, new).await;
+        match result {
+            ApplyResult::FailedAndRollbackFailed { failing_step, .. } => {
+                assert_eq!(failing_step, "precheck");
+            }
+            other => panic!("expected FailedAndRollbackFailed, got {other:?}"),
+        }
+        // No live file changed and no state file written.
         let content = fs::read_to_string(dir.join("generated/postfix/recipient_bcc")).unwrap();
         assert!(!content.contains("carol@client.test"));
         assert!(!dir.join("settings.toml").exists());

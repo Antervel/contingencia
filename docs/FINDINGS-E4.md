@@ -883,10 +883,13 @@ Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs
   (relay_domains, virtual_mailboxes, recipient_bcc,
   relay_recipients, sender_login) are checked by looking up
   every key through the mail server's own lookup tool
-  (`KnownCommand::QueryTable` in the mta service). A lookup
-  that fails stops the pipeline before anything live
-  changed (the result is `FailedAndRollbackFailed` with
-  failing step "precheck").
+  (`KnownCommand::QueryTable` in the mta service). Every
+  mailbox of the new state is also looked up in the
+  dovecot container through `KnownCommand::LookUpUser`
+  (`doveadm user <user>`, user = `local_part@domain`). A
+  lookup that fails stops the pipeline before anything
+  live changed (the result is `FailedAndRollbackFailed`
+  with failing step "precheck").
 - Resource checks before starting (ticket E4-07, step 13):
   every required service (mta, imap, dkim) must be running
   (checked through the control layer's inspect); additionally
@@ -930,8 +933,6 @@ Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs
 
 ### 2. Recorded questions / not done in this part
 
-- The pre-check for the dovecot users (LookUpUser) is
-  not implemented.
 - Per-step timeouts are not implemented (the plan has no
   timeout data; only the total time limit is).
 - Key creation and mail-data deletion are E4-08.
@@ -952,6 +953,10 @@ Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs
 - `apply::exec::pipeline::tests3::precheck_failure_stops_before_any_live_change`
   (the pre-check failure stops the pipeline before anything
   live changed).
+- `apply::exec::pipeline::tests3::precheck_user_lookup_failure_stops_before_any_live_change`
+  (a failing dovecot user lookup (`KnownCommand::LookUpUser`)
+  during the pre-check also stops the pipeline before
+  anything live changed).
 - `apply::exec::pipeline::tests_matrix::failure_at_every_control_call_is_rolled_back`
   (the fault-injection matrix: for every control call of a
   representative plan, a failure at that call must leave

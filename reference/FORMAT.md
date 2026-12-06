@@ -81,7 +81,7 @@ line, then its data lines (if any). The header comment blocks are exactly:
 ### `generated/dovecot/users`
 
 ```
-# Dovecot passwd-file for the prototype (mounted read-only at /config, ticket E1-10).
+# Dovecot passwd-file for the prototype (mounted at /config, ticket E1-10).
 #
 # Format: user:password:uid:gid:(gecos):home:(shell):extra_fields
 #   - login name:       alice@client.test        -> password set, this is the mailbox user
@@ -112,8 +112,8 @@ Socket inet:8892
 PidFile /run/dkimpy-milter/dkimpy-milter.pid
 UserID dkimpy-milter
 InternalHosts 127.0.0.1
-KeyTable /config/dkim/keytable
-SigningTable /config/dkim/signingtable
+KeyTable /config/generated/dkim/keytable
+SigningTable /config/generated/dkim/signingtable
 ```
 
 - Data lines are `Name value` pairs; the signing-only mode and the table paths are

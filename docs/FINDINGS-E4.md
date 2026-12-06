@@ -883,13 +883,18 @@ Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs
   (relay_domains, virtual_mailboxes, recipient_bcc,
   relay_recipients, sender_login) are checked by looking up
   every key through the mail server's own lookup tool
-  (`KnownCommand::QueryTable` in the mta service). Every
-  mailbox of the new state is also looked up in the
-  dovecot container through `KnownCommand::LookUpUser`
-  (`doveadm user <user>`, user = `local_part@domain`). A
-  lookup that fails stops the pipeline before anything
-  live changed (the result is `FailedAndRollbackFailed`
-  with failing step "precheck").
+  (`KnownCommand::QueryTable` in the mta service; the
+  command is `postmap -q <key> texthash:/config/<staging
+  folder>/<file>`). Every mailbox of the old state is also
+  looked up in the dovecot container through
+  `KnownCommand::LookUpUser` (`doveadm user <user>`,
+  user = `local_part@domain`); the lookup reads the live
+  passwd-file, so only the old state's users can be
+  checked before the swap (the new state's users arrive
+  with the staged users file). A lookup that fails stops
+  the pipeline before anything live changed (the result
+  is `FailedAndRollbackFailed` with failing step
+  "precheck").
 - Resource checks before starting (ticket E4-07, step 13):
   every required service (mta, imap, dkim) must be running
   (checked through the control layer's inspect); additionally
@@ -943,15 +948,23 @@ Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs
 ### 2. Recorded questions / not done in this part
 
 - Key creation and mail-data deletion are E4-08.
-- The real-stack tests (a small change on the real
-  prototype, stop at "reloaded", total time recorded,
-  checksums before/after a forced pre-check failure) are
-  not implemented: in the prototype the mta and imap
-  read the hand-written `./prototype/config` bind
-  mount, while the apply writes the admin-rendered
-  layout (`generated/...` paths) into its volume; the
-  two layouts do not match, so the apply's files would
-  not be visible to the containers.
+- The prototype config layout was aligned with the
+  render layout (the `generated/...` paths are the
+  contract): the hand-written tables and files under
+  `prototype/config/postfix/`, `prototype/config/dovecot/`
+  and `prototype/config/dkim/` moved to
+  `prototype/config/generated/...`, and the path
+  references in `main.cf`, `master.cf`,
+  `dovecot.conf` and the dkimpy-milter.conf were
+  updated to `/config/generated/...`. The dkim
+  service now mounts `./prototype/config` at `/config`
+  (like mta and imap), and the dkimpy-milter.conf
+  KeyTable/SigningTable paths were updated to
+  `/config/generated/dkim/...` (matching the updated
+  renderer, reference and test snapshots).
+- The real-stack tests are not yet implemented (they
+  still need the apply to be triggered against the
+  real stack).
 
 ### 3. Tests
 

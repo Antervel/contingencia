@@ -55,7 +55,7 @@ services:
       - "127.0.0.1:2525:25"
       - "127.0.0.1:5587:587"
     volumes:
-      - ./prototype/config:/config:ro
+      - ./prototype/config:/config
       - queue:/var/spool/postfix
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/25'"]
@@ -74,7 +74,7 @@ services:
     ports:
       - "127.0.0.1:1143:143"
     volumes:
-      - ./prototype/config:/config:ro
+      - ./prototype/config:/config
       - mail:/var/mail/vhosts
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/143'"]
@@ -106,7 +106,7 @@ services:
     dns:
       - 172.18.0.6
     volumes:
-      - ./prototype/config/dkim:/config/dkim:ro
+      - ./prototype/config:/config
       - ./prototype/keys:/keys:ro
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8892'"]

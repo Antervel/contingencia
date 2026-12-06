@@ -281,7 +281,7 @@ pub fn render_dovecot_users(settings: &Settings, mail: &Mail) -> String {
     // The passwd-file header, then a blank line, then the entries, each entry
     // followed by a blank line except the last entry.
     let header = [
-        "# Dovecot passwd-file for the prototype (mounted read-only at /config, ticket E1-10).",
+        "# Dovecot passwd-file for the prototype (mounted at /config, ticket E1-10).",
         "#",
         "# Format: user:password:uid:gid:(gecos):home:(shell):extra_fields",
         "#   - login name:       alice@client.test        -> password set, this is the mailbox user",
@@ -365,8 +365,8 @@ pub fn render_dkimpy_milter_conf() -> String {
         "PidFile /run/dkimpy-milter/dkimpy-milter.pid",
         "UserID dkimpy-milter",
         "InternalHosts 127.0.0.1",
-        "KeyTable /config/dkim/keytable",
-        "SigningTable /config/dkim/signingtable",
+        "KeyTable /config/generated/dkim/keytable",
+        "SigningTable /config/generated/dkim/signingtable",
     ];
     render_with_header(
         header,
@@ -610,7 +610,7 @@ mod tests {
     #[test]
     fn dovecot_users_renders_login_and_delivery_lines() {
         let rendered = render_dovecot_users(&settings(), &mail());
-        let expected = r#"# Dovecot passwd-file for the prototype (mounted read-only at /config, ticket E1-10).
+        let expected = r#"# Dovecot passwd-file for the prototype (mounted at /config, ticket E1-10).
 #
 # Format: user:password:uid:gid:(gecos):home:(shell):extra_fields
 #   - login name:       alice@client.test        -> password set, this is the mailbox user
@@ -659,8 +659,8 @@ Socket inet:8892
 PidFile /run/dkimpy-milter/dkimpy-milter.pid
 UserID dkimpy-milter
 InternalHosts 127.0.0.1
-KeyTable /config/dkim/keytable
-SigningTable /config/dkim/signingtable
+KeyTable /config/generated/dkim/keytable
+SigningTable /config/generated/dkim/signingtable
 "#;
     const DKIM_KEYTABLE_EXPECTED: &str = r#"# Key table for the DKIM milter - generated (Epic 2, ticket E2-11).
 #

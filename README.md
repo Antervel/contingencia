@@ -14,7 +14,7 @@ A Docker Compose stack with three services on one private network:
 | `imap` | Mail delivery and mailbox server (Dovecot). Stores copies, serves IMAP/LMTP/SASL. | Dovecot (from `imap/Dockerfile`), config in `prototype/config/dovecot/` (ticket E1-03) |
 | `main` | Fake `main` SMTP sink (the real appliance) — Mailpit: accepts any recipient/sender, stores every message raw, web UI + REST API. | `axllent/mailpit` (E1-02) |
 
-The hand-written configuration lives in `prototype/config/` (mounted read-only at `/config` in both `mta` and `imap`). The mail store and the delivery queue are persistent named volumes.
+The hand-written configuration lives in `prototype/config/` (mounted at `/config` in the `mta`, `imap` and `dkim` services). The generated tables (relay domains, transport, virtual mailboxes, BCC, relay recipients, sender login, Dovecot users, and the signer configuration) live under `prototype/config/generated/` (the same layout the admin service renders). The mail store and the delivery queue are persistent named volumes.
 
 ## Start / stop
 
@@ -44,7 +44,9 @@ compose.yaml              prototype stack
 mta/                      Dockerfile and entrypoint for Postfix (E1-04)
 imap/                     Dockerfile and entrypoint for Dovecot (E1-03)
 prototype/
-  config/                 hand-written config files, mounted read-only at /config
+  config/                 hand-written config files (main.cf, master.cf, dovecot.conf,
+                         rsyslog.conf), mounted at /config
+  config/generated/       the generated tables and files (layout of the admin render)
   tests/                  scenario scripts (E1-11)
 reference/                cleaned, commented golden files (E1-10)
 docs/                     findings and decisions (E1-12)

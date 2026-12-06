@@ -126,7 +126,8 @@ impl Executor {
         // 3. Stage the new generated set in a staging folder
         //    named by a unique apply identifier.
         let staging_id = NEXT_ID.fetch_add(1, Ordering::SeqCst);
-        let staging_dir = self.volume_root.join(format!("apply-{}", staging_id));
+        let staging_rel = format!("apply-{}", staging_id);
+        let staging_dir = self.volume_root.join(&staging_rel);
         for file in &new_set.files {
             if let Err(e) = write_file(&staging_dir, &file.path, &file.content, file.mode) {
                 return ApplyResult::FailedAndRollbackFailed {
@@ -143,7 +144,7 @@ impl Executor {
         //    through the mail server's own lookup tool). A
         //    staged file that cannot be read stops the
         //    pipeline before anything live changed.
-        if let Err(reason) = precheck(control, &new_set, &new).await {
+        if let Err(reason) = precheck(control, &new_set, &old, &staging_rel).await {
             let _ = fs::remove_dir_all(&staging_dir);
             return ApplyResult::FailedAndRollbackFailed {
                 failing_step: "precheck".to_string(),
@@ -444,6 +445,12 @@ impl Executor {
     }
 }
 
+/// The texthash map spec of a staged file as the containers
+/// see it: the config volume is mounted at /config.
+fn texthash_map_spec(staging_rel: &str, file_path: &str) -> String {
+    format!("texthash:/config/{staging_rel}/{file_path}")
+}
+
 /// The files that are Postfix texthash tables (the others
 /// are not queried by `postmap -q`).
 fn is_texthash_file(path: &str) -> bool {
@@ -480,7 +487,8 @@ async fn run_command_with_timeout<C: DockerControl>(
 async fn precheck<C: DockerControl>(
     control: &mut C,
     new_set: &render::RenderedSet,
-    new: &StateSet,
+    old: &StateSet,
+    staging_rel: &str,
 ) -> Result<(), String> {
     for file in &new_set.files {
         if !is_texthash_file(&file.path) {
@@ -493,7 +501,7 @@ async fn precheck<C: DockerControl>(
             }
             let command = KnownCommand::QueryTable {
                 key: key.to_string(),
-                file: file.path.clone(),
+                file: texthash_map_spec(staging_rel, &file.path),
             };
             let timeout = command.timeout();
             let output = match run_command_with_timeout(
@@ -521,10 +529,12 @@ async fn precheck<C: DockerControl>(
             }
         }
     }
-    // Dovecot users: every mailbox of the new state must
-    // exist (looked up through the imap service's own
-    // lookup tool).
-    for domain in &new.mail.domains {
+    // Dovecot users: every mailbox of the old state must
+    // exist in the live dovecot (looked up through the
+    // imap service's own lookup tool). The users of the
+    // new state are checked after the swap (the staged
+    // users file is moved into place by the swap).
+    for domain in &old.mail.domains {
         for mailbox in &domain.mailboxes {
             let user = format!("{}@{}", mailbox.local_part, domain.domain);
             let command = KnownCommand::LookUpUser { user: user.clone() };

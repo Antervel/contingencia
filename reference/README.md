@@ -53,14 +53,14 @@ reference/
 
 | Generated file | Consumed by | Generated from |
 |---|---|---|
-| `generated/postfix/relay_domains` | Postfix (`relay_domains = texthash:/config/postfix/relay_domains`) | `state/mail.toml` domains |
-| `generated/postfix/transport` | Postfix (`transport_maps = texthash:/config/postfix/transport`) | relay domain + fake `main` |
-| `generated/postfix/virtual_mailboxes` | Postfix (`virtual_mailbox_maps = texthash:/config/postfix/virtual_mailboxes`) | mailbox fixtures |
-| `generated/postfix/recipient_bcc` | Postfix (`recipient_bcc_maps = texthash:/config/postfix/recipient_bcc`) | mailbox fixtures |
-| `generated/postfix/relay_recipients` | Postfix (`relay_recipient_maps = texthash:/config/postfix/relay_recipients`) | mailbox fixtures |
-| `generated/postfix/sender_login` | Postfix (`sender_login_maps = texthash:/config/postfix/sender_login`) | mailbox fixtures |
-| `generated/dovecot/users` | Dovecot (passwd-file) | mailbox fixtures (SHA-512 crypt) |
-| `generated/dkim/dkimpy-milter.conf` | dkimpy-milter (signer) | `state/settings.toml` (DKIM selector, timeouts) + domains |
+| `generated/postfix/relay_domains` | Postfix (`relay_domains = texthash:/config/generated/postfix/relay_domains`) | `state/mail.toml` domains |
+| `generated/postfix/transport` | Postfix (`transport_maps = texthash:/config/generated/postfix/transport`) | relay domain + fake `main` |
+| `generated/postfix/virtual_mailboxes` | Postfix (`virtual_mailbox_maps = texthash:/config/generated/postfix/virtual_mailboxes`) | mailbox fixtures |
+| `generated/postfix/recipient_bcc` | Postfix (`recipient_bcc_maps = texthash:/config/generated/postfix/recipient_bcc`) | mailbox fixtures |
+| `generated/postfix/relay_recipients` | Postfix (`relay_recipient_maps = texthash:/config/generated/postfix/relay_recipients`) | mailbox fixtures |
+| `generated/postfix/sender_login` | Postfix (`sender_login_maps = texthash:/config/generated/postfix/sender_login`) | mailbox fixtures |
+| `generated/dovecot/users` | Dovecot (`passwd_file_path = /config/generated/dovecot/users`) | mailbox fixtures (SHA-512 crypt) |
+| `generated/dkim/dkimpy-milter.conf` | dkimpy-milter (signer; KeyTable/SigningTable at `/config/generated/dkim/`) | `state/settings.toml` (DKIM selector, timeouts) + domains |
 | `generated/dkim/keytable` | dkimpy-milter (signer) | `state/mail.toml` domains + generated keys |
 | `generated/dkim/signingtable` | dkimpy-milter (signer) | `state/mail.toml` domains + generated keys |
 | `keys-layout/<domain>/<domain>.key` | dkim (signer) | keys created once by the admin service, never regenerated on re-apply |

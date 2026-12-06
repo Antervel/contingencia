@@ -24,7 +24,7 @@ submission inet n       -       y       -       -       smtpd
   -o smtpd_relay_restrictions=permit_sasl_authenticated,reject
   -o smtpd_recipient_restrictions=permit_sasl_authenticated,reject
   -o smtpd_sender_restrictions=reject_sender_login_mismatch
-  -o smtpd_sender_login_maps=texthash:/config/postfix/sender_login
+  -o smtpd_sender_login_maps=texthash:/config/generated/postfix/sender_login
   -o smtpd_client_message_rate_limit=1
   -o milter_macro_daemon_name=ORIGINATING
   # DKIM (Epic 2, ticket E2-05): signing-only milter for authenticated submission.

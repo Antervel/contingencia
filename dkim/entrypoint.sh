@@ -30,4 +30,4 @@ while [ ! -S /dev/log ]; do
     fi
 done
 
-exec /usr/bin/dkimpy-milter /config/dkim/dkimpy-milter.conf -P /run/dkimpy-milter/dkimpy-milter.pid
+exec /usr/bin/dkimpy-milter /config/generated/dkim/dkimpy-milter.conf -P /run/dkimpy-milter/dkimpy-milter.pid

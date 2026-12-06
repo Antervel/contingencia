@@ -86,11 +86,11 @@ impl KnownCommand {
         match self {
             KnownCommand::CheckConfig => vec!["-n"],
             KnownCommand::Reload => vec!["reload"],
-            KnownCommand::QueryTable { .. } => vec![],
+            KnownCommand::QueryTable { .. } => vec!["-q"],
             KnownCommand::PrintSetting { .. } => vec![],
             KnownCommand::ListQueue => vec!["-j"],
             KnownCommand::FlushQueue => vec!["-f"],
-            KnownCommand::LookUpUser { .. } => vec![],
+            KnownCommand::LookUpUser { .. } => vec!["user"],
             KnownCommand::TestAuth { .. } => vec![],
             KnownCommand::DeleteMailbox { .. } => vec![],
             KnownCommand::ListMailboxes => vec![],
@@ -220,7 +220,7 @@ mod tests {
             key: "alice".to_string(),
             file: "/tmp/x".to_string(),
         };
-        assert_eq!(command.args(&[]), vec!["postmap", "alice", "/tmp/x"]);
+        assert_eq!(command.args(&[]), vec!["postmap", "-q", "alice", "/tmp/x"]);
     }
 
     #[test]
@@ -243,8 +243,16 @@ mod tests {
         let args = command.args(&[]);
         assert_eq!(
             args,
-            vec!["doveadm".to_string(), "a; touch /tmp/pwned".to_string()]
+            vec![
+                "doveadm".to_string(),
+                "user".to_string(),
+                "a; touch /tmp/pwned".to_string()
+            ]
         );
-        assert_eq!(args.len(), 2, "the program plus the one literal argument");
+        assert_eq!(
+            args.len(),
+            3,
+            "the program, the fixed argument and the one literal argument"
+        );
     }
 }

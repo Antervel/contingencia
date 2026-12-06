@@ -15,7 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Placeholder milter configuration (no signing domains yet; E2-02/E2-03 will
 # replace it) and the tiny log-forwarder configuration, both from the prototype
 # config tree that compose mounts read-only into the container.
-COPY prototype/config/dkim/dkimpy-milter.conf /config/dkim/dkimpy-milter.conf
+COPY prototype/config/generated/dkim/dkimpy-milter.conf /config/generated/dkim/dkimpy-milter.conf
 COPY prototype/config/dkim/rsyslog.conf /etc/rsyslog.conf
 
 COPY dkim/entrypoint.sh /usr/local/bin/dkim-entrypoint

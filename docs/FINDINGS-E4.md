@@ -946,10 +946,12 @@ Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs
 - The real-stack tests (a small change on the real
   prototype, stop at "reloaded", total time recorded,
   checksums before/after a forced pre-check failure) are
-  not implemented: the prototype compose files mount the
-  config directories read-only for the mta and imap
-  containers, so an apply cannot write into the volume
-  the containers read.
+  not implemented: in the prototype the mta and imap
+  read the hand-written `./prototype/config` bind
+  mount, while the apply writes the admin-rendered
+  layout (`generated/...` paths) into its volume; the
+  two layouts do not match, so the apply's files would
+  not be visible to the containers.
 
 ### 3. Tests
 

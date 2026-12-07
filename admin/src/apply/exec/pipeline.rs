@@ -913,6 +913,63 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn apply_fails_when_a_verify_lookup_answer_is_wrong() {
+        let dir = std::env::temp_dir().join("exec-test-verify-wrong");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let old = setup_volume(&dir);
+        let executor = Executor::new(dir.clone());
+        let mut control = FakeDockerControl::new();
+        let new = state_with_carol();
+        // Push a wrong answer for the first table
+        // lookup of the verification (the wrong
+        // match is pushed first, so it wins).
+        let new_set = render::render_set(&new.settings, &new.mail, &[]);
+        let mut wrong_pushed = false;
+        for file in &new_set.files {
+            if !is_texthash_file(&file.path) {
+                continue;
+            }
+            if let Some((key, _value)) = crate::apply::verify::table_entries(&file.content).first()
+            {
+                control.push_script_match(
+                    crate::docker::fake::ScriptMatch::QueryTable {
+                        key: key.clone(),
+                        file: format!("texthash:/config/{}", file.path),
+                    },
+                    crate::docker::fake::ScriptedOutcome::Ok {
+                        exit_code: 0,
+                        stdout: "wrong".to_string(),
+                        stderr: String::new(),
+                    },
+                );
+                wrong_pushed = true;
+                break;
+            }
+        }
+        assert!(wrong_pushed, "a texthash table lookup must exist");
+        // The correct verification outputs (the
+        // wrong match is already pushed).
+        script_verify_outputs(&mut control, &new_set, &new);
+        let result = executor.apply(&mut control, old, new).await;
+        match result {
+            ApplyResult::FailedAndRolledBack { failing_step, .. } => {
+                assert!(
+                    failing_step.contains("verify"),
+                    "unexpected step: {failing_step}"
+                );
+            }
+            other => panic!("expected FailedAndRolledBack, got {other:?}"),
+        }
+        // The live files are restored to the old
+        // state (the verify failed before the
+        // commit).
+        let content = fs::read_to_string(dir.join("generated/postfix/recipient_bcc")).unwrap();
+        assert!(!content.contains("carol@client.test"));
+        assert!(!dir.join("settings.toml").exists());
+    }
+
+    #[tokio::test]
     async fn apply_failure_after_swap_rolls_back() {
         // First count the control calls of a successful
         // apply: the reload is the last call.

@@ -1180,6 +1180,18 @@ Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs
   script its outputs (the `script_verify_outputs`
   helper); the pipeline tests that count control
   calls locate the reload by command.
+- Deliberate-break tests (ticket E4-08, part A,
+  item 4: the verification must be able to
+  fail). With the fake control layer:
+  `apply::verify::tests::verify_passes_when_all_checks_answer_correctly`
+  (all answers correct), `apply::verify::tests::verify_fails_when_a_lookup_answer_is_wrong`
+  (a lookup returns a wrong value), `apply::verify::tests::verify_fails_when_a_lookup_answer_is_missing`
+  (a lookup fails), `apply::verify::tests::verify_fails_when_the_signer_lists_an_extra_domain`
+  (the start-up record lists an extra domain).
+  The pipeline test `apply::exec::pipeline::tests::apply_fails_when_a_verify_lookup_answer_is_wrong`
+  shows that a wrong verify answer fails the
+  apply at the verify step and rolls it back
+  (live files restored, no commit).
 
 ## Next tickets
 

@@ -192,8 +192,9 @@ fn live_texthash_map_spec(file_path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::apply::exec::pipeline::is_texthash_file;
     use crate::apply::plan::testutil::base_state;
-    use crate::docker::fake::{FakeDockerControl, ScriptedOutcome};
+    use crate::docker::fake::{FakeDockerControl, ScriptMatch, ScriptedOutcome};
     use crate::render;
 
     fn base_set() -> render::RenderedSet {
@@ -201,11 +202,84 @@ mod tests {
         render::render_set(&state.settings, &state.mail, &[])
     }
 
-    fn temp_dir(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(name);
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    /// What the first table lookup of the verification
+    /// should return.
+    enum FirstEntry {
+        Correct,
+        Wrong(String),
+        Fail,
+    }
+
+    fn ok_out(stdout: String) -> ScriptedOutcome {
+        ScriptedOutcome::Ok {
+            exit_code: 0,
+            stdout,
+            stderr: String::new(),
+        }
+    }
+
+    fn fail_out() -> ScriptedOutcome {
+        ScriptedOutcome::Ok {
+            exit_code: 1,
+            stdout: String::new(),
+            stderr: String::new(),
+        }
+    }
+
+    /// Push the correct verification outputs,
+    /// except for the first table lookup, which
+    /// follows `first`.
+    fn push_verify_matches(
+        control: &mut FakeDockerControl,
+        set: &render::RenderedSet,
+        state: &crate::apply::plan::StateSet,
+        first: FirstEntry,
+    ) {
+        // CheckConfig
+        control.push_script_match(ScriptMatch::CheckConfig, ok_out(String::new()));
+        // ListDkimDomains: the domains of the new state.
+        let domains: Vec<String> = state
+            .mail
+            .domains
+            .iter()
+            .map(|d| d.domain.clone())
+            .collect();
+        control.push_script_match(ScriptMatch::ListDkimDomains, ok_out(domains.join("\n")));
+        // The table lookups of the key/value texthash
+        // tables (in file order, key order).
+        let mut first_entry = true;
+        for file in &set.files {
+            if !is_texthash_file(&file.path) {
+                continue;
+            }
+            for (key, value) in table_entries(&file.content) {
+                let file_spec = format!("texthash:/config/{}", file.path);
+                let outcome = if first_entry {
+                    first_entry = false;
+                    match &first {
+                        FirstEntry::Correct => ok_out(value.clone()),
+                        FirstEntry::Wrong(w) => ok_out(w.clone()),
+                        FirstEntry::Fail => fail_out(),
+                    }
+                } else {
+                    ok_out(value.clone())
+                };
+                control.push_script_match(
+                    ScriptMatch::QueryTable {
+                        key: key.clone(),
+                        file: file_spec,
+                    },
+                    outcome,
+                );
+            }
+        }
+        // The user lookups (one per mailbox).
+        for domain in &state.mail.domains {
+            for mailbox in &domain.mailboxes {
+                let user = format!("{}@{}", mailbox.local_part, domain.domain);
+                control.push_script_match(ScriptMatch::LookUpUser { user }, ok_out(String::new()));
+            }
+        }
     }
 
     #[test]
@@ -247,6 +321,61 @@ mod tests {
             stdout: String::new(),
             stderr: String::new(),
         });
+        let result = verify(&mut control, &set, &state).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn verify_passes_when_all_checks_answer_correctly() {
+        let set = base_set();
+        let state = base_state();
+        let mut control = FakeDockerControl::new();
+        push_verify_matches(&mut control, &set, &state, FirstEntry::Correct);
+        let result = verify(&mut control, &set, &state).await;
+        assert_eq!(result, Ok(()));
+    }
+
+    #[tokio::test]
+    async fn verify_fails_when_a_lookup_answer_is_wrong() {
+        let set = base_set();
+        let state = base_state();
+        let mut control = FakeDockerControl::new();
+        push_verify_matches(
+            &mut control,
+            &set,
+            &state,
+            FirstEntry::Wrong("wrong value".to_string()),
+        );
+        let result = verify(&mut control, &set, &state).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn verify_fails_when_a_lookup_answer_is_missing() {
+        let set = base_set();
+        let state = base_state();
+        let mut control = FakeDockerControl::new();
+        push_verify_matches(&mut control, &set, &state, FirstEntry::Fail);
+        let result = verify(&mut control, &set, &state).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn verify_fails_when_the_signer_lists_an_extra_domain() {
+        let set = base_set();
+        let state = base_state();
+        let mut control = FakeDockerControl::new();
+        // Correct CheckConfig.
+        control.push_script_match(ScriptMatch::CheckConfig, ok_out(String::new()));
+        // The signer start-up record lists an extra domain.
+        control.push_script_match(
+            ScriptMatch::ListDkimDomains,
+            ok_out("client.test\nextra.test".to_string()),
+        );
+        // The table lookups and user lookups.
+        push_verify_matches(&mut control, &set, &state, FirstEntry::Correct);
+        // The ListDkimDomains match was pushed before,
+        // so it wins (first matching pattern).
         let result = verify(&mut control, &set, &state).await;
         assert!(result.is_err());
     }

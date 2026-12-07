@@ -1146,11 +1146,25 @@ Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs
   token of a line (a line is `<key> <value>`);
   list-style lines have no lookup value and are not
   checked.
-- The verify module is not yet wired into the apply
-  pipeline: the pipeline tests would have to script
-  the verification command outputs. The wiring
-  comes with the remaining part A work (authentication, batching,
-  deliberate-break tests).
+- A table may repeat a key (the render fixture does,
+  for example `alice@internal.invalid` appears twice
+  in `virtual_mailboxes`). A lookup is by key, so
+  the first entry for a key is the one compared
+  (the postmap lookup answer for a key is the
+  first table entry).
+- Wiring: the verify now runs in the pipeline
+  (step 6.5, after the reloads and before the
+  pending deletions and the commit). A verify
+  failure rolls back (the rollback treats the
+  verify like any other failed step). The
+  pipeline tests script the verification outputs
+  with the pattern-based scripting of the fake
+  control layer (`ScriptMatch`: CheckConfig,
+  ListDkimDomains, QueryTable by key and file,
+  LookUpUser by user) via the test helper
+  `script_verify_outputs`; the tests that count
+  control calls (the reload index) locate the
+  reload by command.
 
 ### 2. Tests
 
@@ -1162,6 +1176,10 @@ Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs
 - `apply::verify::tests::verify_fails_when_the_signer_domain_list_is_wrong`
   (the start-up record does not list the domains
   of the state).
+- The pipeline tests that reach the verify step
+  script its outputs (the `script_verify_outputs`
+  helper); the pipeline tests that count control
+  calls locate the reload by command.
 
 ## Next tickets
 

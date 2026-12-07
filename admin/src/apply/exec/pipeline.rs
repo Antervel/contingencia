@@ -336,6 +336,23 @@ impl Executor {
             }
         }
 
+        // 6.5 Verification (ticket E4-08, part A): the
+        //    structure and the lookup checks of the
+        //    new state against the live services.
+        if let Err(reason) = crate::apply::verify::verify(control, &new_set, &new).await {
+            return self
+                .rollback_after_swap(
+                    control,
+                    old,
+                    &old_set,
+                    change_set,
+                    "verify".to_string(),
+                    reason,
+                    &created_keys,
+                )
+                .await;
+        }
+
         // Pending deletions (ticket E4-08, part C): before
         // the commit, write the list of mailbox data that
         // must be deleted after it.
@@ -726,6 +743,76 @@ fn walk_files(root: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// Script the control-layer outputs of the verification
+/// step (ticket E4-08, part A): CheckConfig, the dkim
+/// domain list, one successful table lookup per key of
+/// the key/value texthash tables, and one successful
+/// user lookup per mailbox, in the order the verify
+/// module consumes them.
+#[cfg(test)]
+fn script_verify_outputs(
+    control: &mut crate::docker::fake::FakeDockerControl,
+    set: &render::RenderedSet,
+    new: &crate::apply::plan::StateSet,
+) {
+    use crate::apply::verify::table_entries;
+    use crate::docker::fake::{ScriptMatch, ScriptedOutcome};
+    // CheckConfig
+    control.push_script_match(
+        ScriptMatch::CheckConfig,
+        ScriptedOutcome::Ok {
+            exit_code: 0,
+            stdout: String::new(),
+            stderr: String::new(),
+        },
+    );
+    // ListDkimDomains: the domains of the new state.
+    let domains: Vec<String> = new.mail.domains.iter().map(|d| d.domain.clone()).collect();
+    let stdout = domains.join("\n");
+    control.push_script_match(
+        ScriptMatch::ListDkimDomains,
+        ScriptedOutcome::Ok {
+            exit_code: 0,
+            stdout,
+            stderr: String::new(),
+        },
+    );
+    // The table lookups of the key/value texthash
+    // tables (in file order, key order).
+    for file in &set.files {
+        if is_texthash_file(&file.path) {
+            for (key, value) in table_entries(&file.content) {
+                let file_spec = format!("texthash:/config/{}", file.path);
+                control.push_script_match(
+                    ScriptMatch::QueryTable {
+                        key: key.clone(),
+                        file: file_spec.clone(),
+                    },
+                    ScriptedOutcome::Ok {
+                        exit_code: 0,
+                        stdout: value,
+                        stderr: String::new(),
+                    },
+                );
+            }
+        }
+    }
+    // The user lookups (one per mailbox).
+    for domain in &new.mail.domains {
+        for mailbox in &domain.mailboxes {
+            let user = format!("{}@{}", mailbox.local_part, domain.domain);
+            control.push_script_match(
+                ScriptMatch::LookUpUser { user },
+                ScriptedOutcome::Ok {
+                    exit_code: 0,
+                    stdout: String::new(),
+                    stderr: String::new(),
+                },
+            );
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -811,6 +898,8 @@ mod tests {
         let executor = Executor::new(dir.clone());
         let mut control = FakeDockerControl::new();
         let new = state_with_carol();
+        let new_set = render::render_set(&new.settings, &new.mail, &[]);
+        script_verify_outputs(&mut control, &new_set, &new);
         let result = executor.apply(&mut control, old, new).await;
         assert_eq!(result, ApplyResult::AppliedAndVerified);
         // The live recipient_bcc contains carol.
@@ -834,9 +923,15 @@ mod tests {
         let executor = Executor::new(count_dir.clone());
         let mut control = FakeDockerControl::new();
         let new = state_with_carol();
+        let new_set = render::render_set(&new.settings, &new.mail, &[]);
+        script_verify_outputs(&mut control, &new_set, &new);
         let result = executor.apply(&mut control, old, new).await;
         assert_eq!(result, ApplyResult::AppliedAndVerified);
-        let reload_index = control.call_count() - 1;
+        let reload_index = control
+            .calls
+            .iter()
+            .rposition(|c| matches!(&c.command, KnownCommand::Reload))
+            .expect("a reload call must happen");
         assert!(reload_index > 0);
 
         // Now a fresh volume with the failure injected at
@@ -955,6 +1050,8 @@ mod tests3 {
             fs::write(&path, &file.content).unwrap();
         }
         let mut count_control = FakeDockerControl::new();
+        let new_set = render::render_set(&new.settings, &new.mail, &[]);
+        script_verify_outputs(&mut count_control, &new_set, &new);
         let count_result = Executor::new(count_dir.clone())
             .apply(&mut count_control, state.clone(), new.clone())
             .await;
@@ -1078,6 +1175,8 @@ mod tests_matrix {
         let new = state_with_carol();
         let executor = Executor::new(count_dir.clone());
         let mut control = FakeDockerControl::new();
+        let new_set = render::render_set(&new.settings, &new.mail, &[]);
+        script_verify_outputs(&mut control, &new_set, &new);
         let result = executor.apply(&mut control, old, new).await;
         assert_eq!(result, ApplyResult::AppliedAndVerified);
         let call_count = control.call_count();
@@ -1152,6 +1251,8 @@ mod tests_progress {
         let executor = Executor::new(dir);
         let mut control = FakeDockerControl::new();
         crate::apply::exec::progress::reset().await;
+        let new_set = render::render_set(&new.settings, &new.mail, &[]);
+        script_verify_outputs(&mut control, &new_set, &new);
         let result = executor.apply(&mut control, state, new).await;
         assert_eq!(result, ApplyResult::AppliedAndVerified);
         let progress = crate::apply::exec::progress::snapshot().await;
@@ -1464,6 +1565,8 @@ mod tests_delete {
         let executor = Executor::new(dir.clone());
         let mut control = FakeDockerControl::new();
         let new = state_without_bob();
+        let new_set = render::render_set(&new.settings, &new.mail, &[]);
+        script_verify_outputs(&mut control, &new_set, &new);
         let result = executor.apply(&mut control, old, new).await;
         assert_eq!(result, ApplyResult::AppliedAndVerified);
         // A DeleteMailbox call was made for bob.
@@ -1491,6 +1594,8 @@ mod tests_delete {
             },
         ));
         let new = state_without_bob();
+        let new_set = render::render_set(&new.settings, &new.mail, &[]);
+        script_verify_outputs(&mut control, &new_set, &new);
         let result = executor.apply(&mut control, old, new).await;
         match result {
             ApplyResult::AppliedWithWarnings { warnings } => {
@@ -1591,6 +1696,8 @@ mod tests_keys {
         let new = state_with_new_domain();
         let executor = Executor::new(root.join("config"));
         let mut control = FakeDockerControl::new();
+        let new_set = render::render_set(&new.settings, &new.mail, &[]);
+        script_verify_outputs(&mut control, &new_set, &new);
         let result = executor.apply(&mut control, old, new).await;
         assert_eq!(result, ApplyResult::AppliedAndVerified);
         // No key generator was run: both keys already
@@ -1610,6 +1717,8 @@ mod tests_keys {
         let new = state_without_domains();
         let executor = Executor::new(root.join("config"));
         let mut control = FakeDockerControl::new();
+        let new_set = render::render_set(&new.settings, &new.mail, &[]);
+        script_verify_outputs(&mut control, &new_set, &new);
         let result = executor.apply(&mut control, old, new).await;
         assert_eq!(result, ApplyResult::AppliedAndVerified);
         // The key folder of client.test is removed.

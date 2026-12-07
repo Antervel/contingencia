@@ -156,8 +156,13 @@ async fn verify_lookups<C: DockerControl>(
 /// The lookup entries of a key/value texthash table:
 /// each line is `<key> <value>`; the lookup key is
 /// the first whitespace-separated token.
-fn table_entries(content: &str) -> Vec<(String, String)> {
+pub(crate) fn table_entries(content: &str) -> Vec<(String, String)> {
+    // A table may repeat a key (the render fixture does);
+    // a lookup is by key, so the first entry for a
+    // key is the one compared (the postmap lookup
+    // answer for a key is the first table entry).
     let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for line in content.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -168,6 +173,9 @@ fn table_entries(content: &str) -> Vec<(String, String)> {
             Some(k) if !k.is_empty() => k.to_string(),
             _ => continue,
         };
+        if !seen.insert(key.clone()) {
+            continue;
+        }
         if let Some(value) = parts.next() {
             out.push((key, value.trim().to_string()));
         }

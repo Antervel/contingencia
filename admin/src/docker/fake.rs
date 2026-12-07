@@ -43,6 +43,65 @@ pub enum ScriptedOutcome {
     Timeout,
 }
 
+/// A pattern for a scripted outcome: match a control
+/// call by its command and, where the command has
+/// several validated values, by one of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScriptMatch {
+    /// The CheckConfig command (postconf -n, mta).
+    CheckConfig,
+    /// The ListDkimDomains command (dkim-list, dkim).
+    ListDkimDomains,
+    /// A QueryTable command (postmap -q) for the given key
+    /// and map file.
+    QueryTable { key: String, file: String },
+    /// A LookUpUser command (doveadm user) for the given user.
+    LookUpUser { user: String },
+}
+
+/// Whether a control call matches the pattern.
+fn script_match_hits(
+    m: &ScriptMatch,
+    service: Service,
+    command: &KnownCommand,
+    _args: &[String],
+) -> bool {
+    match m {
+        ScriptMatch::CheckConfig => matches!(command, KnownCommand::CheckConfig),
+        ScriptMatch::ListDkimDomains => matches!(command, KnownCommand::ListDkimDomains),
+        ScriptMatch::QueryTable { key, file } => match command {
+            KnownCommand::QueryTable { key: k, file: f } => {
+                k == key && f == file && service == Service::Mta
+            }
+            _ => false,
+        },
+        ScriptMatch::LookUpUser { user } => match command {
+            KnownCommand::LookUpUser { user: u, .. } => u == user && service == Service::Imap,
+            _ => false,
+        },
+    }
+}
+
+/// Convert a scripted outcome into the command result.
+fn scripted_outcome_to_result(
+    o: &ScriptedOutcome,
+) -> Result<CommandOutput, crate::docker::error::ControlError> {
+    match o {
+        ScriptedOutcome::Ok {
+            exit_code,
+            stdout,
+            stderr,
+        } => Ok(CommandOutput {
+            exit_code: *exit_code,
+            stdout: stdout.clone(),
+            stderr: stderr.clone(),
+            output_cut: false,
+        }),
+        ScriptedOutcome::Err(err) => Err(err.clone()),
+        ScriptedOutcome::Timeout => Err(crate::docker::error::ControlError::Timeout),
+    }
+}
+
 /// A failure injection rule.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FailureInjection {
@@ -67,6 +126,9 @@ pub struct FakeDockerControl {
     /// The scripted outcomes, one per call (the calls are matched
     /// in order; a call with no scripted outcome gets a success).
     pub script: Vec<ScriptedOutcome>,
+    /// Pattern-scripted outcomes (matched in order; the
+    /// first matching pattern wins).
+    pub script_by_call: Vec<(ScriptMatch, ScriptedOutcome)>,
     /// The failure injection, if any.
     pub failure_injection: Option<FailureInjection>,
     /// The service states.
@@ -79,6 +141,7 @@ impl FakeDockerControl {
         Self {
             calls: Vec::new(),
             script: Vec::new(),
+            script_by_call: Vec::new(),
             failure_injection: None,
             service_states: HashMap::new(),
         }
@@ -93,6 +156,12 @@ impl FakeDockerControl {
     /// first call of a named command).
     pub fn set_failure_injection(&mut self, injection: FailureInjection) {
         self.failure_injection = Some(injection);
+    }
+
+    /// Add a pattern-scripted outcome (matched on the
+    /// call's command and validated values).
+    pub fn push_script_match(&mut self, m: ScriptMatch, o: ScriptedOutcome) {
+        self.script_by_call.push((m, o));
     }
 
     /// The number of recorded calls.
@@ -128,7 +197,7 @@ impl DockerControl for FakeDockerControl {
         self.calls.push(CallRecord {
             service,
             command: command.clone(),
-            args,
+            args: args.clone(),
             stdin_given,
         });
 
@@ -148,23 +217,19 @@ impl DockerControl for FakeDockerControl {
             }
         }
 
+        // Pattern-scripted outcome: the first matching
+        // pattern wins.
+        if let Some((_, o)) = self
+            .script_by_call
+            .iter()
+            .find(|(m, _)| script_match_hits(m, service, &command, &args))
+        {
+            return scripted_outcome_to_result(o);
+        }
         // Scripted outcome for this call.
         let index = self.calls.len() - 1;
         if index < self.script.len() {
-            return match &self.script[index] {
-                ScriptedOutcome::Ok {
-                    exit_code,
-                    stdout,
-                    stderr,
-                } => Ok(CommandOutput {
-                    exit_code: *exit_code,
-                    stdout: stdout.clone(),
-                    stderr: stderr.clone(),
-                    output_cut: false,
-                }),
-                ScriptedOutcome::Err(err) => Err(err.clone()),
-                ScriptedOutcome::Timeout => Err(crate::docker::error::ControlError::Timeout),
-            };
+            return scripted_outcome_to_result(&self.script[index]);
         }
         // Default: success with no output.
         Ok(CommandOutput {

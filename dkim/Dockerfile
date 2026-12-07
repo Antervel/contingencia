@@ -19,7 +19,8 @@ COPY prototype/config/generated/dkim/dkimpy-milter.conf /config/generated/dkim/d
 COPY prototype/config/dkim/rsyslog.conf /etc/rsyslog.conf
 
 COPY dkim/entrypoint.sh /usr/local/bin/dkim-entrypoint
-RUN chmod +x /usr/local/bin/dkim-entrypoint
+COPY dkim/dkim-list /usr/local/bin/dkim-list
+RUN chmod +x /usr/local/bin/dkim-entrypoint /usr/local/bin/dkim-list
 
 # Runtime directory for the milter pid file (created by the milter if absent).
 RUN mkdir -p /run/dkimpy-milter

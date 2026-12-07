@@ -1,0 +1,49 @@
+#!/usr/bin/python3
+# dkim-list: print the signing domains of the dkimpy milter.
+#
+# The domains are read from the KeyTable of the milter
+# configuration (the path is taken from the milter
+# configuration, /config/generated/dkim/dkimpy-milter.conf;
+# the default is /config/generated/dkim/keytable).
+# The output is one domain per line, sorted.
+
+import re
+import sys
+
+CONF_PATH = "/config/generated/dkim/dkimpy-milter.conf"
+DEFAULT_KEYTABLE = "/config/generated/dkim/keytable"
+
+
+def keytable_path():
+    try:
+        with open(CONF_PATH) as f:
+            for line in f:
+                match = re.match(r"^KeyTable\s+(\S+)", line.strip())
+                if match:
+                    return match.group(1)
+    except OSError:
+        pass
+    return DEFAULT_KEYTABLE
+
+
+def main():
+    path = keytable_path()
+    domains = set()
+    try:
+        with open(path) as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                fields = line.split()
+                if len(fields) >= 2:
+                    domains.add(fields[1].split(":")[0])
+    except OSError as e:
+        print(f"dkim-list: cannot read {path}: {e}", file=sys.stderr)
+        sys.exit(1)
+    for domain in sorted(domains):
+        print(domain)
+
+
+if __name__ == "__main__":
+    main()

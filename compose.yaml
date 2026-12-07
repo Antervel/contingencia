@@ -127,7 +127,7 @@ services:
       - ./prototype/config:/config
       - ./prototype/keys:/keys:ro
     healthcheck:
-      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1:8892'"]
+      test: ["CMD-SHELL", "test -s /run/dkimpy-milter/dkimpy-milter.pid"]
       interval: 10s
       timeout: 5s
       retries: 3

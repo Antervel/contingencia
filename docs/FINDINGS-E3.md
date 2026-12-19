@@ -767,6 +767,6 @@ larger than ~1 MB body would be refused by the terminator before reaching PHP/Ro
 
 - E2-13 epic closed with GO; Epic 3 tickets E3-01 … E3-12 implemented.
 - E3-13: Findings report and go/no-go (closing ticket of Epic 3) — completed except final clean-checkout
-  run, technical.md/PRD updates, `epic-4-admin/INPUTS.md` and the `e3-complete` tag.
+  run, technical.md/PRD updates, `sdlc/components/admin/INPUTS.md` (moved from `epic-4-admin/`) and the `e3-complete` tag.
 - Next: close out E3-13 (findings finalization, technical.md updates, PRD touches, INPUTS.md, GO
   decision, clean-checkout run, tag `e3-complete`), then continue into Epic 4."

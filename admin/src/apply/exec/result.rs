@@ -36,6 +36,11 @@ pub enum ApplyResult {
     /// The apply was refused (another apply is running, or a
     /// precondition failed).
     Refused { reason: String },
+    /// The apply stopped at a step boundary (the service is stopping,
+    /// or a test killed it there): nothing was rolled back, and the
+    /// journal tells the reconcile at the next start what to finish or
+    /// undo (ticket E4-09).
+    Interrupted { step: String },
 }
 
 impl ApplyResult {
@@ -75,6 +80,7 @@ impl fmt::Display for ApplyResult {
                 )
             }
             ApplyResult::Refused { reason } => write!(f, "Refused ({reason})"),
+            ApplyResult::Interrupted { step } => write!(f, "Interrupted at {step}"),
         }
     }
 }

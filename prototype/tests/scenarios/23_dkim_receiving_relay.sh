@@ -27,16 +27,16 @@ fi
 
 echo "--- 23 (E2-07): port 25 relay of sender-signed message -> signature verifies after relay"
 
-printf 'From: alice@client.test\r\nTo: friend@outside.test\r\nSubject: E2-07 sender-signed\r\nDate: Fri, 27 Nov 2026 09:00:00 +0000\r\nMessage-ID: <scenario-E2-07-sender-signed@client.test>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nhello sender-signed\r\n' > /tmp/opencode/E2-07-plain.eml
+printf 'From: alice@client.test\r\nTo: friend@outside.test\r\nSubject: E2-07 sender-signed\r\nDate: Fri, 27 Nov 2026 09:00:00 +0000\r\nMessage-ID: <scenario-E2-07-sender-signed@client.test>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nhello sender-signed\r\n' > $TESTS_TMP/E2-07-plain.eml
 
 E2_07_VERIFY_CID=$(docker compose -f "$COMPOSE_FILE" --profile test ps -q verify)
-docker cp /tmp/opencode/E2-07-plain.eml "$E2_07_VERIFY_CID":/tmp/E2-07-plain.eml
+docker cp $TESTS_TMP/E2-07-plain.eml "$E2_07_VERIFY_CID":/tmp/E2-07-plain.eml
 docker compose -f "$COMPOSE_FILE" --profile test exec -T verify python3 /verify/sign_msg.py /tmp/E2-07-plain.eml /tmp/E2-07-signed-by-sender.eml --domain client.test --selector backup --key /keys/client.test/client.test.key
-docker cp "$E2_07_VERIFY_CID":/tmp/E2-07-signed-by-sender.eml /tmp/opencode/E2-07-signed-by-sender.eml
+docker cp "$E2_07_VERIFY_CID":/tmp/E2-07-signed-by-sender.eml $TESTS_TMP/E2-07-signed-by-sender.eml
 
 sh "$SCRIPT_DIR/sink.sh" clear >/dev/null 2>&1
 
-python3 "$SCRIPT_DIR/smtp_send.py" --server 127.0.0.1:2525 --raw /tmp/opencode/E2-07-signed-by-sender.eml --from alice@client.test --to friend@outside.test
+python3 "$SCRIPT_DIR/smtp_send.py" --server 127.0.0.1:2525 --raw $TESTS_TMP/E2-07-signed-by-sender.eml --from alice@client.test --to friend@outside.test
 
 if wait_for_sink 1 90; then
     pass "23 (E2-07): sender-signed message delivered to sink via port 25"

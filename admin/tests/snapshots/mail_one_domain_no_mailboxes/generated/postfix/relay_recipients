@@ -1,0 +1,7 @@
+# Relay recipient policy (ticket E1-10, EPIC FR-3).
+#
+# The recipients accepted for the relay domains: `@<domain> OK` accepts any
+# address of the domain (the accept-any policy, or a catch-all domain);
+# `<address> OK` accepts a listed mailbox.
+
+@client.test OK

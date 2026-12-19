@@ -9,7 +9,7 @@
 # Requires: curl, a running stack (terminator + webmail healthy), RC_USER/RC_PASS.
 
 WEB="${WEB:-https://localhost:8443}"
-JAR="${JAR:-/tmp/opencode/webmail-jar.txt}"
+JAR="${JAR:-$TESTS_TMP/webmail-jar.txt}"
 TOKEN=""
 CID=""
 
@@ -32,7 +32,7 @@ web_compose_id() { # create a new compose session; sets CID
 web_send() { # <from> <to> <subject> <message> [extra fields...]
     from="$1"; to="$2"; subj="$3"; body="$4"
     shift 4
-    : > /tmp/opencode/webmail-last-request.txt
+    : > $TESTS_TMP/webmail-last-request.txt
     {
         echo "_token=$TOKEN"
         echo "_task=mail"
@@ -43,8 +43,8 @@ web_send() { # <from> <to> <subject> <message> [extra fields...]
         echo "_subject=$subj"
         echo "_message=$body"
         for e in "$@"; do echo "$e"; done
-    } > /tmp/opencode/webmail-last-request.txt
-    curl -sk -b "$JAR" -c "$JAR" -o /tmp/opencode/webmail-send-response.html -w 'SEND_HTTP=%{http_code}\n' \
+    } > $TESTS_TMP/webmail-last-request.txt
+    curl -sk -b "$JAR" -c "$JAR" -o $TESTS_TMP/webmail-send-response.html -w 'SEND_HTTP=%{http_code}\n' \
         -X POST "$WEB/?_task=mail&_action=send&_id=${CID}&_token=${TOKEN}" \
         --data-urlencode "_token=${TOKEN}" \
         --data-urlencode "_task=mail" \
@@ -58,5 +58,5 @@ web_send() { # <from> <to> <subject> <message> [extra fields...]
 
 web_send_report() { # print a concise error/success summary of the last response
     echo "--- SEND RESPONSE ---"
-    grep -o -i -E "Message sent successfully|display_message|sent_successfully|SEND_FAILED|sendingfailed|no sender|emailformaterror|toomanyrecipients|senttooquickly|not authorized|not allowed|failed|Invalid|invalid|rate|denied|rejected|error|success" /tmp/opencode/webmail-send-response.html | sort -u | head -25
+    grep -o -i -E "Message sent successfully|display_message|sent_successfully|SEND_FAILED|sendingfailed|no sender|emailformaterror|toomanyrecipients|senttooquickly|not authorized|not allowed|failed|Invalid|invalid|rate|denied|rejected|error|success" $TESTS_TMP/webmail-send-response.html | sort -u | head -25
 }

@@ -11,6 +11,7 @@ futures-util = "0.3"
 fs4 = "1"
 axum = { version = "0.7", features = ["json"] }
 argon2 = "0.6"
+askama = { version = "0.12", default-features = false }
 bollard = "0.16"
 rand = "0.8"
 serde = { version = "1.0", features = ["derive"] }
@@ -21,3 +22,13 @@ tokio = { version = "1.38", features = ["rt-multi-thread", "macros", "signal", "
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 zeroize = "1"
+
+[dev-dependencies]
+# The web tests call the router in-process (ServiceExt::oneshot).
+tower = { version = "0.5", features = ["util"] }
+
+[features]
+# Test-only build (ticket E4-09, part D): step boundaries can make the
+# process exit at once, as if killed (CONTINGENCY_FAILPOINT). Never in a
+# production image; CI checks the release binary does not contain it.
+failpoints = []

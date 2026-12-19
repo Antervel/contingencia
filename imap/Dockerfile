@@ -29,7 +29,10 @@ RUN groupadd --system --gid 9999 contingency \
 # Fixed helper for deleting one mailbox directory (Epic 4, ticket E4-05,
 # step 4). It takes a domain and a local part and validates them itself.
 COPY imap/helper/delete-mailbox /usr/local/bin/delete-mailbox
-RUN chmod +x /usr/local/bin/delete-mailbox
+# Fixed helper listing the mailbox directories (Epic 4, ticket E4-09): the
+# admin service reports orphaned mail data from it, never deletes it.
+COPY imap/helper/list-mailboxes /usr/local/bin/list-mailboxes
+RUN chmod +x /usr/local/bin/delete-mailbox /usr/local/bin/list-mailboxes
 
 EXPOSE 143
 

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}{{ heading }}{% endblock %}
+{% block content %}
+<h1>{{ heading }}</h1>
+<p>{{ explanation }}</p>
+{% if !code.is_empty() %}
+<p>If this keeps happening, give this error code to whoever looks after the appliance:
+<span class="code">{{ code }}</span>. The same code is in the service log with the details.</p>
+{% endif %}
+<p><a href="/">Back to the start page</a></p>
+{% endblock %}

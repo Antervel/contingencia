@@ -49,9 +49,9 @@ None of these ports are published to the host.
 
 ### 3.1 Receiving and copying (`mta`)
 
-- **Relay domains.** The client's domains are Postfix `relay_domains`. A generated transport map routes each of them to `main` directly (`[main-host]:25`), without an MX lookup, so mail can never loop back to the appliance.
+- **Relay domains.** The client's domains are Postfix `relay_domains`. A generated transport map routes each of them to `main` directly (`[main-host]:25`), without an MX lookup, so mail can never loop back to the appliance. The generated table holds `<domain> OK` lines (a `texthash:` table ignores a line without a value). Only the loopback is a trusted network (`mynetworks = 127.0.0.0/8`): Postfix's default trusts the container network, which includes the Docker gateway published ports arrive from (Epic 4).
 - **Queue lifetime.** `maximal_queue_lifetime` is set from the settings file, with a default of **100 days**. `bounce_queue_lifetime` is set to the same value, so a message that cannot be delivered for 100 days bounces only after that. The queue volume must be sized for a long outage.
-- **Recipient policy.** "Accept any address" leaves relay recipients open. "Listed only" adds a generated `relay_recipient_maps` file.
+- **Recipient policy.** Both policies are the content of the generated `relay_recipient_maps` table: "accept any address" is `@<domain> OK` for every domain; "listed only" is `<address> OK` per mailbox and `@<domain> OK` per catch-all domain (Epic 4).
 - **Copy rule.** `recipient_bcc_maps` is a generated map: `a@something.com` → `a^something.com@L`. For a catch-all domain, an entry `@something.com` → `_catchall^something.com@L`. Postfix tries the full address before the `@domain` form, so known addresses do not also land in the catch-all **(verify)**. Copies are made for relayed mail as well as local mail **(verify)**.
 - **Internal domain `L`.** Its name is chosen **at install time** (see 4.3) and is fixed afterwards. It is a Postfix `virtual_mailbox_domains` entry delivered over LMTP to `imap`. The generated `virtual_mailbox_maps` lists every `a^something.com@L`. `L` uses a never-routed name such as one ending in `.invalid` **(verify Postfix accepts it)**.
 - **Table format.** Generated tables use Postfix's `texthash:` type, which reads the plain text file directly, so no `postmap` step is needed. A change then needs at most a `postfix reload` **(verify)**.
@@ -148,16 +148,17 @@ Every change in the interface (and every bulk edit) runs the same pipeline:
    - `mta`: relay domains, transport map, recipient maps, copy map, virtual mailbox map, sender-login map
    - `imap`: passwd-file
    - `dkim`: signing and key tables (rendered into the staging area of the keys volume)
-4. **Pre-check in the real containers:** run lookups against the staged files inside `mta` (for example, query the copy map for a known address) to confirm they parse.
-5. Snapshot the live generated files as "previous", then move the staged files into place and write the new state file atomically.
+4. **Pre-check in the real containers:** look up every key of every staged table inside `mta` (one `postmap -q -` per table, the keys on standard input) to confirm they parse, and check that the users of the live user file exist in `imap`.
+5. Snapshot the live generated files as "previous", then move the staged files into place.
 6. **Reload:** `postfix reload` in `mta`, `doveadm reload` in `imap`, restart of `dkim` (only if keys or tables changed). DKIM ordering rules (E2-09): for a **domain/key add**, first store the key and write the signer tables, then restart `dkim` until it is healthy and verified, and only then apply the mailbox/sender-submission changes; for a **domain/key remove**, the reverse order (mailbox/sender changes first, signer entry and key last).
-7. **Verify the change worked**, by running commands inside the containers:
-   - `postfix check` in `mta`
-   - a lookup in the copy map and the virtual mailbox map for every address that changed
-   - `doveadm user` for both names of every changed mailbox
-   - for every new or changed password, `doveadm auth test` against `imap`
-   - `dkim` reports healthy after its restart; for a new or changed domain, an end-to-end signing probe through port 587 plus a signature verification with the independent verifier (E2-09)
-8. If any verification fails: restore the "previous" files, reload again, and show the error. If all pass, release the lock and report success.
+7. **Verify the change worked**, by running commands inside the containers (E4-08):
+   - the services are healthy; the mail server's configuration check passes; the mail server's log shows a reload since the apply began (`postmap -q` reads the files on disk, so the lookups alone cannot show a missed reload); the signer's start-up record (the key table it loaded) lists exactly the signing domains
+   - every key of every table answers its exact value, and every removed key answers nothing (batched lookups)
+   - every user answers its exact home (`doveadm user -f home`, batched), and every removed user answers nothing
+   - the passwords set by the request log in (`doveadm auth test`, password on standard input: all up to 20, a sample of 20 above), their delivery names do not, and removed mailboxes do not; the coverage is shown with the result
+8. If any verification fails: restore the "previous" files, reload and restart again, verify the previous state, and show the error. If all pass, write the pending deletions, then commit: stage the new state files, journal "commit-begin", rename them into place, journal "commit". Then delete the pending mail data and the removed keys, release the lock and report success.
+
+Every step is recorded in a write-ahead journal (`docs/JOURNAL.md`) before it runs. On every start, before the interface accepts a change, a **reconcile** renders the files from the state file and makes the live files and services match it through the same steps, finishing an interrupted commit from the staged state files and the pending deletions (E4-09). A periodic drift check compares the live files and services with the state without writing anything. SIGTERM stops an apply at its next step boundary; the reconcile at the next start completes the work.
 
 The pipeline is idempotent, which gives FR-12 for free.
 

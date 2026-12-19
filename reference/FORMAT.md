@@ -61,11 +61,11 @@ line, then its data lines (if any). The header comment blocks are exactly:
 ### `generated/postfix/relay_recipients`
 
 ```
-# Relay recipient policy for the prototype (ticket E1-10).
+# Relay recipient policy (ticket E1-10, EPIC FR-3).
 #
-# Addresses allowed to relay mail while the "listed addresses only" policy is
-# active (EPIC FR-3). In accept-any mode this table is not used and the relay
-# domains are sufficient.
+# The recipients accepted for the relay domains: `@<domain> OK` accepts any
+# address of the domain (the accept-any policy, or a catch-all domain);
+# `<address> OK` accepts a listed mailbox.
 ```
 
 ### `generated/postfix/sender_login`
@@ -147,8 +147,9 @@ SigningTable /config/generated/dkim/signingtable
 ### `generated/postfix/relay_domains`
 
 - Header comment: as specified in the "Header comments (exact text)" section.
-- Line format: one relay domain per line, bare key, no value, single entry per
-  line, no quoting.
+- Line format: `<domain> OK`, single space separator. (Changed in Epic 4: the lines
+  were bare domains, which a `texthash:` table ignores, so no domain was a relay
+  domain.)
 - Ordering: relay domains sorted by domain, byte-wise ascending.
 
 ### `generated/postfix/transport`
@@ -186,8 +187,13 @@ SigningTable /config/generated/dkim/signingtable
 ### `generated/postfix/relay_recipients`
 
 - Header comment: as specified in the "Header comments (exact text)" section.
-- Line format: bare address per line (listed-recipient policy entries).
-- Ordering: sorted by address, byte-wise ascending.
+- Line format: `<key> OK`, single space separator (PRD FR-3). Accept-any policy:
+  `@<domain> OK` for every enabled domain. Listed-only policy: `<mailbox>@<domain> OK`
+  per mailbox (not the catch-all mailbox) and `@<domain> OK` for each catch-all
+  domain, which accepts any address. (Changed in Epic 4: the lines were bare
+  addresses, which a `texthash:` table ignores, and the accept-any policy had no
+  form in the table.)
+- Ordering: sorted by key, byte-wise ascending.
 
 ### `generated/postfix/sender_login`
 

@@ -2,11 +2,12 @@
 
 use crate::apply::exec::lock;
 use crate::apply::exec::result::ApplyResult;
+use crate::apply::journal::{self, Event, Journal};
 use crate::apply::plan::build_plan;
-use crate::apply::plan::change::ChangeSet;
 use crate::apply::plan::compute_change_set;
-use crate::apply::plan::steps::Action;
+use crate::apply::plan::steps::{Action, Plan};
 use crate::apply::plan::StateSet;
+use crate::apply::verify::Login;
 use crate::docker::error::ControlError;
 use crate::docker::interface::DockerControl;
 use crate::docker::known_commands::KnownCommand;
@@ -14,7 +15,8 @@ use crate::docker::service::Service;
 use crate::render;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
@@ -28,6 +30,11 @@ pub const TOTAL_TIMEOUT: Duration = Duration::from_secs(120);
 /// is healthy again (the signer restart-to-healthy is ~5 s,
 /// E2-08, plus the health check interval).
 pub const RESTART_TIMEOUT: Duration = Duration::from_secs(45);
+
+/// The prefix of a staging folder in the config volume
+/// (`apply-<id>`); a folder left by a dead apply is removed
+/// by the reconcile.
+pub const STAGING_PREFIX: &str = "apply-";
 
 /// A deliberate break for the whole-stack and pipeline tests (ticket
 /// E4-08, step 4): the apply leaves the live system out of line with
@@ -53,7 +60,7 @@ pub enum Break {
 }
 
 /// The apply executor: it runs the pipeline (stage, snapshot,
-/// swap, reloads, commit) against a "config volume"
+/// swap, reloads, verify, commit) against a "config volume"
 /// (a directory that plays the role of the shared volume).
 pub struct Executor {
     pub volume_root: PathBuf,
@@ -64,24 +71,77 @@ pub struct Executor {
     pub keys_dir: PathBuf,
     /// The total time limit of an apply.
     pub total_timeout: Duration,
-    /// The deliberate breaks of a test.
-    #[cfg(test)]
-    pub breaks: Vec<Break>,
     /// The progress this executor publishes (the global one
     /// by default, see `with_progress`).
     pub progress: crate::apply::exec::progress::Handle,
+    /// The journal of the config volume (ticket E4-09, part A).
+    pub journal: Journal,
+    /// Set when the service is asked to stop (SIGTERM): the apply
+    /// stops at its next step boundary and leaves the journal for
+    /// the reconcile at the next start (ticket E4-09, step 12).
+    pub stop: Arc<AtomicBool>,
+    /// The deliberate breaks of a test.
+    #[cfg(test)]
+    pub breaks: Vec<Break>,
+    /// The step boundary at which a test makes the apply stop as if
+    /// the process were killed (ticket E4-09, part D).
+    #[cfg(test)]
+    pub failpoint: Option<String>,
+}
+
+/// The stop flag of the process: set when the service is asked to stop
+/// (SIGTERM); every executor stops its apply at the next step boundary.
+pub fn stop_flag() -> Arc<AtomicBool> {
+    static STOP: std::sync::OnceLock<Arc<AtomicBool>> = std::sync::OnceLock::new();
+    STOP.get_or_init(|| Arc::new(AtomicBool::new(false)))
+        .clone()
+}
+
+/// What an apply or a reconcile makes live (ticket E4-09: a normal
+/// apply and the repair share one code path for staging, swapping,
+/// reloading and verifying).
+pub(crate) struct Job<'a> {
+    /// The identifier of the run (journal, staging folder).
+    pub id: String,
+    /// The generated files that are live now.
+    pub old_set: render::RenderedSet,
+    /// The generated files to make live.
+    pub new_set: render::RenderedSet,
+    /// The plan: its reload, restart and delete-key steps run.
+    pub plan: Plan,
+    /// The state the job makes current: committed by an apply, already
+    /// committed for a reconcile. The deletions never touch a mailbox
+    /// present in it.
+    pub state: &'a StateSet,
+    /// Whether to write `state` as the new state file (an apply).
+    pub commit: bool,
+    /// The mailbox data to delete after the commit.
+    pub pending: Vec<(String, String)>,
+    /// The keys this run created (removed if it rolls back).
+    pub created_keys: Vec<String>,
+    /// The passwords set by the request (tested by login).
+    pub logins: &'a [Login],
+    /// Whether a failure rolls back (an apply) or is reported and
+    /// marks the system inconsistent (a reconcile: never back to a
+    /// half state).
+    pub roll_back: bool,
 }
 
 impl Executor {
     pub fn new(volume_root: PathBuf) -> Self {
         let keys_dir = crate::apply::keys::keys_dir_for(&volume_root);
+        let journal = Journal::new(&volume_root);
         Self {
             volume_root,
             keys_dir,
             total_timeout: TOTAL_TIMEOUT,
             progress: crate::apply::exec::progress::global(),
+            journal,
+            stop: stop_flag(),
             #[cfg(test)]
             breaks: Vec::new(),
+            #[cfg(test)]
+            failpoint: None,
         }
     }
 
@@ -96,6 +156,22 @@ impl Executor {
     pub fn with_progress(mut self, progress: crate::apply::exec::progress::Handle) -> Self {
         self.progress = progress;
         self
+    }
+
+    /// Stop at the next step boundary once the flag is set.
+    pub fn with_stop(mut self, stop: Arc<AtomicBool>) -> Self {
+        self.stop = stop;
+        self
+    }
+
+    /// A new run identifier: unique across restarts (the time and a
+    /// counter), so a staging folder of a dead process is never reused.
+    pub(crate) fn new_id() -> String {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        format!("{secs}-{}", NEXT_ID.fetch_add(1, Ordering::SeqCst))
     }
 
     /// Run the pipeline for the change from `old` to `new`, with no
@@ -117,7 +193,7 @@ impl Executor {
         control: &mut C,
         old: StateSet,
         new: StateSet,
-        logins: &[crate::apply::verify::Login],
+        logins: &[Login],
     ) -> ApplyResult {
         // 1. The change set (ticket E4-06) and no-op detection.
         let change_set = match compute_change_set(&old, &new) {
@@ -140,9 +216,10 @@ impl Executor {
                 }
             }
         };
+        let id = Self::new_id();
         let result = match tokio::time::timeout(
             self.total_timeout,
-            self.run_locked(control, old, new, &change_set, logins),
+            self.run_locked(control, &id, old, new, &change_set, logins),
         )
         .await
         {
@@ -151,6 +228,11 @@ impl Executor {
                 reason: "the apply timed out (the total time limit was exceeded)".to_string(),
             },
         };
+        // The result closes the apply's journal record; an interrupted
+        // apply leaves its record open for the reconcile.
+        if !matches!(result, ApplyResult::Interrupted { .. }) {
+            let _ = self.journal.record(&id, Event::End(result.to_string()));
+        }
         drop(lock);
         result
     }
@@ -158,10 +240,11 @@ impl Executor {
     async fn run_locked<C: DockerControl>(
         &self,
         control: &mut C,
+        id: &str,
         old: StateSet,
         new: StateSet,
-        change_set: &ChangeSet,
-        logins: &[crate::apply::verify::Login],
+        change_set: &crate::apply::plan::change::ChangeSet,
+        logins: &[Login],
     ) -> ApplyResult {
         // 0. Resource checks before starting (ticket
         //    E4-07, step 13): every required service must
@@ -169,46 +252,55 @@ impl Executor {
         if let Err(reason) = self.check_resources(control).await {
             return ApplyResult::Refused { reason };
         }
-        // 2.5 The plan (ticket E4-06) and the progress:
-        //    the current step is set to each plan step.
+        // The plan (ticket E4-06) and the progress.
         let plan = build_plan(change_set);
         self.progress.lock().await.begin();
         for step in &plan.steps {
             self.progress.lock().await.set_current(&step.name);
         }
-        // The keys volume of this apply (ticket
-        // E4-08, part B): the key folder of a domain is
-        // <keys_dir>/<domain> in the dedicated keys
-        // volume (technical.md section 4.3).
-        let keys_dir = &self.keys_dir;
-        // The domains whose key this run created (for
-        // the rollback of a key created for an apply
-        // that rolls back).
-        let mut created_keys: Vec<String> = Vec::new();
+        // The journal record of this apply begins (write-ahead):
+        // the state it starts from, the state it aims at, the plan.
+        let summary = crate::apply::plan::summarize(&plan, change_set).human;
+        let _ = self.journal.rotate();
+        if let Err(e) = self.journal.record(
+            id,
+            Event::Begin {
+                old_state: state_id(&old),
+                new_state: state_id(&new),
+                summary,
+            },
+        ) {
+            return ApplyResult::Refused {
+                reason: format!("cannot write the journal: {e}"),
+            };
+        }
 
-        // The live set: the old state with the keys that are
-        // in the keys volume before this run.
+        // The keys volume of this apply (ticket E4-08, part B).
+        let keys_dir = &self.keys_dir;
         let old_keys = crate::apply::keys::signing_keys(&old, keys_dir);
         let old_set = render::render_set(&old.settings, &old.mail, &old_keys);
 
-        // The create-key steps (ticket E4-08, part B):
-        // create the key of a domain that is added by
-        // this change and does not have one yet. A key
-        // is created only when its folder is absent
-        // (idempotence). The keys are created before the
-        // render, because the signer tables list them;
-        // nothing live has changed yet, so a failure only
-        // removes the keys this run created.
+        // The create-key steps (ticket E4-08, part B): the key of a
+        // domain added by this change, only when its folder is absent
+        // (idempotence). The keys are created before the render,
+        // because the signer tables list them; nothing live has
+        // changed yet, so a failure only removes the keys this run
+        // created.
+        let mut created_keys: Vec<String> = Vec::new();
         for step in &plan.steps {
             if let Action::CreateKey = step.action {
                 let domain = step.data.clone();
                 if crate::apply::keys::key_present(keys_dir, &domain) {
                     continue;
                 }
-                match crate::apply::keys::create_key(control, keys_dir, &domain).await {
-                    Ok(()) => {
-                        created_keys.push(domain);
+                if let Some(stopped) = self.boundary(id, &step.name) {
+                    for k in &created_keys {
+                        let _ = crate::apply::keys::delete_key_folder(keys_dir, k);
                     }
+                    return stopped;
+                }
+                match crate::apply::keys::create_key(control, keys_dir, &domain).await {
+                    Ok(()) => created_keys.push(domain),
                     Err(e) => {
                         for k in &created_keys {
                             let _ = crate::apply::keys::delete_key_folder(keys_dir, k);
@@ -218,45 +310,75 @@ impl Executor {
                             .await
                             .fail(&format!("create-key:{domain}"), &e);
                         return ApplyResult::FailedAndRolledBack {
-                            failing_step: format!("create-key:{}", domain),
+                            failing_step: format!("create-key:{domain}"),
                             error: e,
                         };
                     }
                 }
+                self.end(id, &step.name);
             }
         }
 
-        // The new set: the new state with the keys of the
-        // keys volume (including the ones just created).
+        // The new set: the new state with the keys of the keys
+        // volume (including the ones just created).
         let new_keys = crate::apply::keys::signing_keys(&new, keys_dir);
         let new_set = render::render_set(&new.settings, &new.mail, &new_keys);
+        let pending: Vec<(String, String)> = plan
+            .steps
+            .iter()
+            .filter(|s| matches!(s.action, Action::DeleteMailboxData))
+            .filter_map(|s| crate::apply::delete::parse_line(&s.data))
+            .collect();
+        let job = Job {
+            id: id.to_string(),
+            old_set,
+            new_set,
+            plan,
+            state: &new,
+            commit: true,
+            pending,
+            created_keys,
+            logins,
+            roll_back: true,
+        };
+        self.execute(control, job).await
+    }
 
-        // 2.6 Resource check (ticket E4-07, step 13): the
-        //    staging and the previous snapshot need disk
-        //    space in the config volume.
-        let required: u64 = new_set
+    /// Run a job: stage, pre-check, snapshot, swap, reload, verify,
+    /// commit (an apply), delete. Shared by the apply and the
+    /// reconcile (ticket E4-09).
+    pub(crate) async fn execute<C: DockerControl>(
+        &self,
+        control: &mut C,
+        job: Job<'_>,
+    ) -> ApplyResult {
+        let id = job.id.as_str();
+        let keys_dir = &self.keys_dir;
+
+        // Resource check (ticket E4-07, step 13): the staging and the
+        // previous snapshot need disk space in the config volume.
+        let required: u64 = job
+            .new_set
             .files
             .iter()
+            .chain(&job.old_set.files)
             .map(|f| f.content.len() as u64)
-            .sum::<u64>()
-            + old_set
-                .files
-                .iter()
-                .map(|f| f.content.len() as u64)
-                .sum::<u64>();
+            .sum();
         if let Err(reason) = check_disk_space(&self.volume_root, required) {
-            for k in &created_keys {
+            for k in &job.created_keys {
                 let _ = crate::apply::keys::delete_key_folder(keys_dir, k);
             }
             return ApplyResult::Refused { reason };
         }
 
-        // 3. Stage the new generated set in a staging folder
-        //    named by a unique apply identifier.
-        let staging_id = NEXT_ID.fetch_add(1, Ordering::SeqCst);
-        let staging_rel = format!("apply-{}", staging_id);
+        // 3. Stage the new generated set, and the new state files of
+        //    an apply, in the staging folder of this run.
+        if let Some(stopped) = self.boundary(id, "stage") {
+            return stopped;
+        }
+        let staging_rel = format!("{STAGING_PREFIX}{id}");
         let staging_dir = self.volume_root.join(&staging_rel);
-        for file in &new_set.files {
+        for file in &job.new_set.files {
             if let Err(e) = write_file(&staging_dir, &file.path, &file.content, file.mode) {
                 return ApplyResult::FailedAndRollbackFailed {
                     failing_step: format!("stage:{}", file.path),
@@ -264,17 +386,25 @@ impl Executor {
                 };
             }
         }
+        if job.commit {
+            if let Err(e) = stage_state(&staging_dir, job.state) {
+                return ApplyResult::FailedAndRollbackFailed {
+                    failing_step: "stage:state".to_string(),
+                    error: e,
+                };
+            }
+        }
+        self.end(id, "stage");
 
-        // 4. Pre-check: run the pre-check commands of the
-        //    apply sequence table against the staged files
-        //    in the containers that read them (for example,
-        //    look up the known keys in the staged tables
-        //    through the mail server's own lookup tool). A
-        //    staged file that cannot be read stops the
-        //    pipeline before anything live changed.
-        if let Err(reason) = precheck(control, &new_set, &old, &staging_rel).await {
+        // 4. Pre-check: the staged tables are readable by the mail
+        //    server's own lookup tool, and the users of the live set
+        //    exist. A failure stops before anything live changed.
+        if let Some(stopped) = self.boundary(id, "precheck") {
+            return stopped;
+        }
+        if let Err(reason) = precheck(control, &job.new_set, &job.old_set, &staging_rel).await {
             let _ = fs::remove_dir_all(&staging_dir);
-            for k in &created_keys {
+            for k in &job.created_keys {
                 let _ = crate::apply::keys::delete_key_folder(keys_dir, k);
             }
             return ApplyResult::FailedAndRollbackFailed {
@@ -282,282 +412,223 @@ impl Executor {
                 error: reason,
             };
         }
+        self.end(id, "precheck");
 
-        // 5. Snapshot the live files (the old rendered set)
-        //    into the previous folder, before any swap.
+        // 5. Snapshot the live files into the previous folder,
+        //    before any swap.
+        if let Some(stopped) = self.boundary(id, "snapshot") {
+            return stopped;
+        }
         let previous_dir = self.volume_root.join("previous");
-        for file in &old_set.files {
+        let _ = fs::remove_dir_all(&previous_dir);
+        for file in &job.old_set.files {
             let src = self.volume_root.join(&file.path);
             if !src.exists() {
-                return ApplyResult::FailedAndRollbackFailed {
-                    failing_step: format!("snapshot:{}", file.path),
-                    error: "live file missing".to_string(),
-                };
+                // A reconcile may find a file missing (drift): there
+                // is nothing to snapshot for it.
+                if job.roll_back {
+                    return ApplyResult::FailedAndRollbackFailed {
+                        failing_step: format!("snapshot:{}", file.path),
+                        error: "live file missing".to_string(),
+                    };
+                }
+                continue;
             }
-            if let Err(e) = copy_file(&src, &previous_dir.join(&file.path)) {
+            let dst = previous_dir.join(&file.path);
+            let copied = copy_file(&src, &dst).and_then(|()| {
+                if fs::read(&src)? == fs::read(&dst)? {
+                    Ok(())
+                } else {
+                    Err(std::io::Error::other("snapshot copy differs"))
+                }
+            });
+            if let Err(e) = copied {
                 return ApplyResult::FailedAndRollbackFailed {
                     failing_step: format!("snapshot:{}", file.path),
                     error: format!("{e:?}"),
                 };
             }
-            // Verify the copy (compare the checksums).
-            if let (Ok(a), Ok(b)) = (fs::read(&src), fs::read(previous_dir.join(&file.path))) {
-                if a != b {
-                    return ApplyResult::FailedAndRollbackFailed {
-                        failing_step: format!("snapshot:{}", file.path),
-                        error: "snapshot copy differs".to_string(),
-                    };
-                }
-            }
         }
+        self.end(id, "snapshot");
 
-        // 5. Swap: move each staged file into its live place
-        //    with an atomic rename.
-        for file in &new_set.files {
+        // 5. Swap: move each staged file into its live place with an
+        //    atomic rename, then remove the files the new set does
+        //    not have.
+        for file in &job.new_set.files {
+            let step = format!("swap:{}", file.path);
+            if let Some(stopped) = self.boundary(id, &step) {
+                return stopped;
+            }
             let src = staging_dir.join(&file.path);
             let dst = self.volume_root.join(&file.path);
-            if let Some(parent) = dst.parent() {
-                if let Err(e) = fs::create_dir_all(parent) {
-                    return self
-                        .rollback_after_swap(
-                            control,
-                            old,
-                            &old_set,
-                            &new_set,
-                            change_set,
-                            format!("swap:{}", file.path),
-                            format!("{e:?}"),
-                            &created_keys,
-                        )
-                        .await;
-                }
-            }
-            if let Err(e) = fs::rename(&src, &dst) {
-                return self
-                    .rollback_after_swap(
-                        control,
-                        old,
-                        &old_set,
-                        &new_set,
-                        change_set,
-                        format!("swap:{}", file.path),
-                        format!("{e:?}"),
-                        &created_keys,
-                    )
-                    .await;
+            let moved = match dst.parent() {
+                Some(parent) => fs::create_dir_all(parent).and_then(|()| fs::rename(&src, &dst)),
+                None => fs::rename(&src, &dst),
+            };
+            if let Err(e) = moved {
+                return self.fail(control, &job, step, format!("{e:?}")).await;
             }
         }
-        // Files that the new state removes.
-        for file in &old_set.files {
-            if !new_set.files.iter().any(|n| n.path == file.path) {
+        for file in &job.old_set.files {
+            if !job.new_set.files.iter().any(|n| n.path == file.path) {
                 let dst = self.volume_root.join(&file.path);
                 if dst.exists() {
                     if let Err(e) = fs::remove_file(&dst) {
-                        return self
-                            .rollback_after_swap(
-                                control,
-                                old,
-                                &old_set,
-                                &new_set,
-                                change_set,
-                                format!("remove:{}", file.path),
-                                format!("{e:?}"),
-                                &created_keys,
-                            )
-                            .await;
+                        let step = format!("remove:{}", file.path);
+                        return self.fail(control, &job, step, format!("{e:?}")).await;
                     }
                 }
             }
         }
-
-        #[cfg(test)]
-        self.apply_file_breaks();
-
-        // 5.5 The write steps are done (the files were
-        //    swapped).
-        for step in &plan.steps {
+        self.end(id, "swap");
+        for step in &job.plan.steps {
             if matches!(step.action, Action::WriteGeneratedFiles) {
                 self.progress.lock().await.complete(&step.name);
             }
         }
+        #[cfg(test)]
+        self.apply_file_breaks();
 
-        // 6. Reload the services in plan order (the reload
-        //    steps of the plan).
-        for step in &plan.steps {
-            if let Action::Reload(service) = step.action {
-                #[cfg(test)]
-                if self.breaks.contains(&Break::SkipMtaReload) {
-                    continue;
-                }
-                // KnownCommand::Reload is the postfix reload
-                // (mta); the dovecot reload has no known
-                // command (recorded question).
-                if service == crate::docker::service::Service::Mta {
-                    let outcome = match run_command_with_timeout(
-                        control,
-                        service,
-                        KnownCommand::Reload,
-                        &[],
-                        KnownCommand::Reload.timeout(),
-                    )
-                    .await
-                    {
-                        Ok(Ok(_)) => None,
-                        Ok(Err(e)) => Some(e),
-                        Err(_) => Some(ControlError::Timeout),
-                    };
-                    if let Some(e) = outcome {
-                        return self
-                            .rollback_after_swap(
-                                control,
-                                old,
-                                &old_set,
-                                &new_set,
-                                change_set,
-                                step.name.clone(),
-                                format!("{e:?}"),
-                                &created_keys,
-                            )
-                            .await;
-                    }
-                }
+        // The time before the reloads: a reload of the mail server must
+        // leave its line in the log after it (seconds, inclusive).
+        let reload_since = journal::unix_now() as i64;
+        // 6. Reload, then restart, the services in plan order.
+        for step in &job.plan.steps {
+            let Action::Reload(service) = step.action else {
+                continue;
+            };
+            #[cfg(test)]
+            if self.breaks.contains(&Break::SkipMtaReload) {
+                continue;
             }
-        }
-
-        // 6.2 Restart the services in plan order (the
-        //    restart steps of the plan: the signer reads its
-        //    tables and keys at start-up only, technical.md
-        //    section 3.4).
-        for step in &plan.steps {
-            if let Action::Restart(service) = step.action {
-                #[cfg(test)]
-                if self.breaks.contains(&Break::SkipSignerRestart) {
-                    continue;
-                }
-                if let Err(e) = control.restart(service, true, RESTART_TIMEOUT).await {
-                    return self
-                        .rollback_after_swap(
-                            control,
-                            old,
-                            &old_set,
-                            &new_set,
-                            change_set,
-                            step.name.clone(),
-                            format!("{e:?}"),
-                            &created_keys,
-                        )
-                        .await;
-                }
+            // KnownCommand::Reload is the postfix reload (mta); the
+            // mailbox server reads its user file at each lookup.
+            if service != Service::Mta {
+                continue;
             }
+            if let Some(stopped) = self.boundary(id, &step.name) {
+                return stopped;
+            }
+            if let Err(e) = reload_mta(control).await {
+                return self
+                    .fail(control, &job, step.name.clone(), format!("{e:?}"))
+                    .await;
+            }
+            self.end(id, &step.name);
         }
-
-        for step in &plan.steps {
+        for step in &job.plan.steps {
+            let Action::Restart(service) = step.action else {
+                continue;
+            };
+            #[cfg(test)]
+            if self.breaks.contains(&Break::SkipSignerRestart) {
+                continue;
+            }
+            if let Some(stopped) = self.boundary(id, &step.name) {
+                return stopped;
+            }
+            if let Err(e) = control.restart(service, true, RESTART_TIMEOUT).await {
+                return self
+                    .fail(control, &job, step.name.clone(), format!("{e:?}"))
+                    .await;
+            }
+            self.end(id, &step.name);
+        }
+        for step in &job.plan.steps {
             if matches!(step.action, Action::Reload(_) | Action::Restart(_)) {
                 self.progress.lock().await.complete(&step.name);
             }
         }
 
-        // 6.5 Verification (ticket E4-08, part A): the
-        //    structure, the lookup and the login checks
-        //    of the new state against the live services.
-        let coverage = match crate::apply::verify::verify(control, &old_set, &new_set, logins).await
-        {
-            Ok(coverage) => coverage,
-            Err(reason) => {
+        // 6.5 Verification (ticket E4-08, part A).
+        if let Some(stopped) = self.boundary(id, "verify") {
+            return stopped;
+        }
+        let mta_reloaded = job
+            .plan
+            .steps
+            .iter()
+            .any(|s| matches!(s.action, Action::Reload(Service::Mta)));
+        if mta_reloaded {
+            if let Err(reason) =
+                crate::apply::verify::verify_mta_reloaded(control, reload_since).await
+            {
+                return self.fail(control, &job, "verify".to_string(), reason).await;
+            }
+        }
+        let coverage =
+            match crate::apply::verify::verify(control, &job.old_set, &job.new_set, job.logins)
+                .await
+            {
+                Ok(coverage) => coverage,
+                Err(reason) => return self.fail(control, &job, "verify".to_string(), reason).await,
+            };
+        self.end(id, "verify");
+
+        // 7. The pending deletions, then the commit (an apply only).
+        if job.commit {
+            if let Some(stopped) = self.boundary(id, "pending") {
+                return stopped;
+            }
+            if let Err(e) = crate::apply::delete::write_pending(&self.volume_root, &job.pending) {
                 return self
-                    .rollback_after_swap(
+                    .fail(
                         control,
-                        old,
-                        &old_set,
-                        &new_set,
-                        change_set,
-                        "verify".to_string(),
-                        reason,
-                        &created_keys,
+                        &job,
+                        "pending-deletions".to_string(),
+                        format!("{e:?}"),
                     )
                     .await;
             }
-        };
+            let _ = self.journal.record(id, Event::Pending(job.pending.len()));
+            self.end(id, "pending");
 
-        // Pending deletions (ticket E4-08, part C): before
-        // the commit, write the list of mailbox data that
-        // must be deleted after it.
-        let pending: Vec<(String, String)> = plan
-            .steps
-            .iter()
-            .filter(|s| matches!(s.action, Action::DeleteMailboxData))
-            .filter_map(|s| crate::apply::delete::parse_line(&s.data))
-            .collect();
-        if let Err(e) = crate::apply::delete::write_pending(&self.volume_root, &pending) {
-            return self
-                .rollback_after_swap(
-                    control,
-                    old,
-                    &old_set,
-                    &new_set,
-                    change_set,
-                    "pending-deletions".to_string(),
-                    format!("{e:?}"),
-                    &created_keys,
-                )
-                .await;
+            let new_id = state_id(job.state);
+            if let Some(stopped) = self.boundary(id, "commit") {
+                return stopped;
+            }
+            if let Err(e) = self.journal.record(id, Event::CommitBegin(new_id.clone())) {
+                return self
+                    .fail(control, &job, "commit".to_string(), format!("{e}"))
+                    .await;
+            }
+            match self.commit_staged_state(id, &staging_dir) {
+                Ok(None) => {}
+                Ok(Some(stopped)) => return stopped,
+                Err(e) => return self.fail(control, &job, "commit".to_string(), e).await,
+            }
+            let _ = self.journal.record(id, Event::Commit(new_id));
+            self.progress.lock().await.complete("commit");
         }
 
-        // 7. Commit: write the new state file (the commit
-        //    point). This is the only place the state file is
-        //    written.
-        let settings_path = self.volume_root.join("settings.toml");
-        let mail_path = self.volume_root.join("mail.toml");
-        if let Err(e) = new.settings.write_file(&settings_path) {
-            return self
-                .rollback_after_swap(
-                    control,
-                    old,
-                    &old_set,
-                    &new_set,
-                    change_set,
-                    "commit".to_string(),
-                    format!("{e:?}"),
-                    &created_keys,
-                )
-                .await;
-        }
-        if let Err(e) = new.mail.write_file(&mail_path, &new.settings) {
-            return self
-                .rollback_after_swap(
-                    control,
-                    old,
-                    &old_set,
-                    &new_set,
-                    change_set,
-                    "commit".to_string(),
-                    format!("{e:?}"),
-                    &created_keys,
-                )
-                .await;
-        }
-
-        // 8. Cleanup: delete the staging folder.
+        // 8. Cleanup: the staging folder.
         let _ = fs::remove_dir_all(&staging_dir);
 
-        self.progress.lock().await.complete("commit");
-
-        // Mail-data deletion (ticket E4-08, part C): after
-        // the commit, delete the mailbox data listed in
-        // the pending-deletions file.
-        let outcome =
-            crate::apply::delete::delete_pending(control, &self.volume_root, &new, &pending).await;
-        // Key deletion (ticket E4-08, part B): for each
-        // delete-key step, delete the domain's key
-        // folder (last, after the commit).
-        let keys_dir = &self.keys_dir;
+        // Mail-data deletion (ticket E4-08, part C): after the
+        // commit, the listed mailbox data.
+        if let Some(stopped) = self.boundary(id, "deletions") {
+            return stopped;
+        }
+        let outcome = crate::apply::delete::delete_pending(
+            control,
+            &self.volume_root,
+            job.state,
+            &job.pending,
+        )
+        .await;
         let mut warnings: Vec<String> = outcome.warnings;
-        for step in &plan.steps {
+        self.end(id, "deletions");
+        // Key deletion (ticket E4-08, part B): last, after the commit.
+        for step in &job.plan.steps {
             if let Action::DeleteKey = step.action {
                 let domain = &step.data;
+                if let Some(stopped) = self.boundary(id, &step.name) {
+                    return stopped;
+                }
                 if let Err(e) = crate::apply::keys::delete_key_folder(keys_dir, domain) {
                     warnings.push(format!("delete key folder {domain}: {e}"));
                 }
+                self.end(id, &step.name);
             }
         }
         if !warnings.is_empty() {
@@ -566,67 +637,150 @@ impl Executor {
         ApplyResult::AppliedAndVerified { coverage }
     }
 
-    /// Roll back after the swap began: restore the snapshot
-    /// files, remove the files that the old state does not
-    /// have, and reload the services in the reverse order of
-    /// the plan.
-    #[allow(clippy::too_many_arguments)]
-    async fn rollback_after_swap<C: DockerControl>(
+    /// A step boundary: the step is recorded in the journal before it
+    /// runs (write-ahead), then the run stops here if the service is
+    /// stopping or a test armed this failpoint. A stopped run does no
+    /// cleanup and no rollback, like a killed process: the reconcile
+    /// at the next start finishes or undoes it.
+    pub(crate) fn boundary(&self, id: &str, step: &str) -> Option<ApplyResult> {
+        if let Err(e) = self.journal.record(id, Event::StepBegin(step.to_string())) {
+            return Some(ApplyResult::Refused {
+                reason: format!("cannot write the journal: {e}"),
+            });
+        }
+        // The failpoints build exits at once at the armed boundary,
+        // as if killed (ticket E4-09, step 9). Production builds do
+        // not contain this code.
+        #[cfg(feature = "failpoints")]
+        if std::env::var("CONTINGENCY_FAILPOINT").as_deref() == Ok(step) {
+            std::process::exit(137);
+        }
+        #[cfg(test)]
+        if self.failpoint.as_deref() == Some(step) {
+            return Some(ApplyResult::Interrupted {
+                step: step.to_string(),
+            });
+        }
+        if self.stop.load(Ordering::SeqCst) {
+            return Some(ApplyResult::Interrupted {
+                step: step.to_string(),
+            });
+        }
+        None
+    }
+
+    /// The end of a step, in the journal.
+    pub(crate) fn end(&self, id: &str, step: &str) {
+        let _ = self.journal.record(id, Event::StepEnd(step.to_string()));
+    }
+
+    /// A failed step: an apply rolls back; a reconcile reports the
+    /// failure and marks the system inconsistent.
+    async fn fail<C: DockerControl>(
         &self,
         control: &mut C,
-        _old: StateSet,
+        job: &Job<'_>,
+        failing_step: String,
+        error: String,
+    ) -> ApplyResult {
+        if !job.roll_back {
+            let mut progress = self.progress.lock().await;
+            progress.fail(&failing_step, &error);
+            progress.set_inconsistent(true);
+            return ApplyResult::FailedAndRollbackFailed {
+                failing_step,
+                error,
+            };
+        }
+        self.rollback_after_swap(
+            control,
+            &job.old_set,
+            &job.new_set,
+            &job.plan,
+            failing_step,
+            error,
+            &job.created_keys,
+        )
+        .await
+    }
+
+    /// The commit (ticket E4-09): move the staged state files into
+    /// place. The journal holds "commit-begin" before the first
+    /// rename, so a crash between the two renames is finished by the
+    /// reconcile from the staged files (roll forward), never left as a
+    /// mix of the old and the new state.
+    pub(crate) fn commit_staged_state(
+        &self,
+        id: &str,
+        staging_dir: &Path,
+    ) -> Result<Option<ApplyResult>, String> {
+        for name in ["settings.toml", "mail.toml"] {
+            let staged = staging_dir.join("state").join(name);
+            if !staged.exists() {
+                continue;
+            }
+            let live = self.volume_root.join(name);
+            if let Some(stopped) = self.boundary(id, &format!("commit:{name}")) {
+                return Ok(Some(stopped));
+            }
+            if let Ok(previous) = fs::read(&live) {
+                let backup = self.volume_root.join(format!("{name}.bak"));
+                fs::write(&backup, previous).map_err(|e| format!("backup of {name}: {e}"))?;
+            }
+            fs::rename(&staged, &live).map_err(|e| format!("commit of {name}: {e}"))?;
+        }
+        Ok(None)
+    }
+
+    /// Roll back after the swap began: restore the snapshot files,
+    /// remove the files that the old set does not have, reload and
+    /// restart the services in the reverse order of the plan, and
+    /// verify the old set again.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn rollback_after_swap<C: DockerControl>(
+        &self,
+        control: &mut C,
         old_set: &render::RenderedSet,
         from_set: &render::RenderedSet,
-        change_set: &ChangeSet,
+        plan: &Plan,
         failing_step: String,
         error: String,
         created_keys: &[String],
     ) -> ApplyResult {
-        // Remove the keys this run created (a key
-        // created for an apply that rolls back must
-        // be removed).
+        // Remove the keys this run created (a key created for an apply
+        // that rolls back must be removed).
         let keys_dir = &self.keys_dir;
         for domain in created_keys {
             let _ = crate::apply::keys::delete_key_folder(keys_dir, domain);
         }
-        // The pending deletions never happened (the
-        // commit did not happen): remove the file.
+        // The pending deletions never happened (the commit did not
+        // happen): remove the file.
         let _ = fs::remove_file(
             self.volume_root
                 .join(crate::apply::delete::PENDING_FILE_NAME),
         );
         let previous_dir = self.volume_root.join("previous");
-        // Restore the snapshot files (best effort:
-        // every step runs even if some fail).
+        // Restore the snapshot files (best effort: every step runs
+        // even if some fail).
         let mut rollback_failures: Vec<(String, String)> = Vec::new();
         for file in &old_set.files {
             let src = previous_dir.join(&file.path);
-            match fs::read(&src) {
-                Ok(content) => {
-                    let dst = self.volume_root.join(&file.path);
-                    if let Some(parent) = dst.parent() {
-                        if let Err(e) = fs::create_dir_all(parent) {
-                            rollback_failures
-                                .push((format!("restore:{}", file.path), format!("{e:?}")));
-                            continue;
-                        }
-                    }
-                    if let Err(e) = fs::write(&dst, &content) {
-                        rollback_failures
-                            .push((format!("restore:{}", file.path), format!("{e:?}")));
-                    }
+            let dst = self.volume_root.join(&file.path);
+            let restored = fs::read(&src).and_then(|content| {
+                if let Some(parent) = dst.parent() {
+                    fs::create_dir_all(parent)?;
                 }
-                Err(e) => {
-                    rollback_failures.push((format!("restore:{}", file.path), format!("{e:?}")));
-                }
+                fs::write(&dst, content)
+            });
+            if let Err(e) = restored {
+                rollback_failures.push((format!("restore:{}", file.path), format!("{e:?}")));
             }
         }
-        // Remove the rendered files that the old state does
-        // not have. Only the render's own folders
-        // (`generated/` and `dns-output/`) are walked: the
-        // rest of the config volume (the state files, the
-        // pending-deletions list, the previous snapshot) is
-        // not the render's to remove.
+        // Remove the rendered files that the old set does not have.
+        // Only the render's own folders (`generated/` and
+        // `dns-output/`) are walked: the rest of the config volume
+        // (the state files, the journal, the pending-deletions list,
+        // the previous snapshot) is not the render's to remove.
         let mut all_files = walk_files(&self.volume_root.join("generated"));
         all_files.extend(walk_files(&self.volume_root.join("dns-output")));
         all_files.sort();
@@ -642,28 +796,12 @@ impl Executor {
                 }
             }
         }
-        // Reload the services in the reverse order of
-        // the plan (best effort).
-        let plan = build_plan(change_set);
+        // Reload and restart the services in the reverse order of the
+        // plan (best effort).
         for step in plan.steps.iter().rev() {
-            if let Action::Reload(service) = step.action {
-                if service == crate::docker::service::Service::Mta {
-                    let outcome = match run_command_with_timeout(
-                        control,
-                        service,
-                        KnownCommand::Reload,
-                        &[],
-                        KnownCommand::Reload.timeout(),
-                    )
-                    .await
-                    {
-                        Ok(Ok(_)) => None,
-                        Ok(Err(e)) => Some(e),
-                        Err(_) => Some(ControlError::Timeout),
-                    };
-                    if let Some(e) = outcome {
-                        rollback_failures.push((step.name.clone(), format!("{e:?}")));
-                    }
+            if let Action::Reload(Service::Mta) = step.action {
+                if let Err(e) = reload_mta(control).await {
+                    rollback_failures.push((step.name.clone(), format!("{e:?}")));
                 }
             }
             if let Action::Restart(service) = step.action {
@@ -683,9 +821,9 @@ impl Executor {
         }
         self.progress.lock().await.fail(&failing_step, &error);
         if !rollback_failures.is_empty() {
-            // The rollback itself failed: set the
-            // persistent inconsistent marker and
-            // report the "rollback failed" result.
+            // The rollback itself failed: set the persistent
+            // inconsistent marker and report the "rollback failed"
+            // result.
             let (step, error) = &rollback_failures[0];
             self.progress.lock().await.set_inconsistent(true);
             return ApplyResult::FailedAndRollbackFailed {
@@ -747,12 +885,11 @@ impl Executor {
     /// service (mta, imap, dkim) must be running (the Docker
     /// socket answering is implied by the control layer
     /// calls succeeding).
-    async fn check_resources<C: DockerControl>(&self, control: &mut C) -> Result<(), String> {
-        for service in [
-            crate::docker::service::Service::Mta,
-            crate::docker::service::Service::Imap,
-            crate::docker::service::Service::Dkim,
-        ] {
+    pub(crate) async fn check_resources<C: DockerControl>(
+        &self,
+        control: &mut C,
+    ) -> Result<(), String> {
+        for service in [Service::Mta, Service::Imap, Service::Dkim] {
             match control.inspect(service).await {
                 Ok(info) if info.running => {}
                 Ok(_) => return Err(format!("service {} is not running", service.name())),
@@ -763,34 +900,78 @@ impl Executor {
     }
 }
 
+/// The identifier of a state (its canonical files), for the journal.
+pub(crate) fn state_id(state: &StateSet) -> String {
+    journal::state_id(&state.settings.to_canonical(), &state.mail.to_canonical())
+}
+
+/// Stage the state files of an apply: validated, canonical, in
+/// `<staging>/state/`, synced to disk before the commit.
+fn stage_state(staging_dir: &Path, state: &StateSet) -> Result<(), String> {
+    state.settings.validate().map_err(|e| format!("{e}"))?;
+    state
+        .mail
+        .validate(&state.settings)
+        .map_err(|e| format!("{e}"))?;
+    let dir = staging_dir.join("state");
+    fs::create_dir_all(&dir).map_err(|e| format!("{e}"))?;
+    for (name, content) in [
+        ("settings.toml", state.settings.to_canonical()),
+        ("mail.toml", state.mail.to_canonical()),
+    ] {
+        use std::io::Write;
+        let path = dir.join(name);
+        let mut file = fs::File::create(&path).map_err(|e| format!("{e}"))?;
+        file.write_all(content.as_bytes())
+            .and_then(|()| file.sync_all())
+            .map_err(|e| format!("{e}"))?;
+        set_mode(&path, 0o600).map_err(|e| format!("{e}"))?;
+    }
+    Ok(())
+}
+
+/// The postfix reload, with the command's time limit (ticket E4-07,
+/// step 10: a step that times out is a failed step).
+async fn reload_mta<C: DockerControl>(control: &mut C) -> Result<(), ControlError> {
+    match run_command_with_timeout(
+        control,
+        Service::Mta,
+        KnownCommand::Reload,
+        &[],
+        KnownCommand::Reload.timeout(),
+    )
+    .await
+    {
+        Ok(Ok(_)) => Ok(()),
+        Ok(Err(e)) => Err(e),
+        Err(_) => Err(ControlError::Timeout),
+    }
+}
+
 /// The texthash map spec of a staged file as the containers
 /// see it: the config volume is mounted at /config.
 fn texthash_map_spec(staging_rel: &str, file_path: &str) -> String {
     format!("texthash:/config/{staging_rel}/{file_path}")
 }
 
-/// The files that are Postfix key/value texthash
-/// tables (the list-style tables are not queried by
-/// `postmap -q`).
+/// The files that are Postfix key/value texthash tables.
 pub(crate) fn is_texthash_file(path: &str) -> bool {
-    // Only the key/value tables can be checked by looking
-    // up each key (postmap -q <key> <map>). The list
-    // style tables (relay_domains, relay_recipients) have
-    // bare lines without a lookup value.
+    // Every generated Postfix table is a key/value texthash table
+    // (relay_domains and relay_recipients carry `OK` values), so each
+    // key can be looked up with postmap -q.
     matches!(
         path,
-        "generated/postfix/virtual_mailboxes"
+        "generated/postfix/relay_domains"
+            | "generated/postfix/relay_recipients"
+            | "generated/postfix/virtual_mailboxes"
             | "generated/postfix/recipient_bcc"
             | "generated/postfix/sender_login"
             | "generated/postfix/transport"
     )
 }
 
-/// Pre-check (ticket E4-07, step 4): for every texthash table
-/// of the staged set, look up each of its keys through the
-/// mail server's own lookup tool (KnownCommand::QueryTable).
-/// (ticket E4-07, step 10): a step that times out is a
-/// failed step (ControlError::Timeout).
+/// Run a command with a time limit (ticket E4-07, step 10): a
+/// step that times out is a failed step (ControlError::Timeout).
 async fn run_command_with_timeout<C: DockerControl>(
     control: &mut C,
     service: Service,
@@ -798,7 +979,18 @@ async fn run_command_with_timeout<C: DockerControl>(
     validated_args: &[String],
     timeout: Duration,
 ) -> Result<Result<crate::docker::error::CommandOutput, ControlError>, ControlError> {
-    let fut = control.run_command(service, command, validated_args, None);
+    run_command_with_input(control, service, command, validated_args, None, timeout).await
+}
+
+async fn run_command_with_input<C: DockerControl>(
+    control: &mut C,
+    service: Service,
+    command: KnownCommand,
+    validated_args: &[String],
+    stdin: Option<String>,
+    timeout: Duration,
+) -> Result<Result<crate::docker::error::CommandOutput, ControlError>, ControlError> {
+    let fut = control.run_command(service, command, validated_args, stdin);
     match tokio::time::timeout(timeout, fut).await {
         Ok(Ok(result)) => Ok(Ok(result)),
         Ok(Err(e)) => Ok(Err(e)),
@@ -806,81 +998,80 @@ async fn run_command_with_timeout<C: DockerControl>(
     }
 }
 
+/// Pre-check (ticket E4-07, step 4), batched (ticket E4-08,
+/// step 2): every key of every staged key/value table is found by
+/// the mail server's own lookup tool (one command per table, the
+/// keys on standard input), and every login of the live user file
+/// exists in the mailbox server (one command per 200 names). The
+/// users of the new set are checked after the swap, by the
+/// verification.
 async fn precheck<C: DockerControl>(
     control: &mut C,
     new_set: &render::RenderedSet,
-    old: &StateSet,
+    old_set: &render::RenderedSet,
     staging_rel: &str,
 ) -> Result<(), String> {
     for file in &new_set.files {
         if !is_texthash_file(&file.path) {
             continue;
         }
-        for line in file.content.lines() {
-            // A table line is "<key> <value>"; the lookup
-            // key is the first token (a line without a
-            // value is its own key).
-            let key = line.split_whitespace().next().unwrap_or("");
-            if key.is_empty() || key.starts_with('#') {
-                continue;
-            }
-            let command = KnownCommand::QueryTable {
-                key: key.to_string(),
-                file: texthash_map_spec(staging_rel, &file.path),
-            };
-            let timeout = command.timeout();
-            let output = match run_command_with_timeout(
-                control,
-                Service::Mta,
-                command,
-                &[key.to_string()],
-                timeout,
-            )
-            .await
+        let keys: Vec<&str> = file
+            .content
+            .lines()
+            .filter_map(|l| l.split_whitespace().next())
+            .filter(|k| !k.starts_with('#'))
+            .collect();
+        if keys.is_empty() {
+            continue;
+        }
+        let mut stdin = keys.join("\n");
+        stdin.push('\n');
+        let command = KnownCommand::QueryTableBatch {
+            file: texthash_map_spec(staging_rel, &file.path),
+        };
+        let timeout = command.timeout();
+        let output =
+            match run_command_with_input(control, Service::Mta, command, &[], Some(stdin), timeout)
+                .await
             {
                 Ok(Ok(output)) => output,
-                Ok(Err(e)) => {
-                    return Err(format!("lookup of {key} in {} failed: {e:?}", file.path));
-                }
-                Err(_) => {
-                    return Err(format!("lookup of {key} in {} timed out", file.path));
-                }
+                Ok(Err(e)) => return Err(format!("lookup in {} failed: {e:?}", file.path)),
+                Err(_) => return Err(format!("lookup in {} timed out", file.path)),
             };
-            if output.exit_code != 0 {
-                return Err(format!(
-                    "lookup of {key} in {} failed (exit code {})",
-                    file.path, output.exit_code
-                ));
-            }
+        let found: std::collections::HashSet<&str> = output
+            .stdout
+            .lines()
+            .filter_map(|l| l.split('\t').next())
+            .collect();
+        if let Some(missing) = keys.iter().find(|k| !found.contains(**k)) {
+            return Err(format!(
+                "lookup of {missing} in {} failed (exit code {})",
+                file.path, output.exit_code
+            ));
         }
     }
-    // Dovecot users: every mailbox of the old state must
-    // exist in the live dovecot (looked up through the
-    // imap service's own lookup tool). The users of the
-    // new state are checked after the swap (the staged
-    // users file is moved into place by the swap).
-    for domain in &old.mail.domains {
-        for mailbox in &domain.mailboxes {
-            let user = format!("{}@{}", mailbox.local_part, domain.domain);
-            let command = KnownCommand::LookUpUser { user: user.clone() };
-            let timeout = command.timeout();
-            let output =
-                match run_command_with_timeout(control, Service::Imap, command, &[], timeout).await
-                {
-                    Ok(Ok(output)) => output,
-                    Ok(Err(e)) => {
-                        return Err(format!("look up user {user} failed: {e:?}"));
-                    }
-                    Err(_) => {
-                        return Err(format!("look up user {user} timed out"));
-                    }
-                };
-            if output.exit_code != 0 {
-                return Err(format!(
-                    "look up user {user} failed (exit code {})",
-                    output.exit_code
-                ));
-            }
+    let logins: Vec<String> = crate::apply::verify::user_hashes(old_set)
+        .into_iter()
+        .filter(|(_, hash)| !hash.is_empty())
+        .map(|(name, _)| name)
+        .collect();
+    for chunk in logins.chunks(crate::apply::verify::USERS_PER_LOOKUP) {
+        let command = KnownCommand::LookUpUserHomes {
+            users: chunk.to_vec(),
+        };
+        let timeout = command.timeout();
+        let output =
+            match run_command_with_timeout(control, Service::Imap, command, &[], timeout).await {
+                Ok(Ok(output)) => output,
+                Ok(Err(e)) => return Err(format!("user lookup failed: {e:?}")),
+                Err(_) => return Err("user lookup timed out".to_string()),
+            };
+        if output.exit_code != 0 {
+            return Err(format!(
+                "user lookup failed (exit code {}): {}",
+                output.exit_code,
+                output.stderr.trim()
+            ));
         }
     }
     Ok(())
@@ -898,15 +1089,18 @@ fn check_disk_space(volume_root: &Path, required: u64) -> Result<(), String> {
     }
 }
 
-fn write_file(dir: &Path, relative: &str, content: &str, mode: u32) -> std::io::Result<()> {
+fn set_mode(path: &Path, mode: u32) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(mode))
+}
+
+fn write_file(dir: &Path, relative: &str, content: &str, mode: u32) -> std::io::Result<()> {
     let path = dir.join(relative);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
     fs::write(&path, content)?;
-    fs::set_permissions(&path, fs::Permissions::from_mode(mode))?;
-    Ok(())
+    set_mode(&path, mode)
 }
 
 fn copy_file(src: &Path, dst: &Path) -> std::io::Result<()> {
@@ -916,7 +1110,7 @@ fn copy_file(src: &Path, dst: &Path) -> std::io::Result<()> {
     fs::copy(src, dst).map(|_| ())
 }
 
-fn walk_files(root: &Path) -> Vec<PathBuf> {
+pub(crate) fn walk_files(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Ok(entries) = fs::read_dir(root) {
         for entry in entries.flatten() {
@@ -1267,8 +1461,8 @@ mod tests3 {
         let user_index = count_control
             .calls
             .iter()
-            .position(|c| matches!(&c.command, KnownCommand::LookUpUser { .. }))
-            .expect("a LookUpUser call must happen");
+            .position(|c| matches!(&c.command, KnownCommand::LookUpUserHomes { .. }))
+            .expect("a user lookup must happen");
         // A volume with the live files of the base state.
         let dir = std::env::temp_dir().join("exec-test-precheck-user");
         let _ = fs::remove_dir_all(&dir);
@@ -1346,10 +1540,12 @@ mod tests_matrix {
                 .to_string_lossy()
                 .to_string();
             // The previous snapshot is kept after a
-            // failed apply (by design).
+            // failed apply (by design), and the journal
+            // records every apply.
             if relative.starts_with("settings.toml")
                 || relative.starts_with("mail.toml")
                 || relative.starts_with("previous/")
+                || relative == crate::apply::journal::JOURNAL_FILE_NAME
             {
                 continue;
             }
@@ -1562,10 +1758,9 @@ mod tests4 {
         let result = executor
             .rollback_after_swap(
                 &mut control,
-                old.clone(),
                 &old_set,
                 &render::render_set(&new.settings, &new.mail, &[]),
-                &change_set,
+                &crate::apply::plan::build_plan(&change_set),
                 "swap:generated/postfix/recipient_bcc".to_string(),
                 "swap failed".to_string(),
                 &[],

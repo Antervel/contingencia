@@ -37,6 +37,12 @@ bounce_queue_lifetime = 100d
 # No TLS in the prototype; submission and spam/virus/DKIM come later.
 smtpd_tls_security_level = none
 
+# Trusted networks: the loopback only. Postfix's default trusts the container's
+# whole network, which includes the Docker gateway that published ports arrive
+# from: every outside sender would then be trusted to relay anywhere. Webmail
+# submits on 587 with authentication and needs no trust (Epic 4).
+mynetworks = 127.0.0.0/8
+
 # Unauthenticated clients may relay only to the relay domains; anything else is
 # deferred (authenticated submission is set up in E1-08).
 smtpd_relay_restrictions = permit_mynetworks, permit_sasl_authenticated, defer_unauth_destination

@@ -276,14 +276,20 @@ fn files_for_change(change: &Change) -> Vec<&'static str> {
             FILE_DKIM_KEYTABLE,
             FILE_DKIM_SIGNINGTABLE,
         ],
-        Change::CatchAllEnabled { .. } | Change::CatchAllDisabled { .. } => {
-            vec![FILE_RECIPIENT_BCC, FILE_VIRTUAL_MAILBOXES, FILE_USERS]
-        }
+        // A catch-all domain accepts any recipient (PRD FR-3).
+        Change::CatchAllEnabled { .. } | Change::CatchAllDisabled { .. } => vec![
+            FILE_RECIPIENT_BCC,
+            FILE_VIRTUAL_MAILBOXES,
+            FILE_USERS,
+            FILE_RELAY_RECIPIENTS,
+        ],
         Change::MailboxAdded { .. } | Change::MailboxRemoved { .. } => vec![
             FILE_RECIPIENT_BCC,
             FILE_VIRTUAL_MAILBOXES,
             FILE_SENDER_LOGIN,
             FILE_USERS,
+            // A listed mailbox, in the listed-only policy.
+            FILE_RELAY_RECIPIENTS,
         ],
         // A password change only changes the users file.
         Change::MailboxPasswordChanged { .. } => vec![FILE_USERS],

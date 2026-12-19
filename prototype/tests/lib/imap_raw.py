@@ -38,7 +38,10 @@ def main() -> int:
                 if isinstance(item, tuple):
                     raw = item[1]
     m.logout()
-    sys.stdout.write(raw.decode("utf-8", "replace"))
+    # The exact bytes: a text-mode stream would change the line endings on
+    # some hosts (Windows writes \r\n for \n), which breaks a DKIM signature.
+    sys.stdout.buffer.write(raw)
+    sys.stdout.buffer.flush()
     return 0
 
 

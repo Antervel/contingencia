@@ -57,6 +57,8 @@ pub enum ScriptMatch {
     QueryTable { key: String, file: String },
     /// A LookUpUser command (doveadm user) for the given user.
     LookUpUser { user: String },
+    /// The ListMailboxes command (list-mailboxes, imap).
+    ListMailboxes,
 }
 
 /// Whether a control call matches the pattern.
@@ -69,6 +71,7 @@ fn script_match_hits(
     match m {
         ScriptMatch::CheckConfig => matches!(command, KnownCommand::CheckConfig),
         ScriptMatch::ListDkimDomains => matches!(command, KnownCommand::ListDkimDomains),
+        ScriptMatch::ListMailboxes => matches!(command, KnownCommand::ListMailboxes),
         ScriptMatch::QueryTable { key, file } => match command {
             KnownCommand::QueryTable { key: k, file: f } => {
                 k == key && f == file && service == Service::Mta
@@ -236,10 +239,17 @@ impl FakeLive {
     }
 }
 
+/// The current time in seconds since the epoch.
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
 /// The part of the live system a service loads again.
 #[derive(Debug, Clone, Copy)]
 enum Reload {
-    Tables,
     Users,
     SigningDomains,
 }
@@ -278,6 +288,9 @@ pub struct FakeDockerControl {
     /// The simulated live system, if the test uses one: it answers the
     /// lookup commands that no pattern script matched.
     pub live: Option<FakeLive>,
+    /// The times of the mail server reloads (seconds since the epoch): each
+    /// leaves a `reload` line in the mail server's log.
+    pub mta_reloads: Vec<i64>,
     /// The config volume the live system reads, if the test uses one:
     /// the mail server loads its tables from it at a reload, the signer
     /// its domains at a restart, and the mailbox server reads its user
@@ -296,6 +309,7 @@ impl FakeDockerControl {
             service_states: HashMap::new(),
             live: None,
             live_volume: None,
+            mta_reloads: Vec::new(),
         }
     }
 
@@ -306,6 +320,40 @@ impl FakeDockerControl {
         self.live_volume = Some(root.to_path_buf());
     }
 
+    /// The answer of `postmap -q` in volume mode: it reads the table file
+    /// at the time of the call (a missing file is a fatal error).
+    fn answer_from_disk(
+        &self,
+        command: &KnownCommand,
+        stdin: Option<&str>,
+    ) -> Option<CommandOutput> {
+        let root = self.live_volume.as_ref()?;
+        let file = match command {
+            KnownCommand::QueryTableBatch { file } | KnownCommand::QueryTable { file, .. } => file,
+            _ => return None,
+        };
+        let relative = file.strip_prefix("texthash:/config/")?;
+        let Ok(content) = std::fs::read_to_string(root.join(relative)) else {
+            return Some(CommandOutput {
+                exit_code: 1,
+                stdout: String::new(),
+                stderr: format!(
+                    "postmap: fatal: open {relative}: No such file or directory
+"
+                ),
+                output_cut: false,
+            });
+        };
+        let mut disk = FakeLive::default();
+        disk.tables.insert(
+            file.clone(),
+            crate::apply::verify::table_entries(&content)
+                .into_iter()
+                .collect(),
+        );
+        disk.answer(command, stdin)
+    }
+
     /// Load part of the live system again from the volume.
     fn reload_live(&mut self, what: Reload) {
         let (Some(root), Some(live)) = (self.live_volume.as_ref(), self.live.as_mut()) else {
@@ -313,7 +361,6 @@ impl FakeDockerControl {
         };
         let fresh = FakeLive::loaded(&FakeLive::volume_set(root), &[]);
         match what {
-            Reload::Tables => live.tables = fresh.tables,
             Reload::Users => {
                 live.users = fresh.users;
                 live.hashes = fresh.hashes;
@@ -403,11 +450,20 @@ impl DockerControl for FakeDockerControl {
         }
         // The real services load their files at these points.
         match &command {
-            KnownCommand::Reload if service == Service::Mta => self.reload_live(Reload::Tables),
+            // postmap -q reads the table files on disk, not what the
+            // running mail server loaded; a reload leaves its line in the
+            // log, which is the evidence the verification looks for.
+            KnownCommand::Reload if service == Service::Mta => {
+                self.mta_reloads.push(unix_now());
+            }
             KnownCommand::LookUpUserHomes { .. } | KnownCommand::TestAuth { .. } => {
                 self.reload_live(Reload::Users)
             }
             _ => {}
+        }
+        // A table lookup in volume mode reads the file on disk.
+        if let Some(answer) = self.answer_from_disk(&command, stdin.as_deref()) {
+            return Ok(answer);
         }
         // The simulated live system.
         if let Some(answer) = self
@@ -506,6 +562,23 @@ impl DockerControl for FakeDockerControl {
             .collect();
         lines.reverse();
         Ok(lines.join("\n") + if lines.is_empty() { "" } else { "\n" })
+    }
+
+    async fn read_logs_since(
+        &mut self,
+        service: Service,
+        since: i64,
+    ) -> Result<String, crate::docker::error::ControlError> {
+        if service != Service::Mta {
+            return self.read_logs(service, 10_000).await;
+        }
+        // The mail server's reload lines, as Postfix writes them.
+        Ok(self
+            .mta_reloads
+            .iter()
+            .filter(|t| **t >= since)
+            .map(|_| "postfix/master[1]: reload -- version 3.10.13, configuration /etc/postfix\n")
+            .collect())
     }
 }
 

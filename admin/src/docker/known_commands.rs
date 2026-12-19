@@ -50,7 +50,8 @@ pub enum KnownCommand {
     TestAuth { user: String },
     /// Delete a mailbox directory through the fixed helper (imap).
     DeleteMailbox { domain: String, local_part: String },
-    /// List mailbox directories for the orphan check: `doveadm mailbox list` (imap).
+    /// List the mailbox directories for the orphan check through the fixed
+    /// helper `list-mailboxes` (imap): one `<domain> <local_part>` per line.
     ListMailboxes,
     /// Run the key generator for a domain (dkim).
     RunKeyGenerator { domain: String },
@@ -95,7 +96,7 @@ impl KnownCommand {
             KnownCommand::LookUpUserHomes { .. } => "doveadm",
             KnownCommand::TestAuth { .. } => "doveadm",
             KnownCommand::DeleteMailbox { .. } => "delete-mailbox",
-            KnownCommand::ListMailboxes => "doveadm",
+            KnownCommand::ListMailboxes => "list-mailboxes",
             KnownCommand::RunKeyGenerator { .. } => "dkim-gen",
             KnownCommand::ListDkimDomains => "dkim-list",
             KnownCommand::OfflineSigningProbe { .. } => "dkim-verify",
@@ -114,7 +115,7 @@ impl KnownCommand {
             KnownCommand::FlushQueue => vec!["-f"],
             KnownCommand::LookUpUser { .. } => vec!["user"],
             KnownCommand::LookUpUserHomes { .. } => vec!["user", "-f", "home"],
-            KnownCommand::TestAuth { .. } => vec![],
+            KnownCommand::TestAuth { .. } => vec!["auth", "test"],
             KnownCommand::DeleteMailbox { .. } => vec![],
             KnownCommand::ListMailboxes => vec![],
             KnownCommand::RunKeyGenerator { .. } => vec![],
@@ -267,6 +268,44 @@ mod tests {
             file: "/tmp/x".to_string(),
         };
         assert_eq!(command.args(&[]), vec!["postmap", "-q", "alice", "/tmp/x"]);
+    }
+
+    /// The exact command lines of the commands the verification relies
+    /// on (the login test once ran `doveadm <user>`, a usage error,
+    /// because its fixed arguments were missing; the fake did not see it).
+    #[test]
+    fn verification_command_lines() {
+        let user = "alice@client.test".to_string();
+        assert_eq!(
+            KnownCommand::TestAuth { user: user.clone() }.args(&[]),
+            vec!["doveadm", "auth", "test", "alice@client.test"]
+        );
+        assert_eq!(
+            KnownCommand::LookUpUserHomes {
+                users: vec![user.clone(), "bob@client.test".to_string()]
+            }
+            .args(&[]),
+            vec![
+                "doveadm",
+                "user",
+                "-f",
+                "home",
+                "alice@client.test",
+                "bob@client.test"
+            ]
+        );
+        assert_eq!(
+            KnownCommand::QueryTableBatch {
+                file: "texthash:/config/x".to_string()
+            }
+            .args(&[]),
+            vec!["postmap", "-q", "-", "texthash:/config/x"]
+        );
+        assert_eq!(
+            KnownCommand::ListMailboxes.args(&[]),
+            vec!["list-mailboxes"]
+        );
+        assert_eq!(KnownCommand::ListDkimDomains.args(&[]), vec!["dkim-list"]);
     }
 
     #[test]

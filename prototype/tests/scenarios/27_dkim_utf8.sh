@@ -11,7 +11,9 @@ docker compose -f "$COMPOSE_FILE" --profile test up -d dns verify >/dev/null 2>&
 
 echo "--- 27 (E2-06): UTF-8 body end-to-end signing"
 
-python3 - <<'PY'
+python3 - "$TESTS_TMP/E2-27-utf8.eml" <<'PY'
+import sys
+
 msg = (
     "From: alice@client.test\r\n"
     "To: friend@outside.test\r\n"
@@ -23,10 +25,10 @@ msg = (
     "\r\n"
     "héllo wörld — 你好 🎉 dkim utf8\r\n"
 )
-open("/tmp/opencode/E2-27-utf8.eml", "wb").write(msg.encode("utf-8"))
+open(sys.argv[1], "wb").write(msg.encode("utf-8"))
 PY
 
-python3 "$SCRIPT_DIR/smtp_send.py" --server 127.0.0.1:5587 --raw /tmp/opencode/E2-27-utf8.eml --from alice@client.test --to friend@outside.test --subject "E2-06 utf8 signed" --body "héllo wörld" --auth-user alice@client.test --auth-pass alice-pass
+python3 "$SCRIPT_DIR/smtp_send.py" --server 127.0.0.1:5587 --raw "$TESTS_TMP/E2-27-utf8.eml" --from alice@client.test --to friend@outside.test --subject "E2-06 utf8 signed" --body "héllo wörld" --auth-user alice@client.test --auth-pass alice-pass
 
 if wait_for_sink 1 90; then
     pass "27 (E2-06): UTF-8 signed message delivered to sink"

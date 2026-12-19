@@ -21,12 +21,26 @@ mod status;
 mod web;
 
 use std::env;
+use std::path::PathBuf;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use anyhow::Result;
-use axum::routing::get;
-use axum::Router;
+use rand::Rng;
 use tokio::signal;
-use tracing::info;
+use tracing::{info, warn};
+
+use crate::apply::exec::pipeline::{stop_flag, Executor};
+use crate::docker::real::RealDockerControl;
+
+/// The drift check runs every few minutes (ticket E4-09, step 7), with a
+/// random offset of up to DRIFT_JITTER so checks do not fall in step with
+/// other periodic work.
+const DRIFT_INTERVAL: Duration = Duration::from_secs(300);
+const DRIFT_JITTER: Duration = Duration::from_secs(60);
+
+/// How long to wait before trying the Docker socket again.
+const RETRY: Duration = Duration::from_secs(10);
 
 /// Environment variable names understood by the service, with defaults and
 /// whether a value is required (ticket E4-01, `Config::from_env`).
@@ -82,8 +96,85 @@ impl Config {
     }
 }
 
-async fn healthz() -> &'static str {
-    "ok"
+/// The executor of the service's volumes.
+fn executor(config: &Config) -> Executor {
+    Executor::new(PathBuf::from(&config.data_dir)).with_keys_dir(PathBuf::from(&config.keys_dir))
+}
+
+/// The reconcile at start (ticket E4-09, part B): before the interface
+/// accepts any change. Retried until the Docker socket answers.
+async fn reconcile_at_start(config: Config) {
+    let status = crate::status::global();
+    loop {
+        if stop_flag().load(Ordering::SeqCst) {
+            return;
+        }
+        match RealDockerControl::connect().await {
+            Ok(mut control) => {
+                // The admin service starts first (the others wait for it to
+                // be healthy): the reconcile waits until the mail services
+                // run and are healthy, or it would judge services that are
+                // still starting.
+                if !services_ready(&mut control).await {
+                    tokio::time::sleep(RETRY).await;
+                    continue;
+                }
+                let report = executor(&config).reconcile(&mut control).await;
+                info!(summary = %report.summary(), "reconcile at start");
+                let mut status = status.lock().await;
+                status.reconciling = false;
+                status.reconcile = Some(report);
+                status.reconciled_at = Some(crate::apply::journal::now_rfc3339());
+                return;
+            }
+            Err(e) => {
+                warn!(error = %e, "the Docker socket does not answer; the reconcile waits");
+                tokio::time::sleep(RETRY).await;
+            }
+        }
+    }
+}
+
+/// The mail services (mta, imap, dkim) are running and healthy.
+async fn services_ready(control: &mut RealDockerControl) -> bool {
+    use crate::docker::interface::DockerControl;
+    use crate::docker::service::Service;
+    for service in [Service::Mta, Service::Imap, Service::Dkim] {
+        match control.inspect(service).await {
+            Ok(info) if info.running && info.healthy => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// The periodic drift check (ticket E4-09, part C): compares and checks,
+/// writes nothing.
+async fn drift_checks(config: Config) {
+    let status = crate::status::global();
+    loop {
+        let jitter = rand::thread_rng().gen_range(0..=DRIFT_JITTER.as_secs());
+        tokio::time::sleep(DRIFT_INTERVAL + Duration::from_secs(jitter)).await;
+        if stop_flag().load(Ordering::SeqCst) {
+            return;
+        }
+        if status.lock().await.reconciling {
+            continue;
+        }
+        let Ok(mut control) = RealDockerControl::connect().await else {
+            continue;
+        };
+        if !services_ready(&mut control).await {
+            continue;
+        }
+        let report = executor(&config).check_drift(&mut control).await;
+        if !report.drift.is_empty() || report.stale_services.is_some() {
+            warn!(summary = %report.summary(), "drift");
+        }
+        let mut status = status.lock().await;
+        status.drift = Some(report);
+        status.drift_checked_at = Some(crate::apply::journal::now_rfc3339());
+    }
 }
 
 async fn shutdown_on_signal() {
@@ -121,21 +212,31 @@ async fn main() -> Result<()> {
         "admin service starting"
     );
 
-    let app = Router::new().route("/healthz", get(healthz));
+    tokio::spawn(reconcile_at_start(config.clone()));
+    tokio::spawn(drift_checks(config.clone()));
+
+    let state = web::AppState::new(web::WebConfig::default(), PathBuf::from(&config.data_dir));
+    let app = web::router(state);
 
     let listener = tokio::net::TcpListener::bind(&config.bind).await?;
     info!(address = %config.bind, "admin service listening");
 
     // Clean shutdown (ticket E4-01): stop accepting requests, let running
-    // requests finish, exit with success. How an in-progress apply behaves on
-    // this signal is decided in E4-09; for now graceful shutdown is awaited.
+    // requests finish, exit with success. An apply in progress stops at its
+    // next step boundary and leaves the journal for the reconcile at the next
+    // start (ticket E4-09, step 12, option b: a bounded stop time, and a
+    // recovery that is proven by the kill tests).
     let shutdown = shutdown_on_signal();
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(async move {
-            let _ = shutdown.await;
-        })
-        .await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
+        let _ = shutdown.await;
+        stop_flag().store(true, Ordering::SeqCst);
+    })
+    .await?;
 
     info!("admin service stopped");
     Ok(())

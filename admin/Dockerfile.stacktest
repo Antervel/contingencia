@@ -12,12 +12,18 @@ WORKDIR /src/admin
 
 COPY admin/Cargo.toml admin/Cargo.lock ./
 COPY admin/src ./src
+# The page templates are compiled in (askama) and the static files are
+# included in the binary (ticket E4-10).
+COPY admin/templates ./templates
+COPY admin/static ./static
 COPY admin/tests ./tests
 # The tests read the reference state (reference/state) at run time, from the
 # path recorded at build time (CARGO_MANIFEST_DIR/..).
 COPY reference /src/reference
 
-RUN cargo test --locked --no-run 2>&1 \
+# Built with the failpoints feature (ticket E4-09): the kill tests run the
+# apply in a child process that exits at an armed step boundary.
+RUN cargo test --locked --features failpoints --no-run 2>&1 \
     && cp "$(find target/debug/deps -maxdepth 1 -type f -executable -name 'admin-*' | head -n 1)" \
         /usr/local/bin/admin-tests
 
@@ -26,4 +32,7 @@ RUN groupadd --system --gid 9999 admin \
 
 USER admin
 
-ENTRYPOINT ["/usr/local/bin/admin-tests", "--ignored", "--test-threads=1", "stack_"]
+# The default runs every whole-stack test; pass test names to run some, for
+# example: docker compose --profile stacktest run --rm stack-test stack_kill_matrix
+ENTRYPOINT ["/usr/local/bin/admin-tests", "--ignored", "--test-threads=1"]
+CMD ["stack_"]

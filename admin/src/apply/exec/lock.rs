@@ -43,12 +43,12 @@ mod tests {
 
     #[tokio::test]
     async fn lock_is_available_again_after_release() {
-        // Wait for the other test to release the lock.
-        for _ in 0..40 {
-            if acquire(Duration::from_millis(50)).await.is_some() {
-                return;
-            }
-        }
-        panic!("the lock was never released");
+        // Wait for the other tests to release the lock: the apply and
+        // reconcile tests running in parallel hold it in turn, so wait as
+        // long as a real apply would.
+        assert!(
+            acquire(LOCK_TIMEOUT).await.is_some(),
+            "the lock was never released"
+        );
     }
 }

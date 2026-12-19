@@ -20,7 +20,7 @@ ensure_mta
 
 python3 "$SCRIPT_DIR/smtp_send.py" --server 127.0.0.1:5587 --from alice@client.test --to friend@outside.test --subject "E2-06 large attachment" --body "hello large attachment" --auth-user alice@client.test --auth-pass alice-pass --attach "$REPO_ROOT/prototype/tests/data/10mb.bin" --attach-name 10mb.bin
 
-cp /tmp/opencode/main.cf.bak "$REPO_ROOT/prototype/config/postfix/main.cf"
+$COMPOSE exec -T mta postconf -e "message_size_limit = 10240000" >/dev/null 2>&1
 $COMPOSE restart mta >/dev/null 2>&1 || true
 
 if wait_for_sink 1 120; then

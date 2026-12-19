@@ -93,4 +93,16 @@ pub trait DockerControl {
         service: Service,
         max_lines: usize,
     ) -> Result<String, crate::docker::error::ControlError>;
+
+    /// Read the logs a service wrote since a time (seconds since the
+    /// Unix epoch, inclusive). The default reads the recent logs with
+    /// no time limit; the real layer and the fake filter by time.
+    async fn read_logs_since(
+        &mut self,
+        service: Service,
+        since: i64,
+    ) -> Result<String, crate::docker::error::ControlError> {
+        let _ = since;
+        self.read_logs(service, 10_000).await
+    }
 }

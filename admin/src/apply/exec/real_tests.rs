@@ -545,6 +545,197 @@ impl DockerControl for Counting<'_> {
 }
 
 // ---------------------------------------------------------------------
+// Kill tests on the real stack (ticket E4-09, part D).
+//
+// The apply runs in a child process (this test binary, running the
+// ignored test `stack_child_apply`), so it can really be killed: at a
+// step boundary by the failpoints build (CONTINGENCY_FAILPOINT, exit
+// 137), or at a random moment by SIGKILL. The parent then reconciles,
+// as the service does at its next start, and checks the result.
+// ---------------------------------------------------------------------
+
+/// The changes the kill tests apply, by name.
+fn change(name: &str) -> (StateSet, StateSet) {
+    let base = reference_state();
+    match name {
+        "add-mailbox" => {
+            let new = with_mailbox(&base, "client.test", "dave");
+            (base, new)
+        }
+        "add-domain" => {
+            let new = with_new_domain(&base);
+            (base, new)
+        }
+        "remove-domain" => {
+            let old = with_new_domain(&base);
+            (old, base)
+        }
+        other => panic!("unknown change {other}"),
+    }
+}
+
+/// The child: run one apply of the change named in
+/// CONTINGENCY_CHILD_CHANGE. Only run by the kill tests.
+#[tokio::test]
+#[ignore = "child process of the kill tests"]
+async fn stack_child_apply() {
+    let Ok(name) = std::env::var("CONTINGENCY_CHILD_CHANGE") else {
+        return;
+    };
+    let (old, new) = change(&name);
+    let mut control = connect().await;
+    let result = executor().apply(&mut control, old, new).await;
+    println!("child apply: {result}");
+}
+
+/// Start the child apply.
+fn spawn_child(name: &str, failpoint: Option<&str>) -> std::process::Child {
+    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+    command
+        .args([
+            "--ignored",
+            "--exact",
+            "apply::exec::real_tests::stack_child_apply",
+        ])
+        .env("CONTINGENCY_CHILD_CHANGE", name)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    match failpoint {
+        Some(step) => command.env("CONTINGENCY_FAILPOINT", step),
+        None => command.env_remove("CONTINGENCY_FAILPOINT"),
+    };
+    command.spawn().expect("start the child apply")
+}
+
+/// The keys of the domains that exist in both states.
+fn long_lived_keys() -> Vec<Vec<u8>> {
+    ["client.test", "other.test"]
+        .iter()
+        .flat_map(|d| {
+            let (key, record) = key_paths(&keys_dir(), d);
+            [fs::read(key).unwrap(), fs::read(record).unwrap()]
+        })
+        .collect()
+}
+
+/// After a kill, the reconcile (as at the next start) must leave the
+/// system consistent with the old or the new state.
+async fn reconcile_and_check(
+    control: &mut RealDockerControl,
+    old: &StateSet,
+    new: &StateSet,
+    keys_before: &[Vec<u8>],
+    what: &str,
+) -> &'static str {
+    use crate::apply::exec::pipeline::{state_id, STAGING_PREFIX};
+    use crate::apply::reconcile::current_state_id;
+    let report = executor().reconcile(control).await;
+    assert!(report.consistent(), "{what}: {report:?}");
+    let on_disk = current_state_id(&data_dir());
+    let outcome = if on_disk == Some(state_id(new)) {
+        "new state (committed)"
+    } else if on_disk == Some(state_id(old)) {
+        "old state (not committed)"
+    } else {
+        panic!("{what}: the state is neither the old nor the new one");
+    };
+    let check = executor().check_drift(control).await;
+    assert!(
+        check.drift.is_empty() && check.stale_services.is_none(),
+        "{what}: still drifting: {check:?}"
+    );
+    assert_eq!(
+        long_lived_keys(),
+        keys_before,
+        "{what}: a long-lived key changed"
+    );
+    let leftovers: Vec<String> = fs::read_dir(data_dir())
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| n.starts_with(STAGING_PREFIX) || n.ends_with(".tmp"))
+        .collect();
+    assert!(leftovers.is_empty(), "{what}: leftovers {leftovers:?}");
+    outcome
+}
+
+/// The kill matrix on the real stack (hypothesis A5): the child apply is
+/// killed at every step boundary of each change.
+#[tokio::test]
+#[ignore = "whole-stack test: run in the stack-test container"]
+async fn stack_kill_matrix() {
+    let mut control = connect().await;
+    for name in ["add-mailbox", "add-domain", "remove-domain"] {
+        let (old, new) = change(name);
+        reset_stack(&mut control, &old).await;
+        let status = spawn_child(name, None).wait().unwrap();
+        assert!(status.success(), "{name}: the clean child apply failed");
+        let last = executor().journal.last_apply().unwrap().unwrap();
+        assert!(last.committed(), "{name}: the clean apply did not commit");
+        let mut steps: Vec<String> = Vec::new();
+        for record in last.records {
+            if let crate::apply::journal::Event::StepBegin(step) = record.event {
+                if !steps.contains(&step) {
+                    steps.push(step);
+                }
+            }
+        }
+        for step in &steps {
+            reset_stack(&mut control, &old).await;
+            let keys_before = long_lived_keys();
+            let status = spawn_child(name, Some(step)).wait().unwrap();
+            assert_eq!(status.code(), Some(137), "{name}: not killed at {step}");
+            let what = format!("{name} killed at {step}");
+            let outcome = reconcile_and_check(&mut control, &old, &new, &keys_before, &what).await;
+            println!("{name}\t{step}\t{outcome}");
+        }
+    }
+    reset_stack(&mut control, &reference_state()).await;
+}
+
+/// External kills (ticket E4-09, step 11): the child apply is killed with
+/// SIGKILL at a random moment, CONTINGENCY_KILL_ITERATIONS times (default
+/// 100), alternating the changes.
+#[tokio::test]
+#[ignore = "whole-stack test: run in the stack-test container"]
+async fn stack_random_kills() {
+    use rand::Rng;
+    let iterations: usize = std::env::var("CONTINGENCY_KILL_ITERATIONS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(100);
+    let mut control = connect().await;
+    let names = ["add-mailbox", "add-domain", "remove-domain"];
+    // How long a clean apply of each change takes.
+    let mut durations = Vec::new();
+    for name in names {
+        let (old, _) = change(name);
+        reset_stack(&mut control, &old).await;
+        let start = Instant::now();
+        assert!(spawn_child(name, None).wait().unwrap().success());
+        durations.push(start.elapsed());
+    }
+    let mut outcomes = std::collections::BTreeMap::new();
+    for i in 0..iterations {
+        let n = i % names.len();
+        let (old, new) = change(names[n]);
+        reset_stack(&mut control, &old).await;
+        let keys_before = long_lived_keys();
+        let delay = rand::thread_rng().gen_range(0..=durations[n].as_millis() as u64);
+        let mut child = spawn_child(names[n], None);
+        std::thread::sleep(Duration::from_millis(delay));
+        let _ = child.kill();
+        let _ = child.wait();
+        let what = format!("{} killed after {delay} ms (iteration {i})", names[n]);
+        let outcome = reconcile_and_check(&mut control, &old, &new, &keys_before, &what).await;
+        println!("{}\t{delay}\t{outcome}", names[n]);
+        *outcomes.entry((names[n], outcome)).or_insert(0) += 1;
+    }
+    println!("{iterations} kills: {outcomes:?}");
+    reset_stack(&mut control, &reference_state()).await;
+}
+
+// ---------------------------------------------------------------------
 // Minimal SMTP and sink (Mailpit API) clients.
 // ---------------------------------------------------------------------
 

@@ -106,6 +106,28 @@ pub async fn verify<C: DockerControl>(
     verify_logins(control, old_set, new_set, logins).await
 }
 
+/// The mail server reloaded its tables since `since` (seconds since
+/// the epoch). The table lookups cannot show it: `postmap -q` reads the
+/// table files on disk, not what the running mail server loaded. A
+/// reload leaves `postfix/master[...]: reload --` in its log, so a
+/// missed reload (old tables still in memory) is caught here.
+pub async fn verify_mta_reloaded<C: DockerControl>(
+    control: &mut C,
+    since: i64,
+) -> Result<(), String> {
+    let logs = control
+        .read_logs_since(Service::Mta, since)
+        .await
+        .map_err(|e| format!("read the mail server log: {e}"))?;
+    let reloaded = logs
+        .lines()
+        .any(|l| l.contains("postfix/master[") && l.contains("]: reload --"));
+    if !reloaded {
+        return Err("the mail server did not reload its tables".to_string());
+    }
+    Ok(())
+}
+
 /// The signing domains of a rendered set: the domains of
 /// its key table (an enabled domain with a key in the keys
 /// volume; a domain without a key is not signed, which is

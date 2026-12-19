@@ -19,6 +19,11 @@ case "$COMPOSE_FILE" in
 esac
 COMPOSE="docker compose -f $COMPOSE_FILE"
 
+# Scratch files of the scenarios (git-ignored), inside the repository so the
+# same path works for the host tools and for docker cp on every host.
+TESTS_TMP="$STACK_REPO_ROOT/prototype/tests/output/tmp"
+mkdir -p "$TESTS_TMP"
+
 ensure_services() {
     # Bring every service back to the running state. Scenarios stop `main` or
     # `mta` on purpose, and a failed assertion exits before the scenario can

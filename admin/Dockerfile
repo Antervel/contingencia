@@ -12,6 +12,10 @@ WORKDIR /src
 
 COPY admin/Cargo.toml admin/Cargo.lock ./
 COPY admin/src ./src
+# The page templates are compiled in (askama) and the static files are
+# included in the binary (ticket E4-10).
+COPY admin/templates ./templates
+COPY admin/static ./static
 
 RUN cargo build --release --locked
 

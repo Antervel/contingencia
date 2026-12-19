@@ -49,6 +49,20 @@ jobs:
       - name: Reference drift check (reference folders compared byte for byte)
         run: cargo test render_reference_state_matches_the_reference_folders
 
+      # Failpoints (ticket E4-09, step 9): the test-only build can make the
+      # process exit at a step boundary; the release build must not contain
+      # that code. The failpoints build is linted too.
+      - name: Rust linter for the failpoints build
+        run: cargo clippy --all-targets --features failpoints -- -D warnings
+
+      - name: The release build cannot arm a failpoint
+        run: |
+          cargo build --release --locked
+          if grep -a -q CONTINGENCY_FAILPOINT target/release/admin; then
+            echo "the release binary contains the failpoint code" >&2
+            exit 1
+          fi
+
       - name: Install cargo-deny (dependency check)
         run: cargo install --locked cargo-deny
 

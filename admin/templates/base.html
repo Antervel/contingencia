@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% endblock %} - Contingency admin</title>
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false}'>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/htmx.min.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#content">Skip to the content</a>
+<header class="site">
+<span class="product">Contingency admin</span>
+{% if signed_in %}
+<nav class="main" aria-label="Main">
+<ul>
+<li><a href="/domains">Domains</a></li>
+<li><a href="/mailboxes">Mailboxes</a></li>
+<li><a href="/settings">Settings</a></li>
+<li><a href="/status">Status</a></li>
+<li>
+<form method="post" action="/logout">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<button type="submit" class="link">Log out</button>
+</form>
+</li>
+</ul>
+</nav>
+{% endif %}
+</header>
+<main id="content">
+{% for m in messages %}
+<div class="message {{ m.kind }}" role="status"><span class="label">{{ m.label }}</span>{{ m.text }}</div>
+{% endfor %}
+{% block content %}{% endblock %}
+</main>
+<footer class="site">Contingency Mail Appliance, version {{ version }}</footer>
+</body>
+</html>

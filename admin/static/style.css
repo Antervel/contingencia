@@ -1,0 +1,214 @@
+/* Contingency admin interface (Epic 4, ticket E4-10): one plain style sheet,
+   served by the service itself. No external resource, no inline style.
+   Readable contrast, a visible focus ring, and no information given by
+   colour alone (every state also has a word). */
+
+:root {
+    --text: #1b1f24;
+    --muted: #4a535e;
+    --background: #ffffff;
+    --panel: #f3f5f7;
+    --border: #c6ccd3;
+    --accent: #0b4f8a;
+    --danger: #8a1c1c;
+    --ok: #1d5e2a;
+    --focus: #f0a400;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-size: 16px;
+    line-height: 1.5;
+    color: var(--text);
+    background: var(--background);
+}
+
+a {
+    color: var(--accent);
+}
+
+a:focus,
+button:focus,
+input:focus,
+select:focus,
+textarea:focus {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+}
+
+.skip-link {
+    position: absolute;
+    left: -9999px;
+}
+
+.skip-link:focus {
+    left: 1rem;
+    top: 1rem;
+    background: var(--background);
+    padding: 0.5rem;
+}
+
+header.site {
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    padding: 0.75rem 1rem;
+}
+
+header.site .product {
+    font-weight: 700;
+    margin-right: 1.5rem;
+}
+
+nav.main ul {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+nav.main form {
+    display: inline;
+}
+
+main {
+    max-width: 60rem;
+    margin: 0 auto;
+    padding: 1.5rem 1rem 3rem;
+}
+
+footer.site {
+    border-top: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 0.875rem;
+    padding: 0.75rem 1rem;
+    text-align: center;
+}
+
+.message {
+    border: 1px solid var(--border);
+    border-left-width: 6px;
+    padding: 0.75rem 1rem;
+    margin: 1rem 0;
+    background: var(--panel);
+}
+
+.message.error {
+    border-left-color: var(--danger);
+}
+
+.message.ok {
+    border-left-color: var(--ok);
+}
+
+.message .label {
+    font-weight: 700;
+    margin-right: 0.5rem;
+}
+
+form.panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    padding: 1rem;
+    max-width: 28rem;
+}
+
+.field {
+    margin-bottom: 1rem;
+}
+
+.field label {
+    display: block;
+    font-weight: 600;
+    margin-bottom: 0.25rem;
+}
+
+.field input,
+.field select,
+.field textarea {
+    width: 100%;
+    padding: 0.5rem;
+    border: 1px solid var(--muted);
+    font: inherit;
+}
+
+.field .hint {
+    color: var(--muted);
+    font-size: 0.875rem;
+}
+
+.field .field-error {
+    color: var(--danger);
+    font-weight: 600;
+}
+
+button,
+.button {
+    background: var(--accent);
+    border: 1px solid var(--accent);
+    color: #ffffff;
+    cursor: pointer;
+    font: inherit;
+    padding: 0.5rem 1rem;
+}
+
+button.secondary {
+    background: var(--background);
+    color: var(--accent);
+}
+
+button.danger {
+    background: var(--danger);
+    border-color: var(--danger);
+}
+
+button.link {
+    background: none;
+    border: none;
+    color: var(--accent);
+    padding: 0;
+    text-decoration: underline;
+}
+
+table.data {
+    border-collapse: collapse;
+    width: 100%;
+}
+
+table.data th,
+table.data td {
+    border-bottom: 1px solid var(--border);
+    padding: 0.5rem;
+    text-align: left;
+    vertical-align: top;
+}
+
+table.data th {
+    background: var(--panel);
+}
+
+.confirm {
+    border: 2px solid var(--danger);
+    padding: 1rem;
+    margin: 1rem 0;
+}
+
+.progress {
+    border: 1px solid var(--border);
+    padding: 1rem;
+    margin: 1rem 0;
+}
+
+.progress ol {
+    margin: 0.5rem 0 0;
+}
+
+.code {
+    font-family: ui-monospace, Consolas, monospace;
+}

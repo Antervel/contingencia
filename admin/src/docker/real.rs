@@ -389,6 +389,34 @@ impl DockerControl for RealDockerControl {
         service: Service,
         max_lines: usize,
     ) -> Result<String, crate::docker::error::ControlError> {
+        let logs = self.fetch_logs(service, 0).await?;
+        // Return the last max_lines lines.
+        let lines: Vec<&str> = logs.lines().collect();
+        let start = lines.len().saturating_sub(max_lines);
+        let tail = lines[start..].join("\n");
+        if tail.is_empty() {
+            Ok(String::new())
+        } else {
+            Ok(tail + "\n")
+        }
+    }
+
+    async fn read_logs_since(
+        &mut self,
+        service: Service,
+        since: i64,
+    ) -> Result<String, crate::docker::error::ControlError> {
+        self.fetch_logs(service, since).await
+    }
+}
+
+impl RealDockerControl {
+    /// The logs of a service since a time (0: all of them).
+    async fn fetch_logs(
+        &mut self,
+        service: Service,
+        since: i64,
+    ) -> Result<String, crate::docker::error::ControlError> {
         if !service.allows_read_logs() {
             return Err(crate::docker::error::ControlError::ServiceDisallowsOperation);
         }
@@ -400,7 +428,7 @@ impl DockerControl for RealDockerControl {
                 follow: false,
                 stdout: true,
                 stderr: true,
-                since: 0,
+                since,
                 until: 0,
                 timestamps: false,
                 tail: "all".to_string(),
@@ -420,15 +448,7 @@ impl DockerControl for RealDockerControl {
                 Err(_) => break,
             }
         }
-        // Return the last max_lines lines.
-        let lines: Vec<&str> = logs.lines().collect();
-        let start = lines.len().saturating_sub(max_lines);
-        let tail = lines[start..].join("\n");
-        if tail.is_empty() {
-            Ok(String::new())
-        } else {
-            Ok(tail + "\n")
-        }
+        Ok(logs)
     }
 }
 

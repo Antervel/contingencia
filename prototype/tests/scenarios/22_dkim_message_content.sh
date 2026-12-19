@@ -29,14 +29,15 @@ fi
 
 echo "--- 22 (E2-06): tamper with delivered signed message -> both verifiers FAIL"
 
-cp "$REPO_ROOT/docs/evidence/E2-06/alice-html-signed.eml" /tmp/opencode/E2-06-tampered.eml
+cp "$REPO_ROOT/docs/evidence/E2-06/alice-html-signed.eml" "$TESTS_TMP/E2-06-tampered.eml"
 python3 -c "
-data = open('/tmp/opencode/E2-06-tampered.eml', 'rb').read()
+import sys
+data = open(sys.argv[1], 'rb').read()
 tampered = data.replace(b'hello html', b'hello htmlx')
 assert tampered != data, 'tamper target not found'
-open('/tmp/opencode/E2-06-tampered.eml', 'wb').write(tampered)
-"
-if sh "$SCRIPT_DIR/dkim.sh" verify /tmp/opencode/E2-06-tampered.eml >/dev/null 2>&1; then
+open(sys.argv[1], 'wb').write(tampered)
+" "$TESTS_TMP/E2-06-tampered.eml"
+if sh "$SCRIPT_DIR/dkim.sh" verify "$TESTS_TMP/E2-06-tampered.eml" >/dev/null 2>&1; then
     fail "22 (E2-06): tampered message unexpectedly verified"
 else
     pass "22 (E2-06): tampered message fails verification (both verifiers FAIL)"

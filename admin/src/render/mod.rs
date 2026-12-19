@@ -113,9 +113,11 @@ pub fn render_relay_domains(_settings: &Settings, mail: &Mail) -> String {
         "# ([main]:1025). In the final system these are generated from the admin state; in",
         "# the prototype they are hand-written from the fixtures of EPIC.md section 3.",
     ];
+    // `<domain> OK`: a texthash table needs a value on every line, or
+    // Postfix ignores the line (and the domain is not a relay domain).
     let data: Vec<String> = sorted_enabled_domains(mail)
         .iter()
-        .map(|d| d.domain.clone())
+        .map(|d| format!("{} OK", d.domain))
         .collect();
     render_with_header(header, &data)
 }
@@ -212,29 +214,34 @@ pub fn render_recipient_bcc(settings: &Settings, mail: &Mail) -> String {
     render_with_header(header, &data)
 }
 
-/// Postfix relay recipient policy map (ticket E4-04, step 2): bare addresses, sorted by
-/// address (byte-wise ascending). In accept-any mode this table is not used (the relay
-/// domains are sufficient) but the renderer emits the known addresses of the state.
-pub fn render_relay_recipients(_settings: &Settings, mail: &Mail) -> String {
+/// Postfix relay recipient map (ticket E4-04, step 2; PRD FR-3): the recipients the
+/// appliance accepts for its relay domains, `<key> OK` sorted by key (byte-wise). In
+/// accept-any mode, `@<domain> OK` for every enabled domain; in listed-only mode,
+/// `<mailbox>@<domain> OK` per mailbox and `@<domain> OK` for each catch-all domain
+/// (a catch-all domain accepts any address).
+pub fn render_relay_recipients(settings: &Settings, mail: &Mail) -> String {
     let header = [
-        "# Relay recipient policy for the prototype (ticket E1-10).",
+        "# Relay recipient policy (ticket E1-10, EPIC FR-3).",
         "#",
-        "# Addresses allowed to relay mail while the \"listed addresses only\" policy is",
-        "# active (EPIC FR-3). In accept-any mode this table is not used and the relay",
-        "# domains are sufficient.",
+        "# The recipients accepted for the relay domains: `@<domain> OK` accepts any",
+        "# address of the domain (the accept-any policy, or a catch-all domain);",
+        "# `<address> OK` accepts a listed mailbox.",
     ];
-    let mut addresses: Vec<String> = Vec::new();
+    let mut keys: Vec<String> = Vec::new();
     for domain in sorted_enabled_domains(mail) {
-        if domain.catch_all {
-            addresses.push(format!("_catchall@{}", domain.domain));
+        if settings.accept_any_recipient || domain.catch_all {
+            keys.push(format!("@{}", domain.domain));
+            continue;
         }
         for mailbox in sorted_mailboxes(domain) {
-            addresses.push(format!("{}@{}", mailbox.local_part, domain.domain));
+            if mailbox.local_part != "_catchall" {
+                keys.push(format!("{}@{}", mailbox.local_part, domain.domain));
+            }
         }
     }
-    addresses.sort();
-    addresses.dedup();
-    let data: Vec<String> = addresses;
+    keys.sort();
+    keys.dedup();
+    let data: Vec<String> = keys.iter().map(|k| format!("{k} OK")).collect();
     render_with_header(header, &data)
 }
 
@@ -585,8 +592,34 @@ mod tests {
              # ([main]:1025). In the final system these are generated from the admin state; in\n\
              # the prototype they are hand-written from the fixtures of EPIC.md section 3.\n\
              \n\
-             client.test\n"
+             client.test OK\n"
         );
+    }
+
+    /// The recipient policy (PRD FR-3) is in the table: accept-any
+    /// accepts any address of every domain; listed-only accepts the
+    /// listed mailboxes and any address of a catch-all domain.
+    #[test]
+    fn relay_recipients_follows_the_recipient_policy() {
+        let mut mail = mail();
+        let mut other = mail.domains[0].clone();
+        other.domain = "other.test".to_string();
+        other.catch_all = false;
+        mail.domains.push(other);
+        let mut s = settings();
+        s.accept_any_recipient = true;
+        let any = render_relay_recipients(&s, &mail);
+        assert!(
+            any.ends_with("\n@client.test OK\n@other.test OK\n"),
+            "{any}"
+        );
+        s.accept_any_recipient = false;
+        let listed = render_relay_recipients(&s, &mail);
+        assert!(listed.contains("\n@client.test OK\n"), "{listed}");
+        assert!(listed.contains("\nalice@other.test OK\n"), "{listed}");
+        assert!(!listed.contains("@other.test OK\n@"), "{listed}");
+        assert!(!listed.contains("_catchall@"), "{listed}");
+        assert!(!listed.contains("\n@other.test OK"), "{listed}");
     }
 
     #[test]

@@ -1,24 +1,24 @@
 Return-Path: <alice@client.test>
-Received: from backup.client.test (contingencia-mta-1.contingencia_appliance. [172.18.0.5])
-        by 3670ff6a8326 (Mailpit) with SMTP
-        for <friend@outside.test>; Sat, 28 Nov 2026 16:18:42 +0000 (UTC)
+Received: from backup.client.test (contingencia-mta-1.contingencia_appliance. [172.19.0.2])
+        by c4e2c42898ec (Mailpit) with SMTP
+        for <friend@outside.test>; Sat, 19 Dec 2026 20:51:09 +0000 (UTC)
 DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/simple; d=client.test;
- i=@client.test; q=dns/txt; s=backup; t=1795882722; h=from : to :
+ i=@client.test; q=dns/txt; s=backup; t=1797713469; h=from : to :
  subject : date : message-id : mime-version : content-type : from;
  bh=bbbyuECIKhbi4VqC6Mz5B3yBtyHSovtiXlUAn8+PpqE=;
- b=E3K1tRRGm2xym29HomRVZugI89SkotiPX7BiQND1yOY9gRysHDJoJlUyy7zXW8stu1FRl
- R+dyFLT+MU3MEJXUkBrZIUE7wfbDABe4KKXzcje4e8Iva23IwicgRU96ibqFsVSv2bETJh/
- zPSP39pxVw6WnAyB30RzkbndD7QwDaORDpI2soxQX6nfHX3hp556o5uEu6A2lhAyrWSBhfb
- CkmjRAbSAARTfZCD1ryBwYFXNbrw4e3WdzHRclD9qQ/joMk7l2OpUEaXP5+TT1YzKxlKdXC
- mDPyEzYwbBS04JcLLhzyQzJbejvZ6V9IPKiATsgtElnMwa8Br8d1DBultOHw==
-Received: from sender.test (unknown [172.18.0.1])
-	by backup.client.test (Postfix) with ESMTPA id EC51223DF2
-	for <friend@outside.test>; Sat, 28 Nov 2026 16:18:41 +0000 (UTC)
+ b=X9Ay0HVW4qclUWEOZt+zHZTpebwt5WXrUJtAmRUPtxsdrnjLBQNGjpIjtLfRuJZEnr6FT
+ bBh26Rhe9OsLp8ey8dZ5pHV5ES7vOI5UihCogA4OAmtjdMcVHLrDU34bVQZw4g5zFUXDcBZ
+ KNQJvSCLxdYCJnY66Dq9RK44NsONsaOPYGI6tiBhk7cqSBYT7pN2uqyYIB5CMh4So6iI2vX
+ EkvN5sE/uwGFfDtXrLof220D3rFgeaamEqUBh80MPEWW2/77yygb9/3yq8v4cYQei1FhxdK
+ zKXolThbQEpuZJbpd0rdrirSKKYNqWmD9HwIII85KbyAQUKrgv9GppUsILFA==
+Received: from sender.test (unknown [172.19.0.1])
+	by backup.client.test (Postfix) with ESMTPA id 8D78B844A2
+	for <friend@outside.test>; Sat, 19 Dec 2026 20:51:09 +0000 (UTC)
 From: alice@client.test
 To: friend@outside.test
 Subject: E2-06 html body
-Date: Sat, 28 Nov 2026 16:18:41 GMT
-Message-ID: <scenario-Sat,-28-Nov-2026-16:18:41-GMT@client.test>
+Date: Sat, 19 Dec 2026 20:51:08 GMT
+Message-ID: <scenario-Sat,-19-Dec-2026-20:51:08-GMT@client.test>
 MIME-Version: 1.0
 Content-Type: text/html; charset=UTF-8
 

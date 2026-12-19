@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Log in{% endblock %}
+{% block content %}
+<h1>Log in</h1>
+{% if failed %}
+<div class="message error" role="alert"><span class="label">Error:</span>The login failed.</div>
+{% endif %}
+<form class="panel" method="post" action="/login">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="next" value="{{ next }}">
+<div class="field">
+<label for="password">Administrator password</label>
+<input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+</div>
+<button type="submit">Log in</button>
+</form>
+{% endblock %}

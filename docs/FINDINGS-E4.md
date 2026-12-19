@@ -1472,6 +1472,142 @@ volumes:
   `carol^other.test@copies.invalid` with the right homes, and
   the delivery name still cannot log in.
 
+## Relay tables and trusted networks (owner decision)
+
+- Defect: `relay_domains` and `relay_recipients` are `texthash:` tables,
+  which need `key value` lines, but they were rendered as bare lines.
+  Postfix ignored every line (`postmap -q client.test` found nothing; the
+  log warned "expected format: key whitespace value -- ignoring this
+  line"), so no domain was a relay domain and no recipient was listed.
+- It went unnoticed because Postfix's default `mynetworks` trusted the
+  container's whole network (`172.19.0.0/16`), which includes the Docker
+  gateway the published ports arrive from: every test sender was trusted
+  and relayed anywhere. A real outside sender would have been deferred
+  for the client's own domains; where a host forwards connections through
+  the gateway address, every sender would have been trusted (an open
+  relay). Scenario 03 passed either way: its probe was accepted and only
+  failed to arrive for lack of DNS, and both outcomes counted as a pass.
+- Decision (epic owner): fix the tables and the trust.
+  - `relay_domains`: `<domain> OK`.
+  - `relay_recipients` carries the recipient policy (PRD FR-3): accept-any
+    is `@<domain> OK` for every enabled domain; listed-only is
+    `<mailbox>@<domain> OK` per mailbox and `@<domain> OK` per catch-all
+    domain (a catch-all domain accepts any address). A catch-all change
+    and a mailbox change now also write this table.
+  - `mynetworks = 127.0.0.0/8` in the mta `main.cf`; webmail submits on
+    587 with authentication.
+  - Both tables are now key/value tables for the verification and the
+    pre-check.
+  - Scenario 03 requires the refusal at SMTP (nothing queued) and that
+    mail for a relay domain from the same outside sender is accepted;
+    scenario 11 switches the policy through the table (as the admin
+    service will) instead of editing Postfix restrictions.
+- Checked by hand from outside (the published port): mail for
+  `client.test` accepted; relay to `evil.test` refused with
+  "454 4.7.1 Relay access denied".
+
+## E4-09: Crash recovery, drift detection and reconciliation
+
+### 1. The journal (part A)
+
+- `admin/src/apply/journal/`: `journal` in the config volume, one record
+  per line, `<run id> <time> <event> [<detail>]`, written and synced
+  before the action it announces. Format: `docs/JOURNAL.md`.
+- Last 20 runs kept, rotated through `journal.tmp` and a rename; a cut
+  last line is ignored and reported, unreadable lines are counted and
+  skipped.
+- A state id (FNV-1a over the canonical state files) tells which state is
+  on disk.
+
+### 2. The apply and the reconcile share one path
+
+- The pipeline was split: the apply prepares (change set, plan, keys,
+  renders) and both the apply and the reconcile run the same job
+  (`Executor::execute`: stage, pre-check, snapshot, swap, reload, verify,
+  commit, deletions).
+- Every step boundary is journaled first, then checks whether the run
+  must stop (a test failpoint, or the stop flag set by SIGTERM). A stop
+  does no cleanup and no rollback, like a killed process.
+- Defect found: the commit wrote `settings.toml` and then `mail.toml`; a
+  crash between the two left a mix of the old and the new state. Now the
+  new state files are staged (`apply-<id>/state/`), "commit-begin" is
+  journaled, the files are renamed into place, and "commit" is journaled;
+  the reconcile finishes an interrupted commit from the staged files
+  (roll forward).
+- The pre-check is batched too (it ran one command per table key and
+  one per user).
+- A failure in a reconcile is not rolled back to a half state: it is
+  reported and marks the system inconsistent.
+
+### 3. The table lookups read the files, not the loaded tables
+
+- `postmap -q` reads the table file on disk; it does not ask the running
+  Postfix. So the lookups cannot show whether the mail server reloaded.
+  The verification now also requires a `postfix/master[...]: reload --`
+  line in the mail server's log since the reloads began
+  (`verify_mta_reloaded`, through the new `read_logs_since` of the
+  control layer). The fake control layer models this (its lookups read
+  the files, each reload logs a line), so "a table not reloaded" is
+  caught.
+- Limit: the time of a reload line is known to the second; a reload by
+  an earlier apply in the same second would count.
+
+### 4. Reconcile and drift (parts B and C)
+
+- `admin/src/apply/reconcile/`: at start (before changes are accepted),
+  and for re-apply and repair. It finishes an interrupted commit, refuses
+  an invalid state with its problems and touches nothing, compares the
+  render with the live files, verifies the services when the files
+  match (a stale service is drift), repairs through the shared job,
+  finishes the pending deletions, removes leftovers (staging folders,
+  `.tmp` files), and reports a missing key, an orphaned key and orphaned
+  mail data without acting on them. It never creates, replaces or
+  deletes a key.
+- A key created by an apply that was killed before its commit is left in
+  place and reported as an orphaned key (the reconcile never deletes a
+  key); a later add of the same domain reuses it.
+- The drift check (every 5 minutes plus up to 60 s, and on demand later)
+  compares and checks without writing; drift is named with line counts,
+  never content.
+- Orphaned mail: the new fixed helper `list-mailboxes` in the imap image
+  lists the mailbox directories (`KnownCommand::ListMailboxes`).
+- The service runs the reconcile at start (retried until the Docker
+  socket answers) and the periodic drift check, and publishes both in a
+  shared status (`status::global`) for the status page.
+
+### 5. SIGTERM (step 12)
+
+- Decision: option (b). SIGTERM sets the process stop flag; an apply in
+  progress stops at its next step boundary and leaves the journal; the
+  reconcile at the next start finishes or undoes it. Tested with the
+  fake (`a_stop_request_ends_at_a_boundary_and_reconcile_completes`).
+
+### 6. Fault injection (part D)
+
+- Feature `failpoints`: at the armed boundary (`CONTINGENCY_FAILPOINT`)
+  the process exits at once (code 137). Unit tests arm a boundary on the
+  executor instead. CI lints the failpoints build and checks that the
+  release binary does not contain the failpoint code (checked locally:
+  0 occurrences in the release binary, 1 in the failpoints build).
+- Kill matrix with the fake (`apply::reconcile::tests::kill_matrix_*`):
+  five changes (add a domain with mailboxes, remove a mailbox, change a
+  password, change settings, remove a domain), every boundary taken from
+  the journal of a clean run: 108 kills, all consistent after the
+  reconcile, the state on disk the old one before "commit-begin" and the
+  new one after, long-lived keys unchanged, no leftovers, deletions done.
+  Matrix: `docs/evidence/E4-09/kill-matrix-fake.tsv`.
+- Defect found by the matrix: the reconcile recorded its own start before
+  reading the journal, so it took its own record for the last apply and
+  never finished an interrupted commit. Fixed.
+- Whole-stack kill tests (the apply runs in a child process of the
+  stack-test binary, built with `failpoints`): `stack_kill_matrix` (every
+  boundary of three changes) and `stack_random_kills` (SIGKILL at a
+  random moment, 100 iterations by default).
+- Other tests: an invalid state changes nothing; drift (changed, missing,
+  extra file, stale signer) named and repaired; key and mail conditions
+  reported, never acted on; zero domains, empty and garbage journals,
+  leftovers.
+
 ## Next tickets
 
 - E4-03: password hashing and secret handling — **closed (all three parts done)**; the

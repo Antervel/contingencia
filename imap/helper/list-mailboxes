@@ -1,0 +1,19 @@
+#!/bin/sh
+# list-mailboxes (Epic 4, ticket E4-09, step 6): fixed helper that lists the
+# mailbox directories of the mail store, one "<domain> <local_part>" per line,
+# sorted. The admin service compares them with the state to report orphaned
+# mail data (directories of mailboxes that are not in the state); it never
+# deletes them. It takes no argument and changes nothing.
+set -eu
+
+home_base="${HOME_BASE:-/var/mail/vhosts}"
+[ -d "$home_base" ] || exit 0
+
+for domain_dir in "$home_base"/*/; do
+    [ -d "$domain_dir" ] || continue
+    domain=$(basename "$domain_dir")
+    for mailbox_dir in "$domain_dir"*/; do
+        [ -d "$mailbox_dir" ] || continue
+        echo "$domain $(basename "$mailbox_dir")"
+    done
+done | sort

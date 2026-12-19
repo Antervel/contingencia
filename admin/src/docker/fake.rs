@@ -102,6 +102,148 @@ fn scripted_outcome_to_result(
     }
 }
 
+/// A simulated live system (ticket E4-08): the fake answers the
+/// lookup commands of the verification from it, the way the real
+/// services answer from their loaded files. A test breaks one answer
+/// by changing the model (a missing user, a wrong value, an extra
+/// signing domain, a password that no longer logs in).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FakeLive {
+    /// The tables, by map spec (`texthash:/config/...`): key to value.
+    pub tables: HashMap<String, std::collections::BTreeMap<String, String>>,
+    /// The users the mailbox server knows: name to home.
+    pub users: std::collections::BTreeMap<String, String>,
+    /// Extra passwords that log in: user to password (a test's break).
+    pub passwords: std::collections::BTreeMap<String, String>,
+    /// The password hashes of the user file: a login works when the
+    /// password matches the hash, as in Dovecot.
+    pub hashes: std::collections::BTreeMap<String, String>,
+    /// The domains the signer loaded.
+    pub dkim_domains: std::collections::BTreeSet<String>,
+}
+
+impl FakeLive {
+    /// The live system that has loaded the rendered set: its tables,
+    /// its users, and its signing domains; `passwords` are the logins
+    /// that work.
+    pub fn loaded(set: &crate::render::RenderedSet, passwords: &[(&str, &str)]) -> Self {
+        let mut live = FakeLive::default();
+        for file in &set.files {
+            if crate::apply::exec::pipeline::is_texthash_file(&file.path) {
+                live.tables.insert(
+                    format!("texthash:/config/{}", file.path),
+                    crate::apply::verify::table_entries(&file.content)
+                        .into_iter()
+                        .collect(),
+                );
+            }
+        }
+        live.users = crate::apply::verify::user_homes(set);
+        live.hashes = crate::apply::verify::user_hashes(set);
+        live.passwords = passwords
+            .iter()
+            .map(|(u, p)| (u.to_string(), p.to_string()))
+            .collect();
+        live.dkim_domains = crate::apply::verify::signing_domains(set)
+            .into_iter()
+            .collect();
+        live
+    }
+
+    /// The live files of a config volume (its `generated/` folder), as a
+    /// rendered set.
+    fn volume_set(root: &std::path::Path) -> crate::render::RenderedSet {
+        let mut set = crate::render::RenderedSet::new();
+        let mut pending = vec![root.join("generated")];
+        while let Some(dir) = pending.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    pending.push(path);
+                } else if let (Ok(relative), Ok(content)) =
+                    (path.strip_prefix(root), std::fs::read_to_string(&path))
+                {
+                    let relative = relative.to_string_lossy().replace('\\', "/");
+                    set.add(&relative, &content, "", false);
+                }
+            }
+        }
+        set
+    }
+
+    /// The answer of the live system to a command, if the model covers it.
+    fn answer(&self, command: &KnownCommand, stdin: Option<&str>) -> Option<CommandOutput> {
+        let out = |exit_code: i32, stdout: String, stderr: String| CommandOutput {
+            exit_code,
+            stdout,
+            stderr,
+            output_cut: false,
+        };
+        match command {
+            KnownCommand::CheckConfig => Some(out(0, String::new(), String::new())),
+            KnownCommand::ListDkimDomains => {
+                let domains: Vec<&str> = self.dkim_domains.iter().map(String::as_str).collect();
+                Some(out(0, domains.join("\n"), String::new()))
+            }
+            KnownCommand::QueryTableBatch { file } => {
+                let table = self.tables.get(file).cloned().unwrap_or_default();
+                let mut stdout = String::new();
+                for key in stdin.unwrap_or("").lines() {
+                    if let Some(value) = table.get(key) {
+                        stdout.push_str(&format!("{key}\t{value}\n"));
+                    }
+                }
+                // postmap -q - exits 1 when no key was found.
+                let code = if stdout.is_empty() { 1 } else { 0 };
+                Some(out(code, stdout, String::new()))
+            }
+            // Only the live tables are modeled; a lookup in another file
+            // (the pre-check reads the staged files) is left to the script.
+            KnownCommand::QueryTable { key, file } => {
+                self.tables.get(file).map(|t| match t.get(key) {
+                    Some(value) => out(0, format!("{value}\n"), String::new()),
+                    None => out(1, String::new(), String::new()),
+                })
+            }
+            KnownCommand::LookUpUserHomes { users } => {
+                let mut stdout = String::new();
+                let mut stderr = String::new();
+                for user in users {
+                    match self.users.get(user) {
+                        Some(home) => stdout.push_str(&format!("{home}\n\n")),
+                        None => stderr
+                            .push_str(&format!("\nuserdb lookup: user {user} doesn't exist\n")),
+                    }
+                }
+                // doveadm exits 67 when a user does not exist.
+                let code = if stderr.is_empty() { 0 } else { 67 };
+                Some(out(code, stdout, stderr))
+            }
+            KnownCommand::TestAuth { user } => {
+                let password = stdin.unwrap_or("");
+                let ok = self.passwords.get(user).map(String::as_str) == Some(password)
+                    || self.hashes.get(user).is_some_and(|hash| {
+                        !hash.is_empty() && crate::secrets::verify_mailbox_password(password, hash)
+                    });
+                // doveadm auth test exits 77 when the login fails.
+                Some(out(if ok { 0 } else { 77 }, String::new(), String::new()))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The part of the live system a service loads again.
+#[derive(Debug, Clone, Copy)]
+enum Reload {
+    Tables,
+    Users,
+    SigningDomains,
+}
+
 /// A failure injection rule.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FailureInjection {
@@ -133,6 +275,14 @@ pub struct FakeDockerControl {
     pub failure_injection: Option<FailureInjection>,
     /// The service states.
     pub service_states: HashMap<Service, ServiceState>,
+    /// The simulated live system, if the test uses one: it answers the
+    /// lookup commands that no pattern script matched.
+    pub live: Option<FakeLive>,
+    /// The config volume the live system reads, if the test uses one:
+    /// the mail server loads its tables from it at a reload, the signer
+    /// its domains at a restart, and the mailbox server reads its user
+    /// file at every lookup (as the real services do).
+    pub live_volume: Option<std::path::PathBuf>,
 }
 
 impl FakeDockerControl {
@@ -144,6 +294,31 @@ impl FakeDockerControl {
             script_by_call: Vec::new(),
             failure_injection: None,
             service_states: HashMap::new(),
+            live: None,
+            live_volume: None,
+        }
+    }
+
+    /// Make the live system read the given config volume: it starts
+    /// with the files there loaded.
+    pub fn use_live_volume(&mut self, root: &std::path::Path) {
+        self.live = Some(FakeLive::loaded(&FakeLive::volume_set(root), &[]));
+        self.live_volume = Some(root.to_path_buf());
+    }
+
+    /// Load part of the live system again from the volume.
+    fn reload_live(&mut self, what: Reload) {
+        let (Some(root), Some(live)) = (self.live_volume.as_ref(), self.live.as_mut()) else {
+            return;
+        };
+        let fresh = FakeLive::loaded(&FakeLive::volume_set(root), &[]);
+        match what {
+            Reload::Tables => live.tables = fresh.tables,
+            Reload::Users => {
+                live.users = fresh.users;
+                live.hashes = fresh.hashes;
+            }
+            Reload::SigningDomains => live.dkim_domains = fresh.dkim_domains,
         }
     }
 
@@ -183,7 +358,7 @@ impl DockerControl for FakeDockerControl {
         service: Service,
         command: KnownCommand,
         validated_args: &[String],
-        _stdin: Option<String>,
+        stdin: Option<String>,
     ) -> Result<CommandOutput, crate::docker::error::ControlError> {
         use crate::docker::error::ControlError;
         // The service must allow run commands and the command must
@@ -226,6 +401,22 @@ impl DockerControl for FakeDockerControl {
         {
             return scripted_outcome_to_result(o);
         }
+        // The real services load their files at these points.
+        match &command {
+            KnownCommand::Reload if service == Service::Mta => self.reload_live(Reload::Tables),
+            KnownCommand::LookUpUserHomes { .. } | KnownCommand::TestAuth { .. } => {
+                self.reload_live(Reload::Users)
+            }
+            _ => {}
+        }
+        // The simulated live system.
+        if let Some(answer) = self
+            .live
+            .as_ref()
+            .and_then(|live| live.answer(&command, stdin.as_deref()))
+        {
+            return Ok(answer);
+        }
         // Scripted outcome for this call.
         let index = self.calls.len() - 1;
         if index < self.script.len() {
@@ -263,6 +454,10 @@ impl DockerControl for FakeDockerControl {
             if let Some(state) = self.service_states.get_mut(&service) {
                 *state = ServiceState::Restarting;
             }
+        }
+        // The signer reads its tables at start-up only.
+        if service == Service::Dkim {
+            self.reload_live(Reload::SigningDomains);
         }
         Ok(())
     }

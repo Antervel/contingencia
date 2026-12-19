@@ -29,6 +29,29 @@ pub const TOTAL_TIMEOUT: Duration = Duration::from_secs(120);
 /// E2-08, plus the health check interval).
 pub const RESTART_TIMEOUT: Duration = Duration::from_secs(45);
 
+/// A deliberate break for the whole-stack and pipeline tests (ticket
+/// E4-08, step 4): the apply leaves the live system out of line with
+/// the state it claims, and the verification must catch it.
+#[cfg(test)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Break {
+    /// Skip the mail server reload: it keeps the old tables.
+    SkipMtaReload,
+    /// After the swap, give a key of a live table another value.
+    WrongTableValue {
+        file: String,
+        key: String,
+        value: String,
+    },
+    /// After the swap, drop a user's line from the live user file.
+    DropUser { user: String },
+    /// Skip the signer restart: it keeps the old domain list.
+    SkipSignerRestart,
+    /// After the swap, break the signer's configuration: it cannot
+    /// start.
+    BrokenSignerConfig,
+}
+
 /// The apply executor: it runs the pipeline (stage, snapshot,
 /// swap, reloads, commit) against a "config volume"
 /// (a directory that plays the role of the shared volume).
@@ -41,6 +64,9 @@ pub struct Executor {
     pub keys_dir: PathBuf,
     /// The total time limit of an apply.
     pub total_timeout: Duration,
+    /// The deliberate breaks of a test.
+    #[cfg(test)]
+    pub breaks: Vec<Break>,
     /// The progress this executor publishes (the global one
     /// by default, see `with_progress`).
     pub progress: crate::apply::exec::progress::Handle,
@@ -54,6 +80,8 @@ impl Executor {
             keys_dir,
             total_timeout: TOTAL_TIMEOUT,
             progress: crate::apply::exec::progress::global(),
+            #[cfg(test)]
+            breaks: Vec::new(),
         }
     }
 
@@ -70,12 +98,26 @@ impl Executor {
         self
     }
 
-    /// Run the pipeline for the change from `old` to `new`.
+    /// Run the pipeline for the change from `old` to `new`, with no
+    /// plaintext password (a re-apply, a hand edit, a removal).
     pub async fn apply<C: DockerControl>(
         &self,
         control: &mut C,
         old: StateSet,
         new: StateSet,
+    ) -> ApplyResult {
+        self.apply_with_logins(control, old, new, &[]).await
+    }
+
+    /// Run the pipeline for the change from `old` to `new`; `logins`
+    /// are the passwords this request set, which the verification
+    /// tests by login (ticket E4-08, part A).
+    pub async fn apply_with_logins<C: DockerControl>(
+        &self,
+        control: &mut C,
+        old: StateSet,
+        new: StateSet,
+        logins: &[crate::apply::verify::Login],
     ) -> ApplyResult {
         // 1. The change set (ticket E4-06) and no-op detection.
         let change_set = match compute_change_set(&old, &new) {
@@ -100,7 +142,7 @@ impl Executor {
         };
         let result = match tokio::time::timeout(
             self.total_timeout,
-            self.run_locked(control, old, new, &change_set),
+            self.run_locked(control, old, new, &change_set, logins),
         )
         .await
         {
@@ -119,6 +161,7 @@ impl Executor {
         old: StateSet,
         new: StateSet,
         change_set: &ChangeSet,
+        logins: &[crate::apply::verify::Login],
     ) -> ApplyResult {
         // 0. Resource checks before starting (ticket
         //    E4-07, step 13): every required service must
@@ -280,6 +323,7 @@ impl Executor {
                             control,
                             old,
                             &old_set,
+                            &new_set,
                             change_set,
                             format!("swap:{}", file.path),
                             format!("{e:?}"),
@@ -294,6 +338,7 @@ impl Executor {
                         control,
                         old,
                         &old_set,
+                        &new_set,
                         change_set,
                         format!("swap:{}", file.path),
                         format!("{e:?}"),
@@ -313,6 +358,7 @@ impl Executor {
                                 control,
                                 old,
                                 &old_set,
+                                &new_set,
                                 change_set,
                                 format!("remove:{}", file.path),
                                 format!("{e:?}"),
@@ -323,6 +369,9 @@ impl Executor {
                 }
             }
         }
+
+        #[cfg(test)]
+        self.apply_file_breaks();
 
         // 5.5 The write steps are done (the files were
         //    swapped).
@@ -336,6 +385,10 @@ impl Executor {
         //    steps of the plan).
         for step in &plan.steps {
             if let Action::Reload(service) = step.action {
+                #[cfg(test)]
+                if self.breaks.contains(&Break::SkipMtaReload) {
+                    continue;
+                }
                 // KnownCommand::Reload is the postfix reload
                 // (mta); the dovecot reload has no known
                 // command (recorded question).
@@ -359,6 +412,7 @@ impl Executor {
                                 control,
                                 old,
                                 &old_set,
+                                &new_set,
                                 change_set,
                                 step.name.clone(),
                                 format!("{e:?}"),
@@ -376,12 +430,17 @@ impl Executor {
         //    section 3.4).
         for step in &plan.steps {
             if let Action::Restart(service) = step.action {
+                #[cfg(test)]
+                if self.breaks.contains(&Break::SkipSignerRestart) {
+                    continue;
+                }
                 if let Err(e) = control.restart(service, true, RESTART_TIMEOUT).await {
                     return self
                         .rollback_after_swap(
                             control,
                             old,
                             &old_set,
+                            &new_set,
                             change_set,
                             step.name.clone(),
                             format!("{e:?}"),
@@ -399,21 +458,26 @@ impl Executor {
         }
 
         // 6.5 Verification (ticket E4-08, part A): the
-        //    structure and the lookup checks of the
-        //    new state against the live services.
-        if let Err(reason) = crate::apply::verify::verify(control, &new_set, &new).await {
-            return self
-                .rollback_after_swap(
-                    control,
-                    old,
-                    &old_set,
-                    change_set,
-                    "verify".to_string(),
-                    reason,
-                    &created_keys,
-                )
-                .await;
-        }
+        //    structure, the lookup and the login checks
+        //    of the new state against the live services.
+        let coverage = match crate::apply::verify::verify(control, &old_set, &new_set, logins).await
+        {
+            Ok(coverage) => coverage,
+            Err(reason) => {
+                return self
+                    .rollback_after_swap(
+                        control,
+                        old,
+                        &old_set,
+                        &new_set,
+                        change_set,
+                        "verify".to_string(),
+                        reason,
+                        &created_keys,
+                    )
+                    .await;
+            }
+        };
 
         // Pending deletions (ticket E4-08, part C): before
         // the commit, write the list of mailbox data that
@@ -430,6 +494,7 @@ impl Executor {
                     control,
                     old,
                     &old_set,
+                    &new_set,
                     change_set,
                     "pending-deletions".to_string(),
                     format!("{e:?}"),
@@ -449,6 +514,7 @@ impl Executor {
                     control,
                     old,
                     &old_set,
+                    &new_set,
                     change_set,
                     "commit".to_string(),
                     format!("{e:?}"),
@@ -462,6 +528,7 @@ impl Executor {
                     control,
                     old,
                     &old_set,
+                    &new_set,
                     change_set,
                     "commit".to_string(),
                     format!("{e:?}"),
@@ -494,9 +561,9 @@ impl Executor {
             }
         }
         if !warnings.is_empty() {
-            return ApplyResult::AppliedWithWarnings { warnings };
+            return ApplyResult::AppliedWithWarnings { coverage, warnings };
         }
-        ApplyResult::AppliedAndVerified
+        ApplyResult::AppliedAndVerified { coverage }
     }
 
     /// Roll back after the swap began: restore the snapshot
@@ -509,6 +576,7 @@ impl Executor {
         control: &mut C,
         _old: StateSet,
         old_set: &render::RenderedSet,
+        from_set: &render::RenderedSet,
         change_set: &ChangeSet,
         failing_step: String,
         error: String,
@@ -604,6 +672,15 @@ impl Executor {
                 }
             }
         }
+        // A rollback is complete only when the previous state verifies
+        // again (ticket E4-08, step 5): the change it undid is the
+        // "old" side, so its entries must be gone.
+        if rollback_failures.is_empty() {
+            if let Err(reason) = crate::apply::verify::verify(control, from_set, old_set, &[]).await
+            {
+                rollback_failures.push(("verify-rollback".to_string(), reason));
+            }
+        }
         self.progress.lock().await.fail(&failing_step, &error);
         if !rollback_failures.is_empty() {
             // The rollback itself failed: set the
@@ -619,6 +696,48 @@ impl Executor {
         ApplyResult::FailedAndRolledBack {
             failing_step,
             error,
+        }
+    }
+}
+
+impl Executor {
+    /// Apply the breaks that change live files after the swap.
+    #[cfg(test)]
+    fn apply_file_breaks(&self) {
+        let edit = |path: &str, change: &dyn Fn(&str) -> String| {
+            let path = self.volume_root.join(path);
+            let content = fs::read_to_string(&path).unwrap_or_default();
+            fs::write(&path, change(&content)).expect("break: write the live file");
+        };
+        // Rewrite each line of a file (None drops the line).
+        let map_lines = |content: &str, f: &dyn Fn(&str) -> Option<String>| {
+            let mut out = String::new();
+            for line in content.lines() {
+                if let Some(line) = f(line) {
+                    out.push_str(&line);
+                    out.push('\n');
+                }
+            }
+            out
+        };
+        for b in &self.breaks {
+            match b {
+                Break::WrongTableValue { file, key, value } => edit(file, &|content| {
+                    map_lines(content, &|l| match l.split_once(' ') {
+                        Some((k, _)) if k == key => Some(format!("{k} {value}")),
+                        _ => Some(l.to_string()),
+                    })
+                }),
+                Break::DropUser { user } => edit("generated/dovecot/users", &|content| {
+                    map_lines(content, &|l| {
+                        (!l.starts_with(&format!("{user}:"))).then(|| l.to_string())
+                    })
+                }),
+                Break::BrokenSignerConfig => edit("generated/dkim/dkimpy-milter.conf", &|_| {
+                    "Mode s\nKeyTable /nonexistent/keytable\nSocket nonsense\n".to_string()
+                }),
+                Break::SkipMtaReload | Break::SkipSignerRestart => {}
+            }
         }
     }
 }
@@ -812,76 +931,17 @@ fn walk_files(root: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// Script the control-layer outputs of the verification
-/// step (ticket E4-08, part A): CheckConfig, the dkim
-/// domain list, one successful table lookup per key of
-/// the key/value texthash tables, and one successful
-/// user lookup per mailbox, in the order the verify
-/// module consumes them.
+/// Give the fake a live system that reads the executor's config
+/// volume (ticket E4-08, part A): the mail server loads its tables at
+/// a reload, the signer its domains at a restart, the mailbox server
+/// its user file at each lookup, so the verification's lookups answer
+/// what the services would.
 #[cfg(test)]
 fn script_verify_outputs(
     control: &mut crate::docker::fake::FakeDockerControl,
-    set: &render::RenderedSet,
-    new: &crate::apply::plan::StateSet,
+    executor: &Executor,
 ) {
-    use crate::apply::verify::table_entries;
-    use crate::docker::fake::{ScriptMatch, ScriptedOutcome};
-    // CheckConfig
-    control.push_script_match(
-        ScriptMatch::CheckConfig,
-        ScriptedOutcome::Ok {
-            exit_code: 0,
-            stdout: String::new(),
-            stderr: String::new(),
-        },
-    );
-    // ListDkimDomains: the signing domains of the set.
-    let domains: Vec<String> = crate::apply::verify::signing_domains(set)
-        .into_iter()
-        .collect();
-    let stdout = domains.join("\n");
-    control.push_script_match(
-        ScriptMatch::ListDkimDomains,
-        ScriptedOutcome::Ok {
-            exit_code: 0,
-            stdout,
-            stderr: String::new(),
-        },
-    );
-    // The table lookups of the key/value texthash
-    // tables (in file order, key order).
-    for file in &set.files {
-        if is_texthash_file(&file.path) {
-            for (key, value) in table_entries(&file.content) {
-                let file_spec = format!("texthash:/config/{}", file.path);
-                control.push_script_match(
-                    ScriptMatch::QueryTable {
-                        key: key.clone(),
-                        file: file_spec.clone(),
-                    },
-                    ScriptedOutcome::Ok {
-                        exit_code: 0,
-                        stdout: value,
-                        stderr: String::new(),
-                    },
-                );
-            }
-        }
-    }
-    // The user lookups (one per mailbox).
-    for domain in &new.mail.domains {
-        for mailbox in &domain.mailboxes {
-            let user = format!("{}@{}", mailbox.local_part, domain.domain);
-            control.push_script_match(
-                ScriptMatch::LookUpUser { user },
-                ScriptedOutcome::Ok {
-                    exit_code: 0,
-                    stdout: String::new(),
-                    stderr: String::new(),
-                },
-            );
-        }
-    }
+    control.use_live_volume(&executor.volume_root);
 }
 
 #[cfg(test)]
@@ -969,10 +1029,9 @@ mod tests {
         let executor = Executor::new(dir.clone());
         let mut control = FakeDockerControl::new();
         let new = state_with_carol();
-        let new_set = render::render_set(&new.settings, &new.mail, &[]);
-        script_verify_outputs(&mut control, &new_set, &new);
+        script_verify_outputs(&mut control, &executor);
         let result = executor.apply(&mut control, old, new).await;
-        assert_eq!(result, ApplyResult::AppliedAndVerified);
+        assert!(result.is_applied_and_verified(), "{result:?}");
         // The live recipient_bcc contains carol.
         let content = fs::read_to_string(dir.join("generated/postfix/recipient_bcc")).unwrap();
         assert!(content.contains("carol@client.test"));
@@ -984,60 +1043,44 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn apply_fails_when_a_verify_lookup_answer_is_wrong() {
-        let dir = std::env::temp_dir().join("exec-test-verify-wrong");
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        let old = setup_volume(&dir);
-        let executor = Executor::new(dir.clone());
-        let mut control = FakeDockerControl::new();
-        let new = state_with_carol();
-        // Push a wrong answer for the first table
-        // lookup of the verification (the wrong
-        // match is pushed first, so it wins).
-        let new_set = render::render_set(&new.settings, &new.mail, &[]);
-        let mut wrong_pushed = false;
-        for file in &new_set.files {
-            if !is_texthash_file(&file.path) {
-                continue;
+    /// Deliberate breaks (ticket E4-08, step 4): each leaves the
+    /// live system out of line with the claimed state; the
+    /// verification catches it, the apply is rolled back, and the
+    /// rollback verifies the previous state.
+    async fn apply_with_a_break_is_rolled_back() {
+        let breaks = [
+            Break::SkipMtaReload,
+            Break::WrongTableValue {
+                file: "generated/postfix/recipient_bcc".to_string(),
+                key: "carol@client.test".to_string(),
+                value: "someone^client.test@copies.invalid".to_string(),
+            },
+            Break::DropUser {
+                user: "carol@client.test".to_string(),
+            },
+        ];
+        for (n, b) in breaks.into_iter().enumerate() {
+            let dir = std::env::temp_dir().join(format!("exec-test-break-{n}"));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).unwrap();
+            let old = setup_volume(&dir);
+            let mut executor = Executor::new(dir.clone());
+            executor.breaks = vec![b.clone()];
+            let mut control = FakeDockerControl::new();
+            script_verify_outputs(&mut control, &executor);
+            let result = executor.apply(&mut control, old, state_with_carol()).await;
+            match result {
+                ApplyResult::FailedAndRolledBack { failing_step, .. } => {
+                    assert_eq!(failing_step, "verify", "{b:?}");
+                }
+                other => panic!("{b:?}: expected FailedAndRolledBack, got {other:?}"),
             }
-            if let Some((key, _value)) = crate::apply::verify::table_entries(&file.content).first()
-            {
-                control.push_script_match(
-                    crate::docker::fake::ScriptMatch::QueryTable {
-                        key: key.clone(),
-                        file: format!("texthash:/config/{}", file.path),
-                    },
-                    crate::docker::fake::ScriptedOutcome::Ok {
-                        exit_code: 0,
-                        stdout: "wrong".to_string(),
-                        stderr: String::new(),
-                    },
-                );
-                wrong_pushed = true;
-                break;
-            }
+            // The live files are the old state again, and nothing
+            // was committed.
+            let content = fs::read_to_string(dir.join("generated/postfix/recipient_bcc")).unwrap();
+            assert!(!content.contains("carol@client.test"), "{b:?}");
+            assert!(!dir.join("settings.toml").exists(), "{b:?}");
         }
-        assert!(wrong_pushed, "a texthash table lookup must exist");
-        // The correct verification outputs (the
-        // wrong match is already pushed).
-        script_verify_outputs(&mut control, &new_set, &new);
-        let result = executor.apply(&mut control, old, new).await;
-        match result {
-            ApplyResult::FailedAndRolledBack { failing_step, .. } => {
-                assert!(
-                    failing_step.contains("verify"),
-                    "unexpected step: {failing_step}"
-                );
-            }
-            other => panic!("expected FailedAndRolledBack, got {other:?}"),
-        }
-        // The live files are restored to the old
-        // state (the verify failed before the
-        // commit).
-        let content = fs::read_to_string(dir.join("generated/postfix/recipient_bcc")).unwrap();
-        assert!(!content.contains("carol@client.test"));
-        assert!(!dir.join("settings.toml").exists());
     }
 
     #[tokio::test]
@@ -1051,10 +1094,9 @@ mod tests {
         let executor = Executor::new(count_dir.clone());
         let mut control = FakeDockerControl::new();
         let new = state_with_carol();
-        let new_set = render::render_set(&new.settings, &new.mail, &[]);
-        script_verify_outputs(&mut control, &new_set, &new);
+        script_verify_outputs(&mut control, &executor);
         let result = executor.apply(&mut control, old, new).await;
-        assert_eq!(result, ApplyResult::AppliedAndVerified);
+        assert!(result.is_applied_and_verified(), "{result:?}");
         let reload_index = control
             .calls
             .iter()
@@ -1071,6 +1113,7 @@ mod tests {
         let executor = Executor::new(dir.clone());
         let mut control = FakeDockerControl::new();
         control.set_failure_injection(FailureInjection::AtCall(reload_index));
+        script_verify_outputs(&mut control, &executor);
         let new = state_with_carol();
         let result = executor.apply(&mut control, old, new).await;
         match result {
@@ -1215,12 +1258,12 @@ mod tests3 {
             fs::write(&path, &file.content).unwrap();
         }
         let mut count_control = FakeDockerControl::new();
-        let new_set = render::render_set(&new.settings, &new.mail, &[]);
-        script_verify_outputs(&mut count_control, &new_set, &new);
-        let count_result = Executor::new(count_dir.clone())
+        let count_executor = Executor::new(count_dir.clone());
+        script_verify_outputs(&mut count_control, &count_executor);
+        let count_result = count_executor
             .apply(&mut count_control, state.clone(), new.clone())
             .await;
-        assert_eq!(count_result, ApplyResult::AppliedAndVerified);
+        assert!(count_result.is_applied_and_verified(), "{count_result:?}");
         let user_index = count_control
             .calls
             .iter()
@@ -1340,10 +1383,9 @@ mod tests_matrix {
         let new = state_with_carol();
         let executor = Executor::new(count_dir.clone());
         let mut control = FakeDockerControl::new();
-        let new_set = render::render_set(&new.settings, &new.mail, &[]);
-        script_verify_outputs(&mut control, &new_set, &new);
+        script_verify_outputs(&mut control, &executor);
         let result = executor.apply(&mut control, old, new).await;
-        assert_eq!(result, ApplyResult::AppliedAndVerified);
+        assert!(result.is_applied_and_verified(), "{result:?}");
         let call_count = control.call_count();
         assert!(
             call_count > 0,
@@ -1359,9 +1401,8 @@ mod tests_matrix {
             control.set_failure_injection(FailureInjection::AtCall(n));
             let executor = Executor::new(dir.clone());
             let result = executor.apply(&mut control, old, state_with_carol()).await;
-            assert_ne!(
-                result,
-                ApplyResult::AppliedAndVerified,
+            assert!(
+                !result.is_applied_and_verified(),
                 "failure at call {n} must fail the apply"
             );
             // The live files are unchanged (rolled back
@@ -1416,10 +1457,9 @@ mod tests_progress {
         let progress = crate::apply::exec::progress::Handle::default();
         let executor = Executor::new(dir).with_progress(progress.clone());
         let mut control = FakeDockerControl::new();
-        let new_set = render::render_set(&new.settings, &new.mail, &[]);
-        script_verify_outputs(&mut control, &new_set, &new);
+        script_verify_outputs(&mut control, &executor);
         let result = executor.apply(&mut control, state, new).await;
-        assert_eq!(result, ApplyResult::AppliedAndVerified);
+        assert!(result.is_applied_and_verified(), "{result:?}");
         let progress = progress.lock().await.clone();
         assert!(progress.current.is_none());
         assert!(progress
@@ -1524,6 +1564,7 @@ mod tests4 {
                 &mut control,
                 old.clone(),
                 &old_set,
+                &render::render_set(&new.settings, &new.mail, &[]),
                 &change_set,
                 "swap:generated/postfix/recipient_bcc".to_string(),
                 "swap failed".to_string(),
@@ -1729,10 +1770,9 @@ mod tests_delete {
         let executor = Executor::new(dir.clone());
         let mut control = FakeDockerControl::new();
         let new = state_without_bob();
-        let new_set = render::render_set(&new.settings, &new.mail, &[]);
-        script_verify_outputs(&mut control, &new_set, &new);
+        script_verify_outputs(&mut control, &executor);
         let result = executor.apply(&mut control, old, new).await;
-        assert_eq!(result, ApplyResult::AppliedAndVerified);
+        assert!(result.is_applied_and_verified(), "{result:?}");
         // A DeleteMailbox call was made for bob.
         assert!(control
             .calls
@@ -1758,11 +1798,10 @@ mod tests_delete {
             },
         ));
         let new = state_without_bob();
-        let new_set = render::render_set(&new.settings, &new.mail, &[]);
-        script_verify_outputs(&mut control, &new_set, &new);
+        script_verify_outputs(&mut control, &executor);
         let result = executor.apply(&mut control, old, new).await;
         match result {
-            ApplyResult::AppliedWithWarnings { warnings } => {
+            ApplyResult::AppliedWithWarnings { warnings, .. } => {
                 assert_eq!(
                     warnings,
                     vec!["delete-mailbox for client.test:bob failed".to_string()]
@@ -1862,11 +1901,9 @@ mod tests_keys {
         let new = state_with_new_domain();
         let executor = Executor::new(root.join("config"));
         let mut control = FakeDockerControl::new();
-        let new_keys = crate::apply::keys::signing_keys(&new, &root.join("dkim-keys"));
-        let new_set = render::render_set(&new.settings, &new.mail, &new_keys);
-        script_verify_outputs(&mut control, &new_set, &new);
+        script_verify_outputs(&mut control, &executor);
         let result = executor.apply(&mut control, old, new).await;
-        assert_eq!(result, ApplyResult::AppliedAndVerified);
+        assert!(result.is_applied_and_verified(), "{result:?}");
         // No key generator was run: both keys already
         // existed (idempotence).
         assert!(control.calls.iter().all(|c| !matches!(
@@ -1884,10 +1921,9 @@ mod tests_keys {
         let new = state_without_domains();
         let executor = Executor::new(root.join("config"));
         let mut control = FakeDockerControl::new();
-        let new_set = render::render_set(&new.settings, &new.mail, &[]);
-        script_verify_outputs(&mut control, &new_set, &new);
+        script_verify_outputs(&mut control, &executor);
         let result = executor.apply(&mut control, old, new).await;
-        assert_eq!(result, ApplyResult::AppliedAndVerified);
+        assert!(result.is_applied_and_verified(), "{result:?}");
         // The key folder of client.test is removed.
         assert!(!key_dir(&root.join("dkim-keys"), "client.test").exists());
     }

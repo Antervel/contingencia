@@ -14,7 +14,7 @@
 // They are ignored in the normal unit test run and must
 // run one at a time (they share one stack).
 
-use crate::apply::exec::pipeline::Executor;
+use crate::apply::exec::pipeline::{Break, Executor};
 use crate::apply::exec::result::ApplyResult;
 use crate::apply::keys::{key_paths, signing_keys};
 use crate::apply::plan::StateSet;
@@ -168,7 +168,7 @@ async fn stack_add_mailbox() {
     let result = executor().apply(&mut control, old, new.clone()).await;
     println!("apply (add mailbox) took {:?}", start.elapsed());
 
-    assert_eq!(result, ApplyResult::AppliedAndVerified);
+    assert!(result.is_applied_and_verified(), "{result:?}");
     assert_live_files_match(&new);
     // The state files are the commit point.
     let committed = fs::read_to_string(data_dir().join("mail.toml")).unwrap();
@@ -186,7 +186,7 @@ async fn stack_add_domain_creates_a_key_the_signer_uses() {
     let start = Instant::now();
     let result = executor().apply(&mut control, old, new.clone()).await;
     println!("apply (add domain) took {:?}", start.elapsed());
-    assert_eq!(result, ApplyResult::AppliedAndVerified);
+    assert!(result.is_applied_and_verified(), "{result:?}");
 
     // The key is in the keys volume, under the name the
     // key table gives the signer.
@@ -253,13 +253,13 @@ async fn stack_remove_domain_deletes_its_key() {
     let added = executor()
         .apply(&mut control, base.clone(), with_domain.clone())
         .await;
-    assert_eq!(added, ApplyResult::AppliedAndVerified);
+    assert!(added.is_applied_and_verified(), "{added:?}");
     assert!(keys_dir().join(NEW_DOMAIN).is_dir());
 
     let result = executor()
         .apply(&mut control, with_domain, base.clone())
         .await;
-    assert_eq!(result, ApplyResult::AppliedAndVerified);
+    assert!(result.is_applied_and_verified(), "{result:?}");
     assert!(
         !keys_dir().join(NEW_DOMAIN).exists(),
         "the key folder of the removed domain is still there"
@@ -287,7 +287,7 @@ async fn stack_remove_mailbox_deletes_its_mail() {
         .await;
     // AppliedWithWarnings would mean the delete-mailbox
     // helper did not find or could not delete the folder.
-    assert_eq!(result, ApplyResult::AppliedAndVerified);
+    assert!(result.is_applied_and_verified(), "{result:?}");
     let pending = fs::read_to_string(data_dir().join(crate::apply::delete::PENDING_FILE_NAME))
         .unwrap_or_default();
     assert!(
@@ -295,6 +295,253 @@ async fn stack_remove_mailbox_deletes_its_mail() {
         "pending deletions left: {pending}"
     );
     assert_live_files_match(&base);
+}
+
+/// The same local part in two domains: each copy lands in its own
+/// mailbox (the delivery name carries the domain, reference/FORMAT.md).
+/// Before the `^` names were restored, both domains shared one delivery
+/// name and one mailbox received the other's copies.
+#[tokio::test]
+#[ignore = "whole-stack test: run in the stack-test container"]
+async fn stack_same_local_part_in_two_domains_keeps_copies_apart() {
+    let mut control = connect().await;
+    let base = reference_state();
+    reset_stack(&mut control, &base).await;
+    let twins = with_mailbox(
+        &with_mailbox(&base, "client.test", "twin"),
+        "other.test",
+        "twin",
+    );
+    let result = executor().apply(&mut control, base, twins.clone()).await;
+    assert!(result.is_applied_and_verified(), "{result:?}");
+
+    let client_subject = format!("stacktest-client-{}", unique());
+    let other_subject = format!("stacktest-other-{}", unique());
+    smtp_send(
+        "sender@example.invalid",
+        "twin@client.test",
+        &client_subject,
+    );
+    smtp_send("sender@example.invalid", "twin@other.test", &other_subject);
+    wait_for_sink_message(&client_subject);
+    wait_for_sink_message(&other_subject);
+    std::thread::sleep(Duration::from_secs(2));
+
+    for (user, own, foreign) in [
+        ("twin@client.test", &client_subject, &other_subject),
+        ("twin@other.test", &other_subject, &client_subject),
+    ] {
+        let mut imap = Imap::login(user, NEW_PASSWORD);
+        assert_eq!(imap.count_subject(own), 1, "{user} must hold its own copy");
+        assert_eq!(
+            imap.count_subject(foreign),
+            0,
+            "{user} must not hold the other copy"
+        );
+    }
+
+    reset_stack(&mut control, &twins).await;
+    let result = executor()
+        .apply(&mut control, twins, reference_state())
+        .await;
+    assert!(result.is_applied_and_verified(), "{result:?}");
+}
+
+/// Deliberate breaks on the real stack (ticket E4-08, step 4): each
+/// leaves the live system out of line with the state the apply claims.
+/// The verification must detect it, and the rollback must bring back
+/// the previous state and verify it.
+#[tokio::test]
+#[ignore = "whole-stack test: run in the stack-test container"]
+async fn stack_deliberate_breaks_are_rolled_back() {
+    let mut control = connect().await;
+    let base = reference_state();
+    let breaks = [
+        (Break::SkipMtaReload, false),
+        (
+            Break::WrongTableValue {
+                file: "generated/postfix/recipient_bcc".to_string(),
+                key: "dave@client.test".to_string(),
+                value: "alice^client.test@copies.invalid".to_string(),
+            },
+            false,
+        ),
+        (
+            Break::DropUser {
+                user: "dave@client.test".to_string(),
+            },
+            false,
+        ),
+        (Break::SkipSignerRestart, true),
+        (Break::BrokenSignerConfig, true),
+    ];
+    for (b, new_domain) in breaks {
+        reset_stack(&mut control, &base).await;
+        let new = if new_domain {
+            with_new_domain(&base)
+        } else {
+            with_mailbox(&base, "client.test", "dave")
+        };
+        let mut executor = executor();
+        executor.breaks = vec![b.clone()];
+        let start = Instant::now();
+        let result = executor.apply(&mut control, base.clone(), new).await;
+        println!("{b:?}: {result} ({:?})", start.elapsed());
+        match result {
+            ApplyResult::FailedAndRolledBack { .. } => {}
+            other => panic!("{b:?}: expected rolled back and verified, got {other:?}"),
+        }
+        assert_live_files_match(&base);
+        assert!(
+            !keys_dir().join(NEW_DOMAIN).exists(),
+            "{b:?}: the key created by the rolled-back apply must be removed"
+        );
+    }
+}
+
+/// The key files of a domain that has existed since the start never
+/// change (ticket E4-08, step 10, hypothesis A6): not by re-applying
+/// the same state, not by adding, removing and re-adding another
+/// domain, and not by applying after a restart.
+#[tokio::test]
+#[ignore = "whole-stack test: run in the stack-test container"]
+async fn stack_long_lived_keys_never_change() {
+    let mut control = connect().await;
+    let base = reference_state();
+    reset_stack(&mut control, &base).await;
+    let key_files = |dir: &Path| -> Vec<(PathBuf, Vec<u8>)> {
+        let mut files = Vec::new();
+        for domain in ["client.test", "other.test"] {
+            let (key, record) = key_paths(dir, domain);
+            for path in [key, record] {
+                if let Ok(content) = fs::read(&path) {
+                    files.push((path, content));
+                }
+            }
+        }
+        files
+    };
+    let before = key_files(&keys_dir());
+    assert!(!before.is_empty(), "the reference keys must exist");
+
+    let with_new = with_new_domain(&base);
+    let steps: [(&StateSet, &StateSet); 5] = [
+        (&base, &base),
+        (&base, &with_new),
+        (&with_new, &base),
+        (&base, &with_new),
+        (&with_new, &base),
+    ];
+    for (old, new) in steps {
+        let result = executor()
+            .apply(&mut control, old.clone(), new.clone())
+            .await;
+        assert!(
+            result.is_applied_and_verified() || result == ApplyResult::NothingToDo,
+            "{result:?}"
+        );
+        assert_eq!(key_files(&keys_dir()), before, "a long-lived key changed");
+    }
+    control
+        .restart(Service::Dkim, true, Duration::from_secs(60))
+        .await
+        .expect("dkim restart");
+    let result = executor().apply(&mut control, base.clone(), base).await;
+    assert_eq!(result, ApplyResult::NothingToDo);
+    assert_eq!(key_files(&keys_dir()), before, "a long-lived key changed");
+}
+
+/// The time and the number of container commands of an apply that adds
+/// 10, 100 and 1000 mailboxes, with their passwords (ticket E4-08,
+/// step 2, hypothesis A11 part).
+#[tokio::test]
+#[ignore = "whole-stack test: run in the stack-test container"]
+async fn stack_verify_timing() {
+    let mut control = connect().await;
+    let base = reference_state();
+    let hash = crate::secrets::hash_mailbox_password(NEW_PASSWORD).unwrap();
+    for count in [10usize, 100, 1000] {
+        reset_stack(&mut control, &base).await;
+        let mut new = base.clone();
+        let domain = new
+            .mail
+            .domains
+            .iter_mut()
+            .find(|d| d.domain == "other.test")
+            .unwrap();
+        let mut logins = Vec::new();
+        for i in 0..count {
+            let local_part = format!("bulk{i:04}");
+            domain.mailboxes.push(Mailbox {
+                local_part: local_part.clone(),
+                password_hash: hash.clone(),
+            });
+            logins.push(crate::apply::verify::Login {
+                user: format!("{local_part}@other.test"),
+                password: crate::secrets::Secret::new(NEW_PASSWORD),
+            });
+        }
+        let mut counting = Counting {
+            inner: &mut control,
+            commands: 0,
+        };
+        let start = Instant::now();
+        let result = executor()
+            .apply_with_logins(&mut counting, base.clone(), new.clone(), &logins)
+            .await;
+        let elapsed = start.elapsed();
+        let commands = counting.commands;
+        println!("{count} mailboxes: {result} in {elapsed:?}, {commands} container commands");
+        assert!(result.is_applied_and_verified(), "{result:?}");
+        // Back to the reference state for the next round.
+        let result = executor().apply(&mut control, new, base.clone()).await;
+        assert!(result.is_applied_and_verified(), "{result:?}");
+    }
+}
+
+/// A control layer that counts the container commands it runs.
+struct Counting<'a> {
+    inner: &'a mut RealDockerControl,
+    commands: usize,
+}
+
+impl DockerControl for Counting<'_> {
+    async fn run_command(
+        &mut self,
+        service: Service,
+        command: KnownCommand,
+        validated_args: &[String],
+        stdin: Option<String>,
+    ) -> Result<crate::docker::error::CommandOutput, crate::docker::error::ControlError> {
+        self.commands += 1;
+        self.inner
+            .run_command(service, command, validated_args, stdin)
+            .await
+    }
+
+    async fn restart(
+        &mut self,
+        service: Service,
+        wait_healthy: bool,
+        timeout: Duration,
+    ) -> Result<(), crate::docker::error::ControlError> {
+        self.inner.restart(service, wait_healthy, timeout).await
+    }
+
+    async fn inspect(
+        &mut self,
+        service: Service,
+    ) -> Result<crate::docker::interface::ServiceInfo, crate::docker::error::ControlError> {
+        self.inner.inspect(service).await
+    }
+
+    async fn read_logs(
+        &mut self,
+        service: Service,
+        max_lines: usize,
+    ) -> Result<String, crate::docker::error::ControlError> {
+        self.inner.read_logs(service, max_lines).await
+    }
 }
 
 // ---------------------------------------------------------------------
@@ -413,6 +660,66 @@ fn wait_for_sink_message(subject: &str) -> String {
             "the sink never received the message {subject}"
         );
         std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+/// A minimal IMAP client: log in and count the messages with a subject.
+struct Imap {
+    reader: BufReader<TcpStream>,
+    writer: TcpStream,
+    tag: u32,
+}
+
+impl Imap {
+    fn login(user: &str, password: &str) -> Self {
+        let stream = TcpStream::connect("imap:143").expect("connect to imap");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(30)))
+            .unwrap();
+        let mut imap = Self {
+            reader: BufReader::new(stream.try_clone().unwrap()),
+            writer: stream,
+            tag: 0,
+        };
+        let mut greeting = String::new();
+        imap.reader.read_line(&mut greeting).unwrap();
+        imap.command(&format!("LOGIN \"{user}\" \"{password}\""));
+        imap.command("SELECT INBOX");
+        imap
+    }
+
+    /// Send a command and return its untagged lines; the command must
+    /// succeed.
+    fn command(&mut self, line: &str) -> Vec<String> {
+        self.tag += 1;
+        let tag = format!("t{}", self.tag);
+        self.writer
+            .write_all(
+                format!(
+                    "{tag} {line}
+"
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+        let mut untagged = Vec::new();
+        loop {
+            let mut reply = String::new();
+            self.reader.read_line(&mut reply).unwrap();
+            if let Some(status) = reply.strip_prefix(&format!("{tag} ")) {
+                assert!(status.starts_with("OK"), "IMAP {line}: {status}");
+                return untagged;
+            }
+            untagged.push(reply);
+        }
+    }
+
+    fn count_subject(&mut self, subject: &str) -> usize {
+        self.command(&format!("SEARCH SUBJECT \"{subject}\""))
+            .iter()
+            .filter_map(|l| l.strip_prefix("* SEARCH"))
+            .map(|ids| ids.split_whitespace().count())
+            .sum()
     }
 }
 

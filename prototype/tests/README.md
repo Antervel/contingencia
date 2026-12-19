@@ -25,6 +25,10 @@ prototype/tests/
 - `docker compose up -d --build` has been run (mta, imap, main services running).
 - `python3` with `smtplib` / `imaplib` available on the host (used by the helpers).
 - `curl` available for the sink helpers.
+- On a Windows host (Git Bash): run with `MSYS_NO_PATHCONV=1`. Otherwise Git Bash rewrites
+  container paths given to `docker` (for example `/data/config/...` becomes
+  `C:/Program Files/Git/data/config/...`), and scenario 20 cannot put back the tables it
+  empties, which breaks every later scenario.
 
 ## Usage
 

@@ -11,6 +11,14 @@ pub const KNOWN_COMMAND_TIMEOUT: std::time::Duration = std::time::Duration::from
 /// The maximum output size of a known command (bytes).
 pub const KNOWN_COMMAND_MAX_OUTPUT: usize = 64 * 1024;
 
+/// The maximum output size of a batched lookup (bytes): the answers for a
+/// whole table at the scale target of the epic (1000 mailboxes, about 100
+/// bytes per line, several tables) fit with room to spare.
+pub const BATCH_LOOKUP_MAX_OUTPUT: usize = 4 * 1024 * 1024;
+
+/// The longest time of a batched lookup.
+pub const BATCH_LOOKUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// A known command (ticket E4-05, step 3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KnownCommand {
@@ -20,6 +28,10 @@ pub enum KnownCommand {
     Reload,
     /// Query a table for one or several keys: `postmap -q <key> <file>` (mta).
     QueryTable { key: String, file: String },
+    /// Query a table for many keys at once (ticket E4-08, step 2):
+    /// `postmap -q - <file>` (mta), the keys on standard input, one per
+    /// line; the answer is one `key<TAB>value` line per key found.
+    QueryTableBatch { file: String },
     /// Print the effective value of a setting: `postconf <setting>` (mta).
     PrintSetting { setting: String },
     /// List the queue in machine-readable form: `postqueue -j` (mta).
@@ -28,6 +40,11 @@ pub enum KnownCommand {
     FlushQueue,
     /// Look up a user (one or several names): `doveadm user <user>` (imap).
     LookUpUser { user: String },
+    /// Look up the home of several users at once (ticket E4-08, step 2):
+    /// `doveadm user -f home <user>...` (imap). One home line per user found;
+    /// a missing user is named on standard error, and the exit code is 67
+    /// when any is missing.
+    LookUpUserHomes { users: Vec<String> },
     /// Test authentication for a user: `doveadm auth test <user>` with
     /// the password on standard input (imap).
     TestAuth { user: String },
@@ -50,10 +67,12 @@ impl KnownCommand {
             KnownCommand::CheckConfig
             | KnownCommand::Reload
             | KnownCommand::QueryTable { .. }
+            | KnownCommand::QueryTableBatch { .. }
             | KnownCommand::PrintSetting { .. }
             | KnownCommand::ListQueue
             | KnownCommand::FlushQueue => crate::docker::service::Service::Mta,
             KnownCommand::LookUpUser { .. }
+            | KnownCommand::LookUpUserHomes { .. }
             | KnownCommand::TestAuth { .. }
             | KnownCommand::DeleteMailbox { .. }
             | KnownCommand::ListMailboxes => crate::docker::service::Service::Imap,
@@ -69,9 +88,11 @@ impl KnownCommand {
             KnownCommand::CheckConfig => "postconf",
             KnownCommand::Reload => "postfix",
             KnownCommand::QueryTable { .. } => "postmap",
+            KnownCommand::QueryTableBatch { .. } => "postmap",
             KnownCommand::PrintSetting { .. } => "postconf",
             KnownCommand::ListQueue | KnownCommand::FlushQueue => "postqueue",
             KnownCommand::LookUpUser { .. } => "doveadm",
+            KnownCommand::LookUpUserHomes { .. } => "doveadm",
             KnownCommand::TestAuth { .. } => "doveadm",
             KnownCommand::DeleteMailbox { .. } => "delete-mailbox",
             KnownCommand::ListMailboxes => "doveadm",
@@ -87,10 +108,12 @@ impl KnownCommand {
             KnownCommand::CheckConfig => vec!["-n"],
             KnownCommand::Reload => vec!["reload"],
             KnownCommand::QueryTable { .. } => vec!["-q"],
+            KnownCommand::QueryTableBatch { .. } => vec!["-q", "-"],
             KnownCommand::PrintSetting { .. } => vec![],
             KnownCommand::ListQueue => vec!["-j"],
             KnownCommand::FlushQueue => vec!["-f"],
             KnownCommand::LookUpUser { .. } => vec!["user"],
+            KnownCommand::LookUpUserHomes { .. } => vec!["user", "-f", "home"],
             KnownCommand::TestAuth { .. } => vec![],
             KnownCommand::DeleteMailbox { .. } => vec![],
             KnownCommand::ListMailboxes => vec![],
@@ -103,17 +126,30 @@ impl KnownCommand {
     /// Whether the command reads the password from standard input
     /// (the authentication test reads the password on standard input).
     pub fn uses_stdin(&self) -> bool {
-        matches!(self, KnownCommand::TestAuth { .. })
+        matches!(
+            self,
+            KnownCommand::TestAuth { .. } | KnownCommand::QueryTableBatch { .. }
+        )
     }
 
     /// The timeout of a known command.
     pub fn timeout(&self) -> std::time::Duration {
-        KNOWN_COMMAND_TIMEOUT
+        match self {
+            KnownCommand::QueryTableBatch { .. } | KnownCommand::LookUpUserHomes { .. } => {
+                BATCH_LOOKUP_TIMEOUT
+            }
+            _ => KNOWN_COMMAND_TIMEOUT,
+        }
     }
 
     /// The maximum output size of a known command.
     pub fn max_output(&self) -> usize {
-        KNOWN_COMMAND_MAX_OUTPUT
+        match self {
+            KnownCommand::QueryTableBatch { .. } | KnownCommand::LookUpUserHomes { .. } => {
+                BATCH_LOOKUP_MAX_OUTPUT
+            }
+            _ => KNOWN_COMMAND_MAX_OUTPUT,
+        }
     }
 
     /// The validated arguments for the command.
@@ -125,11 +161,17 @@ impl KnownCommand {
                 args.push(key.clone());
                 args.push(file.clone());
             }
+            KnownCommand::QueryTableBatch { file } => {
+                args.push(file.clone());
+            }
             KnownCommand::PrintSetting { setting } => {
                 args.push(setting.clone());
             }
             KnownCommand::LookUpUser { user } => {
                 args.push(user.clone());
+            }
+            KnownCommand::LookUpUserHomes { users } => {
+                args.extend(users.iter().cloned());
             }
             KnownCommand::TestAuth { user } => {
                 args.push(user.clone());
@@ -161,6 +203,9 @@ impl KnownCommand {
                 key: String::new(),
                 file: String::new(),
             },
+            KnownCommand::QueryTableBatch {
+                file: String::new(),
+            },
             KnownCommand::PrintSetting {
                 setting: String::new(),
             },
@@ -169,6 +214,7 @@ impl KnownCommand {
             KnownCommand::LookUpUser {
                 user: String::new(),
             },
+            KnownCommand::LookUpUserHomes { users: Vec::new() },
             KnownCommand::TestAuth {
                 user: String::new(),
             },

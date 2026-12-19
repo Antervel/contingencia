@@ -134,11 +134,19 @@ pub fn build_plan(change_set: &ChangeSet) -> Plan {
     //    reads a changed file or setting.
     let mut needs_mta = false;
     let mut needs_imap = false;
+    // The signer reads its tables at start-up only, so any change to
+    // them needs a restart: an added domain (signer first, E2-09) and
+    // also a removed or disabled one, which it would otherwise keep
+    // loaded.
     let mut needs_dkim_restart = false;
+    let mut signer_domain_added = false;
     for change in &change_set.changes {
         for file in files_for_change(change) {
             if file.starts_with("generated/postfix") {
                 needs_mta = true;
+            }
+            if file.starts_with("generated/dkim") {
+                needs_dkim_restart = true;
             }
             if file == FILE_USERS {
                 needs_imap = true;
@@ -147,6 +155,7 @@ pub fn build_plan(change_set: &ChangeSet) -> Plan {
         match change {
             Change::DomainAdded { .. } => {
                 needs_dkim_restart = true;
+                signer_domain_added = true;
             }
             Change::SettingChanged {
                 kind:
@@ -182,7 +191,14 @@ pub fn build_plan(change_set: &ChangeSet) -> Plan {
             action: Action::Restart(Service::Dkim),
             data: "dkim".to_string(),
         };
-        items.push((step, Direction::Add));
+        // An added domain: the signer before the mailboxes; otherwise
+        // the signer entry goes last (E2-09 ordering rules).
+        let direction = if signer_domain_added {
+            Direction::Add
+        } else {
+            Direction::Remove
+        };
+        items.push((step, direction));
     }
 
     // 5. The verification steps: one per change (the plan lists
@@ -251,11 +267,14 @@ fn files_for_change(change: &Change) -> Vec<&'static str> {
             FILE_DKIM_KEYTABLE,
             FILE_DKIM_SIGNINGTABLE,
         ],
+        // Only enabled domains are signed, so the signer tables change too.
         Change::DomainEnabled { .. } => vec![
             FILE_RELAY_DOMAINS,
             FILE_TRANSPORT,
             FILE_RELAY_RECIPIENTS,
             FILE_SENDER_LOGIN,
+            FILE_DKIM_KEYTABLE,
+            FILE_DKIM_SIGNINGTABLE,
         ],
         Change::CatchAllEnabled { .. } | Change::CatchAllDisabled { .. } => {
             vec![FILE_RECIPIENT_BCC, FILE_VIRTUAL_MAILBOXES, FILE_USERS]
@@ -432,6 +451,9 @@ mod tests {
         assert!(has(&plan, "delete-key:third.test"));
         assert!(has(&plan, "delete-mailbox-data:third.test:carol"));
         assert!(!has(&plan, "create-key:third.test"));
+        // The signer reads its tables at start-up only: without a
+        // restart it would keep the removed domain loaded.
+        assert!(has(&plan, "restart:dkim"));
         assert!(check_ordering(&plan).is_empty());
     }
 

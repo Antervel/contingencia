@@ -30,4 +30,15 @@ while [ ! -S /dev/log ]; do
     fi
 done
 
-exec /usr/bin/dkimpy-milter /config/generated/dkim/dkimpy-milter.conf -P /run/dkimpy-milter/dkimpy-milter.pid
+# The start-up record (Epic 4, ticket E4-08): a copy of the key table the milter
+# is about to load, the one it reads at start-up only. dkim-list reports the
+# domains of this copy, so a table changed on disk after the start (a restart
+# that did not happen) never counts as loaded.
+conf=/config/generated/dkim/dkimpy-milter.conf
+keytable=$(sed -n 's/^KeyTable[[:space:]][[:space:]]*//p' "$conf" 2>/dev/null | head -n 1)
+mkdir -p /run/dkimpy-milter/loaded
+if ! cp "${keytable:-/config/generated/dkim/keytable}" /run/dkimpy-milter/loaded/keytable 2>/dev/null; then
+    : > /run/dkimpy-milter/loaded/keytable
+fi
+
+exec /usr/bin/dkimpy-milter "$conf" -P /run/dkimpy-milter/dkimpy-milter.pid

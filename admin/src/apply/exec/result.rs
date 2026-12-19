@@ -6,14 +6,18 @@ use std::fmt;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ApplyResult {
     /// The apply ran, all steps succeeded and the new state
-    /// was verified (E4-08 will define the verification; for
-    /// now the reload steps are the checks).
-    AppliedAndVerified,
+    /// was verified against the live services (E4-08); the
+    /// coverage says what the verification tested.
+    AppliedAndVerified {
+        coverage: crate::apply::verify::Coverage,
+    },
     /// The apply ran, all steps succeeded, but some
     /// mailbox deletions failed: the result carries a
     /// warning listing what was not deleted (the pending
     /// deletions lines remain in the file).
     AppliedWithWarnings {
+        /// What the verification tested.
+        coverage: crate::apply::verify::Coverage,
         /// The warnings for the deletions that failed.
         warnings: Vec<String>,
     },
@@ -34,12 +38,21 @@ pub enum ApplyResult {
     Refused { reason: String },
 }
 
+impl ApplyResult {
+    /// Whether the change was applied and verified with no warning.
+    pub fn is_applied_and_verified(&self) -> bool {
+        matches!(self, ApplyResult::AppliedAndVerified { .. })
+    }
+}
+
 impl fmt::Display for ApplyResult {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ApplyResult::AppliedAndVerified => write!(f, "Applied and verified"),
-            ApplyResult::AppliedWithWarnings { warnings } => {
-                write!(f, "Applied and verified with warnings")?;
+            ApplyResult::AppliedAndVerified { coverage } => {
+                write!(f, "Applied and verified ({coverage})")
+            }
+            ApplyResult::AppliedWithWarnings { coverage, warnings } => {
+                writeln!(f, "Applied and verified with warnings ({coverage})")?;
                 for w in warnings {
                     writeln!(f, "warning: {w}")?;
                 }

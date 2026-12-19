@@ -1320,6 +1320,99 @@ volumes:
   (invalid YAML for compose); merged, and the release stack
   gets the same volume wiring and `config-init`.
 
+## E4-08 (part A (part 2): batched lookups, removed entries, logins, coverage, deliberate breaks)
+
+### 1. Batched lookups (ticket E4-08, step 2)
+
+- `KnownCommand::QueryTableBatch { file }`: `postmap -q - <file>`, the
+  keys on standard input, one per line. Answer: one `key<TAB>value`
+  line per key found; exit code 0 when a key was found, 1 when none
+  was (checked on the real `mta`).
+- `KnownCommand::LookUpUserHomes { users }`: `doveadm user -f home
+  <user>...`. Answer: one home line per user found (users are not
+  named in the answer); a missing user is named on standard error;
+  exit code 67 when any is missing (checked on the real `imap`).
+  At most 200 names per command (`USERS_PER_LOOKUP`).
+- A login name and its delivery name share a home, so they are looked
+  up in separate batches, where every home appears once; each user
+  must be answered with its exact home from the rendered user file.
+- Batched commands get a 30 s time limit and a 4 MiB output cap; a cut
+  answer fails the verification.
+- The real control layer writes standard input while it reads the
+  output (it wrote all input first, which can fill both pipes for a
+  large batch).
+- Commands per verification: one per key/value table (6), two user
+  lookups per 200 mailboxes, the removed-user lookups, and the logins
+  (two per tested mailbox, at most 20 tested, plus up to 20 removed).
+
+### 2. Removed entries
+
+- Every key of the old table that the new table dropped must answer
+  nothing; every user of the old user file that the new one dropped
+  must be missing (exit code 67, no home).
+
+### 3. Logins and the coverage rule (ticket E4-08, steps 1 and 3)
+
+- The passwords set by a request reach the pipeline through
+  `Executor::apply_with_logins` (`apply` is the same with none: a
+  re-apply, a hand edit, a removal). They travel to `doveadm auth test`
+  on standard input only (checked: `doveadm auth test` reads the
+  password from standard input; exit code 0 logged in, 77 refused).
+- Rule (recorded, the ticket's recommendation): every changed password
+  is tested by login when 20 or fewer changed; above that, a sample of
+  20 spread over the list (`LOGIN_SAMPLE`), and all of them
+  structurally (the user lookup with the exact home). For each tested
+  mailbox, its delivery name must fail to log in with the same
+  password. Up to 20 removed mailboxes are tested to fail to log in.
+- The coverage is part of every applied result
+  (`ApplyResult::AppliedAndVerified { coverage }`), for example
+  "verified 20 of 30 changed passwords by login, all 30 structurally".
+
+### 4. The signer check reads what the signer loaded
+
+- Defect: `dkim-list` read the key table on disk, so a signer that was
+  not restarted passed the check (a verification that gives false
+  confidence). Now the dkim entrypoint copies the key table to the
+  start-up record (`/run/dkimpy-milter/loaded/keytable`) just before it
+  starts the milter, and `dkim-list` reads that copy.
+- Defect found with it: the plan restarted the signer only for an added
+  domain. A removed domain stayed loaded (E2-09: removal also needs the
+  restart), and an enabled or disabled domain changes the signer
+  tables too. The plan now restarts the signer for any change to its
+  tables (added domain: before the mailboxes; otherwise: last).
+
+### 5. Rollback verification (ticket E4-08, step 5)
+
+- After a rollback restores the files and reloads, the previous state
+  is verified (the undone change is the "old" side, so its entries
+  must be gone). A failure is a "rollback failed" result
+  (`verify-rollback`).
+
+### 6. Deliberate breaks (ticket E4-08, step 4)
+
+- Test-only breaks in the executor (`Break`): skip the mail server
+  reload; give a key of a live table another value; drop a user from
+  the live user file; skip the signer restart; break the signer
+  configuration so it cannot start.
+- The fake control layer can read the config volume like the real
+  services (`FakeDockerControl::use_live_volume`): the mail server
+  loads its tables at a reload, the signer its domains at a restart,
+  the mailbox server reads its user file at each lookup, and a login
+  is checked against the password hash. The pipeline tests use it, so
+  a skipped reload really leaves stale tables.
+- Unit tests (fake): each kind of check fails on a wrong answer
+  (`apply::verify::tests::verify_fails_*`: wrong signer domain set,
+  wrong table value, table not reloaded, removed key still answering,
+  mailbox missing from the user file, removed user still answering,
+  new password not logging in, delivery name logging in, removed
+  mailbox still logging in), the sampling and the coverage text, and
+  the passwords never in a command line. Pipeline: the file and reload
+  breaks are rolled back and the rollback verified
+  (`apply_with_a_break_is_rolled_back`).
+- Whole-stack tests: `stack_deliberate_breaks_are_rolled_back` (the
+  five breaks), `stack_long_lived_keys_never_change` (A6),
+  `stack_verify_timing` (10, 100, 1000 mailboxes).
+
 ## Network without a fixed subnet
 
 - The private network no longer declares a subnet (it was
@@ -1348,18 +1441,6 @@ volumes:
   the health check answers in 0.04 s.
 - Not re-run: the scenario suite (it needs `python3` on the
   host).
-
-## Next tickets
-
-- E4-03: password hashing and secret handling — **closed (all three parts done)**; the
-  epic hypotheses and findings are being finalized in the closing ticket of the epic
-  (E4-17).
-- After E4-03 closes with GO: E4-04 (renderers and snapshot tests against the reference
-  files).
-- E4-04: renderers and snapshot tests against the reference files — **all parts done**
-  (renderers, reference test, snapshots for all fixture states, property tests for
-  1000 generated states, drift guard, README). The round-trip with the real
-  containers is left to the apply pipeline (E4-06 to E4-09).
 
 ## Delivery names carry the domain again (owner decision)
 
@@ -1390,4 +1471,16 @@ volumes:
   `alice^client.test@copies.invalid` and
   `carol^other.test@copies.invalid` with the right homes, and
   the delivery name still cannot log in.
+
+## Next tickets
+
+- E4-03: password hashing and secret handling — **closed (all three parts done)**; the
+  epic hypotheses and findings are being finalized in the closing ticket of the epic
+  (E4-17).
+- After E4-03 closes with GO: E4-04 (renderers and snapshot tests against the reference
+  files).
+- E4-04: renderers and snapshot tests against the reference files — **all parts done**
+  (renderers, reference test, snapshots for all fixture states, property tests for
+  1000 generated states, drift guard, README). The round-trip with the real
+  containers is left to the apply pipeline (E4-06 to E4-09).
 

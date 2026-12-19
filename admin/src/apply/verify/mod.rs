@@ -3,34 +3,107 @@
 // (ticket E4-08, part A).
 //
 // The verification runs after the reloads and before the
-// commit. It has two levels:
+// commit. It has three levels:
 // - Structure: every required service is running and
 //   healthy; the mail server's own configuration check
 //   passes; the signer's start-up record lists exactly
 //   the signing domains of the new render (its key table).
-// - Lookups: for every key/value texthash table of the
-//   new render, every key is looked up in the live
-//   mail server and the answer is compared with the
-//   expected value; every user of the new state is
-//   looked up in the dovecot container.
+// - Lookups: every key of every key/value texthash table
+//   of the new render answers its exact value in the live
+//   mail server, and every key the change removed answers
+//   nothing; every user of the new user file answers its
+//   exact home in the mailbox server, and every removed
+//   user answers nothing.
+// - Authentication: the changed passwords log in (all of
+//   them up to LOGIN_SAMPLE, a sample above that), the
+//   delivery name of each tested mailbox does not, and a
+//   removed mailbox does not.
+//
+// The lookups are batched (ticket E4-08, step 2): one
+// `postmap -q -` per table with the keys on standard
+// input, and one `doveadm user -f home` per
+// USERS_PER_LOOKUP names, so a change of 1000 mailboxes
+// needs a handful of commands.
 
 use crate::apply::exec::pipeline::is_texthash_file;
-use crate::apply::plan::StateSet;
 use crate::docker::interface::{DockerControl, ServiceInfo};
 use crate::docker::known_commands::KnownCommand;
 use crate::docker::service::Service;
 use crate::render;
-use std::collections::HashSet;
+use crate::secrets::Secret;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::fmt;
 
-/// Run the verification of the new state against the
-/// live services.
+/// The most changed passwords tested by login (ticket E4-08,
+/// step 3: every changed password when 20 or fewer changed,
+/// a sample of 20 above that, all of them structurally).
+pub const LOGIN_SAMPLE: usize = 20;
+
+/// The most names in one user lookup: keeps the command line
+/// short (about 40 bytes per name).
+pub const USERS_PER_LOOKUP: usize = 200;
+
+/// The exit code of `doveadm auth test` for a failed login.
+const AUTH_FAILED: i32 = 77;
+
+/// The exit code of `doveadm user` when a user does not exist.
+const USER_MISSING: i32 = 67;
+
+/// A password set by the request being applied: the only place the
+/// plaintext exists, so the only logins the verification can test.
+pub struct Login {
+    /// The login name, `<mailbox>@<domain>`.
+    pub user: String,
+    /// The plaintext password.
+    pub password: Secret,
+}
+
+/// What the verification covered (ticket E4-08, step 3); shown
+/// to the administrator with every applied result.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Coverage {
+    /// Mailboxes whose password was set or changed.
+    pub changed: usize,
+    /// Of those, the ones tested by login.
+    pub by_login: usize,
+    /// Mailboxes removed by the change.
+    pub removed: usize,
+    /// Of those, the ones whose login was tested to fail.
+    pub removed_by_login: usize,
+}
+
+impl fmt::Display for Coverage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "verified {} of {} changed passwords by login, all {} structurally",
+            self.by_login, self.changed, self.changed
+        )?;
+        if self.removed > 0 {
+            write!(
+                f,
+                "; {} removed mailboxes checked absent ({} by login)",
+                self.removed, self.removed_by_login
+            )?;
+        }
+        Ok(())
+    }
+}
+
+/// Run the verification of the new render against the live
+/// services. `old_set` is the render the change started from (for
+/// the removed entries); `logins` are the passwords set by this
+/// request.
 pub async fn verify<C: DockerControl>(
     control: &mut C,
+    old_set: &render::RenderedSet,
     new_set: &render::RenderedSet,
-    new: &StateSet,
-) -> Result<(), String> {
+    logins: &[Login],
+) -> Result<Coverage, String> {
     verify_structure(control, new_set).await?;
-    verify_lookups(control, new_set, new).await
+    verify_tables(control, old_set, new_set).await?;
+    verify_users(control, old_set, new_set).await?;
+    verify_logins(control, old_set, new_set, logins).await
 }
 
 /// The signing domains of a rendered set: the domains of
@@ -54,8 +127,87 @@ pub fn signing_domains(set: &render::RenderedSet) -> HashSet<String> {
         .unwrap_or_default()
 }
 
+/// One entry of the rendered user file.
+struct UserEntry {
+    name: String,
+    has_password: bool,
+    home: String,
+}
+
+/// The entries of the user file of a rendered set
+/// (`user:password:uid:gid:gecos:home:shell:extra`).
+fn user_entries(set: &render::RenderedSet) -> Vec<UserEntry> {
+    let content = set
+        .files
+        .iter()
+        .find(|f| f.path == "generated/dovecot/users")
+        .map(|f| f.content.as_str())
+        .unwrap_or("");
+    content
+        .lines()
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .filter_map(|l| {
+            let fields: Vec<&str> = l.split(':').collect();
+            (fields.len() >= 6).then(|| UserEntry {
+                name: fields[0].to_string(),
+                has_password: !fields[1].is_empty(),
+                home: fields[5].to_string(),
+            })
+        })
+        .collect()
+}
+
+/// The users of a rendered set: name to home (the login name and
+/// the delivery name of a mailbox share its home).
+pub fn user_homes(set: &render::RenderedSet) -> BTreeMap<String, String> {
+    user_entries(set)
+        .into_iter()
+        .map(|e| (e.name, e.home))
+        .collect()
+}
+
+/// The password hashes of the user file of a rendered set: name to
+/// hash (empty for a delivery name, which cannot log in).
+pub fn user_hashes(set: &render::RenderedSet) -> BTreeMap<String, String> {
+    let content = set
+        .files
+        .iter()
+        .find(|f| f.path == "generated/dovecot/users")
+        .map(|f| f.content.as_str())
+        .unwrap_or("");
+    content
+        .lines()
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .filter_map(|l| {
+            let mut fields = l.split(':');
+            Some((fields.next()?.to_string(), fields.next()?.to_string()))
+        })
+        .collect()
+}
+
+/// The login lines of a rendered set: login name to the whole line
+/// (a changed line means a changed password).
+fn login_lines(set: &render::RenderedSet) -> BTreeMap<String, String> {
+    let content = set
+        .files
+        .iter()
+        .find(|f| f.path == "generated/dovecot/users")
+        .map(|f| f.content.as_str())
+        .unwrap_or("");
+    content
+        .lines()
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .filter_map(|l| {
+            let mut fields = l.split(':');
+            let name = fields.next()?;
+            let hash = fields.next()?;
+            (!hash.is_empty()).then(|| (name.to_string(), l.to_string()))
+        })
+        .collect()
+}
+
 /// The structure checks: service health, the mail
-// server's configuration check and the signer's start-up
+/// server's configuration check and the signer's start-up
 /// record.
 async fn verify_structure<C: DockerControl>(
     control: &mut C,
@@ -116,60 +268,84 @@ async fn verify_structure<C: DockerControl>(
     Ok(())
 }
 
-/// The lookup checks: every key of every key/value
-/// texthash table of the new render must return the
-/// expected value in the live mail server, and every
-/// user of the new state must be found in the
-/// dovecot container.
-async fn verify_lookups<C: DockerControl>(
+/// The table checks: one batched lookup per key/value texthash
+/// table. Every key of the new table must answer its exact value;
+/// every key of the old table that the new one dropped must answer
+/// nothing.
+async fn verify_tables<C: DockerControl>(
     control: &mut C,
+    old_set: &render::RenderedSet,
     new_set: &render::RenderedSet,
-    new: &StateSet,
 ) -> Result<(), String> {
-    // Postfix table lookups.
     for file in &new_set.files {
         if !is_texthash_file(&file.path) {
             continue;
         }
-        for (key, value) in table_entries(&file.content) {
-            let command = KnownCommand::QueryTable {
-                key: key.clone(),
-                file: live_texthash_map_spec(&file.path),
-            };
-            let output = control
-                .run_command(Service::Mta, command, &[], None)
-                .await
-                .map_err(|e| format!("lookup of {key} in {}: {e}", file.path))?;
-            if output.exit_code != 0 {
-                return Err(format!(
-                    "lookup of {key} in {} failed (exit code {})",
-                    file.path, output.exit_code
-                ));
-            }
-            if output.stdout.trim() != value {
-                return Err(format!(
-                    "lookup of {key} in {} returned {:?}, expected {:?}",
-                    file.path,
-                    output.stdout.trim(),
-                    value
-                ));
+        let expected = table_entries(&file.content);
+        let kept: HashSet<&str> = expected.iter().map(|(k, _)| k.as_str()).collect();
+        let removed: Vec<String> = old_set
+            .files
+            .iter()
+            .find(|f| f.path == file.path)
+            .map(|f| table_entries(&f.content))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(k, _)| k)
+            .filter(|k| !kept.contains(k.as_str()))
+            .collect();
+        if expected.is_empty() && removed.is_empty() {
+            continue;
+        }
+        let mut keys: Vec<&str> = expected.iter().map(|(k, _)| k.as_str()).collect();
+        keys.extend(removed.iter().map(String::as_str));
+        let mut stdin = keys.join("\n");
+        stdin.push('\n');
+        let command = KnownCommand::QueryTableBatch {
+            file: live_texthash_map_spec(&file.path),
+        };
+        let output = control
+            .run_command(Service::Mta, command, &[], Some(stdin))
+            .await
+            .map_err(|e| format!("lookup in {}: {e}", file.path))?;
+        // postmap -q - exits 0 when a key was found, 1 when none was.
+        if output.exit_code != 0 && output.exit_code != 1 {
+            return Err(format!(
+                "lookup in {} failed (exit code {})",
+                file.path, output.exit_code
+            ));
+        }
+        if output.output_cut {
+            return Err(format!("lookup in {}: the answer was cut", file.path));
+        }
+        let answers: BTreeMap<&str, &str> = output
+            .stdout
+            .lines()
+            .filter_map(|l| l.split_once('\t'))
+            .collect();
+        for (key, value) in &expected {
+            match answers.get(key.as_str()) {
+                Some(answer) if answer.trim() == value => {}
+                Some(answer) => {
+                    return Err(format!(
+                        "lookup of {key} in {} returned {:?}, expected {value:?}",
+                        file.path,
+                        answer.trim()
+                    ))
+                }
+                None => {
+                    return Err(format!(
+                        "lookup of {key} in {} returned nothing, expected {value:?}",
+                        file.path
+                    ))
+                }
             }
         }
-    }
-    // Dovecot user lookups (the users of the new
-    // state must exist in the live dovecot).
-    for domain in &new.mail.domains {
-        for mailbox in &domain.mailboxes {
-            let user = format!("{}@{}", mailbox.local_part, domain.domain);
-            let command = KnownCommand::LookUpUser { user: user.clone() };
-            let output = control
-                .run_command(Service::Imap, command, &[], None)
-                .await
-                .map_err(|e| format!("look up user {user}: {e}"))?;
-            if output.exit_code != 0 {
+        for key in &removed {
+            if let Some(answer) = answers.get(key.as_str()) {
                 return Err(format!(
-                    "look up user {user} failed (exit code {})",
-                    output.exit_code
+                    "removed key {key} in {} still answers {:?}",
+                    file.path,
+                    answer.trim()
                 ));
             }
         }
@@ -177,14 +353,206 @@ async fn verify_lookups<C: DockerControl>(
     Ok(())
 }
 
+/// The user checks: every user of the new user file answers its
+/// exact home, every user the change removed answers nothing. A
+/// login name and its delivery name share a home, so they are looked
+/// up in separate batches, where each home appears once.
+async fn verify_users<C: DockerControl>(
+    control: &mut C,
+    old_set: &render::RenderedSet,
+    new_set: &render::RenderedSet,
+) -> Result<(), String> {
+    let entries = user_entries(new_set);
+    for has_password in [true, false] {
+        let group: Vec<&UserEntry> = entries
+            .iter()
+            .filter(|e| e.has_password == has_password)
+            .collect();
+        for chunk in group.chunks(USERS_PER_LOOKUP) {
+            let users: Vec<String> = chunk.iter().map(|e| e.name.clone()).collect();
+            let output = look_up_homes(control, users).await?;
+            let homes: BTreeSet<&str> = output.stdout.lines().filter(|l| !l.is_empty()).collect();
+            for entry in chunk {
+                if !homes.contains(entry.home.as_str()) {
+                    return Err(format!(
+                        "user {} is not answered with its home {} (exit code {})",
+                        entry.name, entry.home, output.exit_code
+                    ));
+                }
+            }
+            if output.exit_code != 0 {
+                return Err(format!(
+                    "user lookup failed (exit code {}): {}",
+                    output.exit_code,
+                    output.stderr.trim()
+                ));
+            }
+        }
+    }
+    let new_names: HashSet<String> = entries.into_iter().map(|e| e.name).collect();
+    let removed: Vec<String> = user_entries(old_set)
+        .into_iter()
+        .map(|e| e.name)
+        .filter(|n| !new_names.contains(n))
+        .collect();
+    for chunk in removed.chunks(USERS_PER_LOOKUP) {
+        let output = look_up_homes(control, chunk.to_vec()).await?;
+        let found: Vec<&str> = output.stdout.lines().filter(|l| !l.is_empty()).collect();
+        if !found.is_empty() || output.exit_code != USER_MISSING {
+            return Err(format!(
+                "removed users {chunk:?} still answer (homes {found:?}, exit code {})",
+                output.exit_code
+            ));
+        }
+    }
+    Ok(())
+}
+
+async fn look_up_homes<C: DockerControl>(
+    control: &mut C,
+    users: Vec<String>,
+) -> Result<crate::docker::error::CommandOutput, String> {
+    let output = control
+        .run_command(
+            Service::Imap,
+            KnownCommand::LookUpUserHomes { users },
+            &[],
+            None,
+        )
+        .await
+        .map_err(|e| format!("user lookup: {e}"))?;
+    if output.exit_code != 0 && output.exit_code != USER_MISSING {
+        return Err(format!(
+            "user lookup failed (exit code {})",
+            output.exit_code
+        ));
+    }
+    if output.output_cut {
+        return Err("user lookup: the answer was cut".to_string());
+    }
+    Ok(output)
+}
+
+/// The authentication checks (ticket E4-08, step 1): the changed
+/// passwords given by this request log in, and the delivery name of
+/// each tested mailbox does not; a removed mailbox does not log in.
+async fn verify_logins<C: DockerControl>(
+    control: &mut C,
+    old_set: &render::RenderedSet,
+    new_set: &render::RenderedSet,
+    logins: &[Login],
+) -> Result<Coverage, String> {
+    let old_lines = login_lines(old_set);
+    let new_lines = login_lines(new_set);
+    let changed: Vec<&String> = new_lines
+        .iter()
+        .filter(|(name, line)| old_lines.get(*name) != Some(line))
+        .map(|(name, _)| name)
+        .collect();
+    let removed: Vec<&String> = old_lines
+        .keys()
+        .filter(|name| !new_lines.contains_key(*name))
+        .collect();
+    // The delivery name of a mailbox is the passwordless entry with
+    // the same home as its login.
+    let entries = user_entries(new_set);
+    let delivery_by_home: BTreeMap<&str, &str> = entries
+        .iter()
+        .filter(|e| !e.has_password)
+        .map(|e| (e.home.as_str(), e.name.as_str()))
+        .collect();
+    let delivery_names: BTreeMap<&str, &str> = entries
+        .iter()
+        .filter(|e| e.has_password)
+        .filter_map(|e| {
+            delivery_by_home
+                .get(e.home.as_str())
+                .map(|d| (e.name.as_str(), *d))
+        })
+        .collect();
+
+    let testable: Vec<&Login> = logins
+        .iter()
+        .filter(|l| changed.iter().any(|c| **c == l.user))
+        .collect();
+    let tested = sample(&testable, LOGIN_SAMPLE);
+    for login in &tested {
+        let code = test_auth(control, &login.user, login.password.as_password()).await?;
+        if code != 0 {
+            return Err(format!(
+                "login of {} with its new password failed",
+                login.user
+            ));
+        }
+        if let Some(delivery) = delivery_names.get(login.user.as_str()) {
+            let code = test_auth(control, delivery, login.password.as_password()).await?;
+            if code != AUTH_FAILED {
+                return Err(format!("the delivery name {delivery} can log in"));
+            }
+        }
+    }
+
+    let removed_tested = sample(&removed, LOGIN_SAMPLE);
+    for user in &removed_tested {
+        let probe = crate::secrets::generate_mailbox_password();
+        let code = test_auth(control, user, &probe).await?;
+        if code != AUTH_FAILED {
+            return Err(format!("the removed mailbox {user} can still log in"));
+        }
+    }
+
+    Ok(Coverage {
+        changed: changed.len(),
+        by_login: tested.len(),
+        removed: removed.len(),
+        removed_by_login: removed_tested.len(),
+    })
+}
+
+/// Test one login; the password goes on standard input, never on the
+/// command line. Returns the exit code: 0 logged in, 77 refused.
+async fn test_auth<C: DockerControl>(
+    control: &mut C,
+    user: &str,
+    password: &str,
+) -> Result<i32, String> {
+    let output = control
+        .run_command(
+            Service::Imap,
+            KnownCommand::TestAuth {
+                user: user.to_string(),
+            },
+            &[],
+            Some(password.to_string()),
+        )
+        .await
+        .map_err(|e| format!("login test of {user}: {e}"))?;
+    if output.exit_code != 0 && output.exit_code != AUTH_FAILED {
+        return Err(format!(
+            "login test of {user} could not run (exit code {})",
+            output.exit_code
+        ));
+    }
+    Ok(output.exit_code)
+}
+
+/// At most `max` items, spread evenly over the list (all of them when
+/// the list is not longer).
+fn sample<'a, T>(items: &[&'a T], max: usize) -> Vec<&'a T> {
+    if items.len() <= max {
+        return items.to_vec();
+    }
+    (0..max).map(|i| items[i * items.len() / max]).collect()
+}
+
 /// The lookup entries of a key/value texthash table:
 /// each line is `<key> <value>`; the lookup key is
 /// the first whitespace-separated token.
 pub(crate) fn table_entries(content: &str) -> Vec<(String, String)> {
-    // A table may repeat a key (the render fixture does);
-    // a lookup is by key, so the first entry for a
-    // key is the one compared (the postmap lookup
-    // answer for a key is the first table entry).
+    // A table may repeat a key; a lookup is by key, so
+    // the first entry for a key is the one compared (the
+    // postmap lookup answer for a key is the first table
+    // entry).
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for line in content.lines() {
@@ -216,15 +584,12 @@ fn live_texthash_map_spec(file_path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::apply::exec::pipeline::is_texthash_file;
-    use crate::apply::plan::testutil::base_state;
-    use crate::docker::fake::{FakeDockerControl, ScriptMatch, ScriptedOutcome};
+    use crate::apply::plan::testutil::{base_state, mailbox};
+    use crate::docker::fake::{FakeDockerControl, FakeLive};
     use crate::render;
 
-    /// The base state rendered with a signing key for each
-    /// of its domains.
-    fn base_set() -> render::RenderedSet {
-        let state = base_state();
+    /// A state rendered with a signing key for each of its domains.
+    fn set_of(state: &crate::apply::plan::StateSet) -> render::RenderedSet {
         let keys: Vec<render::DkimKey> = state
             .mail
             .domains
@@ -239,95 +604,30 @@ mod tests {
         render::render_set(&state.settings, &state.mail, &keys)
     }
 
-    #[test]
-    fn signing_domains_are_the_key_table_domains() {
-        let state = base_state();
-        let expected: HashSet<String> = state
-            .mail
-            .domains
-            .iter()
-            .map(|d| d.domain.clone())
-            .collect();
-        assert!(!expected.is_empty());
-        assert_eq!(signing_domains(&base_set()), expected);
-        // Without keys, nothing is signed.
-        let unsigned = render::render_set(&state.settings, &state.mail, &[]);
-        assert!(signing_domains(&unsigned).is_empty());
+    /// The base state, and the base state with mailbox `dave` added to
+    /// its first domain (password `dave-password-1`).
+    fn change() -> (render::RenderedSet, render::RenderedSet, String) {
+        let old = base_state();
+        let mut new = old.clone();
+        let mut dave = mailbox("dave");
+        dave.password_hash = crate::secrets::hash_mailbox_password("dave-password-1").unwrap();
+        new.mail.domains[0].mailboxes.push(dave);
+        let user = format!("dave@{}", new.mail.domains[0].domain);
+        (set_of(&old), set_of(&new), user)
     }
 
-    /// What the first table lookup of the verification
-    /// should return.
-    enum FirstEntry {
-        Correct,
-        Wrong(String),
-        Fail,
+    fn dave_login(user: &str, password: &str) -> Vec<Login> {
+        vec![Login {
+            user: user.to_string(),
+            password: Secret::new(password),
+        }]
     }
 
-    fn ok_out(stdout: String) -> ScriptedOutcome {
-        ScriptedOutcome::Ok {
-            exit_code: 0,
-            stdout,
-            stderr: String::new(),
-        }
-    }
-
-    fn fail_out() -> ScriptedOutcome {
-        ScriptedOutcome::Ok {
-            exit_code: 1,
-            stdout: String::new(),
-            stderr: String::new(),
-        }
-    }
-
-    /// Push the correct verification outputs,
-    /// except for the first table lookup, which
-    /// follows `first`.
-    fn push_verify_matches(
-        control: &mut FakeDockerControl,
-        set: &render::RenderedSet,
-        state: &crate::apply::plan::StateSet,
-        first: FirstEntry,
-    ) {
-        // CheckConfig
-        control.push_script_match(ScriptMatch::CheckConfig, ok_out(String::new()));
-        // ListDkimDomains: the signing domains of the set.
-        let domains: Vec<String> = signing_domains(set).into_iter().collect();
-        control.push_script_match(ScriptMatch::ListDkimDomains, ok_out(domains.join("\n")));
-        // The table lookups of the key/value texthash
-        // tables (in file order, key order).
-        let mut first_entry = true;
-        for file in &set.files {
-            if !is_texthash_file(&file.path) {
-                continue;
-            }
-            for (key, value) in table_entries(&file.content) {
-                let file_spec = format!("texthash:/config/{}", file.path);
-                let outcome = if first_entry {
-                    first_entry = false;
-                    match &first {
-                        FirstEntry::Correct => ok_out(value.clone()),
-                        FirstEntry::Wrong(w) => ok_out(w.clone()),
-                        FirstEntry::Fail => fail_out(),
-                    }
-                } else {
-                    ok_out(value.clone())
-                };
-                control.push_script_match(
-                    ScriptMatch::QueryTable {
-                        key: key.clone(),
-                        file: file_spec,
-                    },
-                    outcome,
-                );
-            }
-        }
-        // The user lookups (one per mailbox).
-        for domain in &state.mail.domains {
-            for mailbox in &domain.mailboxes {
-                let user = format!("{}@{}", mailbox.local_part, domain.domain);
-                control.push_script_match(ScriptMatch::LookUpUser { user }, ok_out(String::new()));
-            }
-        }
+    /// A fake whose live system has loaded `set`, with dave's password.
+    fn live_fake(set: &render::RenderedSet, user: &str) -> FakeDockerControl {
+        let mut control = FakeDockerControl::new();
+        control.live = Some(FakeLive::loaded(set, &[(user, "dave-password-1")]));
+        control
     }
 
     #[test]
@@ -342,89 +642,361 @@ mod tests {
         );
     }
 
+    #[test]
+    fn signing_domains_are_the_key_table_domains() {
+        let state = base_state();
+        let expected: HashSet<String> = state
+            .mail
+            .domains
+            .iter()
+            .map(|d| d.domain.clone())
+            .collect();
+        assert!(!expected.is_empty());
+        assert_eq!(signing_domains(&set_of(&state)), expected);
+        // Without keys, nothing is signed.
+        let unsigned = render::render_set(&state.settings, &state.mail, &[]);
+        assert!(signing_domains(&unsigned).is_empty());
+    }
+
+    #[test]
+    fn sample_spreads_over_the_list() {
+        let items: Vec<usize> = (0..100).collect();
+        let refs: Vec<&usize> = items.iter().collect();
+        let picked = sample(&refs, 20);
+        assert_eq!(picked.len(), 20);
+        assert_eq!(*picked[0], 0);
+        assert_eq!(*picked[19], 95);
+        assert_eq!(sample(&refs[..5], 20).len(), 5);
+    }
+
+    #[tokio::test]
+    async fn verify_passes_when_the_live_system_matches() {
+        let (old, new, user) = change();
+        let mut control = live_fake(&new, &user);
+        let coverage = verify(
+            &mut control,
+            &old,
+            &new,
+            &dave_login(&user, "dave-password-1"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            coverage,
+            Coverage {
+                changed: 1,
+                by_login: 1,
+                removed: 0,
+                removed_by_login: 0
+            }
+        );
+        assert_eq!(
+            coverage.to_string(),
+            "verified 1 of 1 changed passwords by login, all 1 structurally"
+        );
+    }
+
+    /// The lookups are batched: one command per table and a couple per
+    /// user group, whatever the number of keys.
+    #[tokio::test]
+    async fn verify_batches_the_lookups() {
+        let (old, new, user) = change();
+        let mut control = live_fake(&new, &user);
+        verify(&mut control, &old, &new, &[]).await.unwrap();
+        let tables = new
+            .files
+            .iter()
+            .filter(|f| is_texthash_file(&f.path) && !table_entries(&f.content).is_empty())
+            .count();
+        let lookups = control
+            .calls
+            .iter()
+            .filter(|c| matches!(c.command, KnownCommand::QueryTableBatch { .. }))
+            .count();
+        assert_eq!(lookups, tables);
+        assert!(!control
+            .calls
+            .iter()
+            .any(|c| matches!(c.command, KnownCommand::QueryTable { .. })));
+    }
+
     #[tokio::test]
     async fn verify_fails_when_a_service_is_unhealthy() {
-        let set = base_set();
-        let state = base_state();
-        let mut control = FakeDockerControl::new();
+        let (old, new, user) = change();
+        let mut control = live_fake(&new, &user);
         control.set_service_state(Service::Mta, crate::docker::fake::ServiceState::Unhealthy);
-        let result = verify(&mut control, &set, &state).await;
-        assert!(result.is_err());
+        assert!(verify(&mut control, &old, &new, &[]).await.is_err());
+    }
+
+    // ---- Deliberate breaks (ticket E4-08, step 4): each kind of
+    //      check must be able to fail. ----
+
+    #[tokio::test]
+    async fn verify_fails_when_the_signer_lists_a_wrong_domain_set() {
+        let (old, new, user) = change();
+        let mut control = live_fake(&new, &user);
+        control
+            .live
+            .as_mut()
+            .unwrap()
+            .dkim_domains
+            .insert("extra.test".to_string());
+        assert!(verify(&mut control, &old, &new, &[]).await.is_err());
+        let mut control = live_fake(&new, &user);
+        control.live.as_mut().unwrap().dkim_domains.clear();
+        assert!(verify(&mut control, &old, &new, &[]).await.is_err());
     }
 
     #[tokio::test]
-    async fn verify_fails_when_the_signer_domain_list_is_wrong() {
-        let set = base_set();
-        let state = base_state();
+    async fn verify_fails_when_a_table_value_is_wrong() {
+        let (old, new, user) = change();
+        let mut control = live_fake(&new, &user);
+        let live = control.live.as_mut().unwrap();
+        let table = live
+            .tables
+            .get_mut("texthash:/config/generated/postfix/recipient_bcc")
+            .unwrap();
+        *table.get_mut(&user).unwrap() = "someone-else@copies.invalid".to_string();
+        let error = verify(&mut control, &old, &new, &[]).await.unwrap_err();
+        assert!(error.contains("returned"), "{error}");
+    }
+
+    /// A table not reloaded: the live system still answers the old
+    /// table, which lacks the new mailbox.
+    #[tokio::test]
+    async fn verify_fails_when_a_table_was_not_reloaded() {
+        let (old, new, user) = change();
+        let mut control = live_fake(&new, &user);
+        let stale = FakeLive::loaded(&old, &[]);
+        let spec = "texthash:/config/generated/postfix/virtual_mailboxes";
+        control
+            .live
+            .as_mut()
+            .unwrap()
+            .tables
+            .insert(spec.to_string(), stale.tables.get(spec).unwrap().clone());
+        let error = verify(&mut control, &old, &new, &[]).await.unwrap_err();
+        assert!(error.contains("returned nothing"), "{error}");
+    }
+
+    /// A removed key that still answers (the reverse change: dave is
+    /// removed, the live table still has him).
+    #[tokio::test]
+    async fn verify_fails_when_a_removed_key_still_answers() {
+        let (with_dave, without_dave, _) = {
+            let (old, new, user) = change();
+            (new, old, user)
+        };
         let mut control = FakeDockerControl::new();
-        // The first two run_command calls are CheckConfig
-        // and ListDkimDomains.
-        control.script.push(ScriptedOutcome::Ok {
-            exit_code: 0,
-            stdout: String::new(),
-            stderr: String::new(),
-        });
-        control.script.push(ScriptedOutcome::Ok {
-            exit_code: 0,
-            stdout: String::new(),
-            stderr: String::new(),
-        });
-        let result = verify(&mut control, &set, &state).await;
-        assert!(result.is_err());
+        let mut live = FakeLive::loaded(&without_dave, &[]);
+        let spec = "texthash:/config/generated/postfix/recipient_bcc";
+        live.tables.insert(
+            spec.to_string(),
+            FakeLive::loaded(&with_dave, &[])
+                .tables
+                .get(spec)
+                .unwrap()
+                .clone(),
+        );
+        control.live = Some(live);
+        let error = verify(&mut control, &with_dave, &without_dave, &[])
+            .await
+            .unwrap_err();
+        assert!(error.contains("still answers"), "{error}");
     }
 
     #[tokio::test]
-    async fn verify_passes_when_all_checks_answer_correctly() {
-        let set = base_set();
-        let state = base_state();
-        let mut control = FakeDockerControl::new();
-        push_verify_matches(&mut control, &set, &state, FirstEntry::Correct);
-        let result = verify(&mut control, &set, &state).await;
-        assert_eq!(result, Ok(()));
+    async fn verify_fails_when_a_mailbox_is_missing_from_the_user_file() {
+        let (old, new, user) = change();
+        let mut control = live_fake(&new, &user);
+        control.live.as_mut().unwrap().users.remove(&user);
+        let error = verify(&mut control, &old, &new, &[]).await.unwrap_err();
+        assert!(error.contains("is not answered"), "{error}");
     }
 
     #[tokio::test]
-    async fn verify_fails_when_a_lookup_answer_is_wrong() {
-        let set = base_set();
-        let state = base_state();
+    async fn verify_fails_when_a_removed_user_still_answers() {
+        let (with_dave, without_dave, user) = {
+            let (old, new, user) = change();
+            (new, old, user)
+        };
         let mut control = FakeDockerControl::new();
-        push_verify_matches(
+        let mut live = FakeLive::loaded(&without_dave, &[]);
+        live.users
+            .insert(user.clone(), "/var/mail/vhosts/x/dave".to_string());
+        control.live = Some(live);
+        let error = verify(&mut control, &with_dave, &without_dave, &[])
+            .await
+            .unwrap_err();
+        assert!(error.contains("still answer"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn verify_fails_when_the_new_password_does_not_log_in() {
+        let (old, new, user) = change();
+        let mut control = live_fake(&new, &user);
+        let error = verify(
             &mut control,
-            &set,
-            &state,
-            FirstEntry::Wrong("wrong value".to_string()),
-        );
-        let result = verify(&mut control, &set, &state).await;
-        assert!(result.is_err());
+            &old,
+            &new,
+            &dave_login(&user, "another-password"),
+        )
+        .await
+        .unwrap_err();
+        assert!(error.contains("failed"), "{error}");
     }
 
     #[tokio::test]
-    async fn verify_fails_when_a_lookup_answer_is_missing() {
-        let set = base_set();
-        let state = base_state();
-        let mut control = FakeDockerControl::new();
-        push_verify_matches(&mut control, &set, &state, FirstEntry::Fail);
-        let result = verify(&mut control, &set, &state).await;
-        assert!(result.is_err());
+    async fn verify_fails_when_the_delivery_name_logs_in() {
+        let (old, new, user) = change();
+        let mut control = live_fake(&new, &user);
+        let delivery = user_entries(&new)
+            .into_iter()
+            .find(|e| !e.has_password && e.name.starts_with("dave^"))
+            .unwrap()
+            .name;
+        control
+            .live
+            .as_mut()
+            .unwrap()
+            .passwords
+            .insert(delivery, "dave-password-1".to_string());
+        let error = verify(
+            &mut control,
+            &old,
+            &new,
+            &dave_login(&user, "dave-password-1"),
+        )
+        .await
+        .unwrap_err();
+        assert!(error.contains("delivery name"), "{error}");
     }
 
     #[tokio::test]
-    async fn verify_fails_when_the_signer_lists_an_extra_domain() {
-        let set = base_set();
-        let state = base_state();
+    async fn verify_fails_when_a_removed_mailbox_still_logs_in() {
+        // The fake's TestAuth accepts any password listed for the
+        // user; a removed user with a working login is simulated by
+        // accepting every probe (the probe is random, so the check
+        // is made to answer "logged in" for any password).
+        struct AlwaysLogsIn(FakeDockerControl);
+        impl DockerControl for AlwaysLogsIn {
+            async fn run_command(
+                &mut self,
+                service: Service,
+                command: KnownCommand,
+                validated_args: &[String],
+                stdin: Option<String>,
+            ) -> Result<crate::docker::error::CommandOutput, crate::docker::error::ControlError>
+            {
+                if matches!(command, KnownCommand::TestAuth { .. }) {
+                    return Ok(crate::docker::error::CommandOutput {
+                        exit_code: 0,
+                        stdout: String::new(),
+                        stderr: String::new(),
+                        output_cut: false,
+                    });
+                }
+                self.0
+                    .run_command(service, command, validated_args, stdin)
+                    .await
+            }
+            async fn restart(
+                &mut self,
+                service: Service,
+                wait_healthy: bool,
+                timeout: std::time::Duration,
+            ) -> Result<(), crate::docker::error::ControlError> {
+                self.0.restart(service, wait_healthy, timeout).await
+            }
+            async fn inspect(
+                &mut self,
+                service: Service,
+            ) -> Result<ServiceInfo, crate::docker::error::ControlError> {
+                self.0.inspect(service).await
+            }
+            async fn read_logs(
+                &mut self,
+                service: Service,
+                max_lines: usize,
+            ) -> Result<String, crate::docker::error::ControlError> {
+                self.0.read_logs(service, max_lines).await
+            }
+        }
+        let (with_dave, without_dave, _) = {
+            let (old, new, user) = change();
+            (new, old, user)
+        };
+        let mut inner = FakeDockerControl::new();
+        inner.live = Some(FakeLive::loaded(&without_dave, &[]));
+        let mut control = AlwaysLogsIn(inner);
+        let error = verify(&mut control, &with_dave, &without_dave, &[])
+            .await
+            .unwrap_err();
+        assert!(error.contains("can still log in"), "{error}");
+    }
+
+    /// Above LOGIN_SAMPLE changed passwords, a sample is tested by login
+    /// and the coverage says so.
+    #[tokio::test]
+    async fn verify_samples_logins_above_the_limit() {
+        let old = base_state();
+        let mut new = old.clone();
+        let mut passwords = Vec::new();
+        for i in 0..30 {
+            let mut m = mailbox(&format!("user{i:02}"));
+            m.password_hash = crate::secrets::hash_mailbox_password("bulk-password-1").unwrap();
+            new.mail.domains[0].mailboxes.push(m);
+            passwords.push(format!("user{i:02}@{}", new.mail.domains[0].domain));
+        }
+        let (old_set, new_set) = (set_of(&old), set_of(&new));
+        let pairs: Vec<(&str, &str)> = passwords
+            .iter()
+            .map(|u| (u.as_str(), "bulk-password-1"))
+            .collect();
         let mut control = FakeDockerControl::new();
-        // Correct CheckConfig.
-        control.push_script_match(ScriptMatch::CheckConfig, ok_out(String::new()));
-        // The signer start-up record lists an extra domain.
-        control.push_script_match(
-            ScriptMatch::ListDkimDomains,
-            ok_out("client.test\nextra.test".to_string()),
+        control.live = Some(FakeLive::loaded(&new_set, &pairs));
+        let logins: Vec<Login> = passwords
+            .iter()
+            .map(|u| Login {
+                user: u.clone(),
+                password: Secret::new("bulk-password-1"),
+            })
+            .collect();
+        let coverage = verify(&mut control, &old_set, &new_set, &logins)
+            .await
+            .unwrap();
+        assert_eq!(coverage.changed, 30);
+        assert_eq!(coverage.by_login, LOGIN_SAMPLE);
+        assert_eq!(
+            coverage.to_string(),
+            "verified 20 of 30 changed passwords by login, all 30 structurally"
         );
-        // The table lookups and user lookups.
-        push_verify_matches(&mut control, &set, &state, FirstEntry::Correct);
-        // The ListDkimDomains match was pushed before,
-        // so it wins (first matching pattern).
-        let result = verify(&mut control, &set, &state).await;
-        assert!(result.is_err());
+    }
+
+    /// The plaintext passwords travel on standard input only: never in a
+    /// recorded command line.
+    #[tokio::test]
+    async fn verify_passes_passwords_on_standard_input_only() {
+        let (old, new, user) = change();
+        let mut control = live_fake(&new, &user);
+        verify(
+            &mut control,
+            &old,
+            &new,
+            &dave_login(&user, "dave-password-1"),
+        )
+        .await
+        .unwrap();
+        let recorded: Vec<String> = control
+            .calls
+            .iter()
+            .map(|c| format!("{:?} {:?}", c.command, c.args))
+            .collect();
+        let texts: Vec<&str> = recorded.iter().map(String::as_str).collect();
+        crate::secrets::assert_no_sentinel(&texts, "dave-password-1");
+        assert!(control
+            .calls
+            .iter()
+            .any(|c| matches!(c.command, KnownCommand::TestAuth { .. }) && c.stdin_given));
     }
 }

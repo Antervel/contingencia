@@ -234,17 +234,22 @@ impl RealDockerControl {
             }
         };
         // Give standard input to the command if it needs one
-        // (and close it afterwards).
-        if command.uses_stdin() {
-            if let (Some(mut input), Some(value)) = (input, stdin) {
-                use tokio::io::AsyncWriteExt;
-                let _ = input.write_all(value.as_bytes()).await;
-                let _ = input.shutdown().await;
+        // (and close it afterwards), while reading the output
+        // until the command ends: a batched lookup writes
+        // its answers while its keys are still arriving, so
+        // writing all the input first could fill both pipes.
+        let write_input = async {
+            if command.uses_stdin() {
+                if let (Some(mut input), Some(value)) = (input, stdin) {
+                    use tokio::io::AsyncWriteExt;
+                    let _ = input.write_all(value.as_bytes()).await;
+                    let _ = input.shutdown().await;
+                }
             }
-        }
-        // Read the output until the command ends.
-        let items: Vec<bollard::container::LogOutput> =
-            output.try_collect().await.map_err(map_bollard_error)?;
+        };
+        let read_output = output.try_collect::<Vec<bollard::container::LogOutput>>();
+        let ((), items) = tokio::join!(write_input, read_output);
+        let items = items.map_err(map_bollard_error)?;
         let mut stdout = String::new();
         let mut stderr = String::new();
         let mut output_cut = false;

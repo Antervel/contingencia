@@ -4,7 +4,9 @@
 # stack) with curl and a cookie jar, as a browser would, and always check the
 # real result in the mail system, never only the page.
 
-ADMIN_URL="${ADMIN_URL:-http://127.0.0.1:18080}"
+# The published address of the interface (18080 in the prototype stack, 8080
+# in the release stack), as compose reports it.
+ADMIN_URL="${ADMIN_URL:-http://$($COMPOSE port admin 8080 2>/dev/null | head -n 1)}"
 ADMIN_PASSWORD="${ADMIN_PASSWORD:-scenario-admin-pass-1}"
 ADMIN_JAR="$TESTS_TMP/admin-jar.txt"
 ADMIN_PAGE="$TESTS_TMP/admin-page.html"

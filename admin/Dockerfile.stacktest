@@ -1,0 +1,29 @@
+# stack-test container: the whole-stack tests of the admin service (Epic 4,
+# ticket E4-08). Test-only (compose profile "stacktest").
+#
+# The test binary is built here with the pinned toolchain; at run time it
+# drives the running stack through the Docker socket and writes into the same
+# `config` and `dkim-keys` volumes as the admin service, as the same user
+# (uid/gid 9999), so the files get the owner and modes the services will see
+# from the real admin.
+FROM rust:1.85-slim AS build
+
+WORKDIR /src/admin
+
+COPY admin/Cargo.toml admin/Cargo.lock ./
+COPY admin/src ./src
+COPY admin/tests ./tests
+# The tests read the reference state (reference/state) at run time, from the
+# path recorded at build time (CARGO_MANIFEST_DIR/..).
+COPY reference /src/reference
+
+RUN cargo test --locked --no-run 2>&1 \
+    && cp "$(find target/debug/deps -maxdepth 1 -type f -executable -name 'admin-*' | head -n 1)" \
+        /usr/local/bin/admin-tests
+
+RUN groupadd --system --gid 9999 admin \
+    && useradd --system --uid 9999 --gid 9999 --home-dir /tmp --shell /bin/false admin
+
+USER admin
+
+ENTRYPOINT ["/usr/local/bin/admin-tests", "--ignored", "--test-threads=1", "stack_"]

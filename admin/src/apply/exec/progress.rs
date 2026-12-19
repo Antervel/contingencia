@@ -5,7 +5,7 @@
 // shared status structure that the interface can read by
 // polling. The structure holds no secrets.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use tokio::sync::Mutex;
 
 /// The progress of an apply.
@@ -58,45 +58,57 @@ impl Progress {
     pub fn set_inconsistent(&mut self, value: bool) {
         self.inconsistent = value;
     }
+
+    /// Start a new apply: clear the steps and the failure
+    /// of the previous apply. The inconsistent marker is
+    /// kept: it stays until a repair succeeds.
+    pub fn begin(&mut self) {
+        self.current = None;
+        self.completed.clear();
+        self.failed = None;
+    }
 }
 
-fn store() -> &'static Mutex<Progress> {
-    static STORE: OnceLock<Mutex<Progress>> = OnceLock::new();
-    STORE.get_or_init(|| Mutex::new(Progress::new()))
+impl Default for Progress {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
-/// Update the progress (set_current).
-pub async fn set_current(step: &str) {
-    let mut progress = store().lock().await;
-    progress.set_current(step);
+/// A shared progress structure. The executor writes the
+/// global one; tests give each executor its own, so
+/// parallel tests do not see each other's steps.
+pub type Handle = Arc<Mutex<Progress>>;
+
+/// The progress the interface polls.
+pub fn global() -> Handle {
+    static STORE: OnceLock<Handle> = OnceLock::new();
+    STORE.get_or_init(Handle::default).clone()
 }
 
-/// Mark a step as completed.
-pub async fn complete(step: &str) {
-    let mut progress = store().lock().await;
-    progress.complete(step);
-}
-
-/// Record a failure at a step.
-pub async fn fail(step: &str, error: &str) {
-    let mut progress = store().lock().await;
-    progress.fail(step, error);
-}
-
-/// Set the inconsistent marker (a rollback failure).
-pub async fn set_inconsistent(value: bool) {
-    let mut progress = store().lock().await;
-    progress.set_inconsistent(value);
-}
-
-/// Reset the progress (for tests).
-pub async fn reset() {
-    let mut progress = store().lock().await;
-    *progress = Progress::new();
-}
-
-/// A snapshot of the progress (for polling).
+/// A snapshot of the global progress (for polling).
 pub async fn snapshot() -> Progress {
-    let progress = store().lock().await;
-    progress.clone()
+    global().lock().await.clone()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A new apply starts with no steps and no failure, but
+    /// the inconsistent marker of an earlier rollback failure
+    /// stays.
+    #[test]
+    fn begin_clears_the_previous_apply_but_keeps_the_marker() {
+        let mut progress = Progress::new();
+        progress.set_current("reload:mta");
+        progress.complete("write:generated/postfix/relay_domains");
+        progress.fail("reload:mta", "exit 1");
+        progress.set_inconsistent(true);
+        progress.begin();
+        assert!(progress.current.is_none());
+        assert!(progress.completed.is_empty());
+        assert!(progress.failed.is_none());
+        assert!(progress.inconsistent);
+    }
 }

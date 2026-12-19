@@ -24,6 +24,9 @@ use futures_util::TryStreamExt;
 const CHECK_SERVICE_WAIT_SECS: u64 = 10;
 const CHECK_SERVICE_POLL_MS: u64 = 500;
 
+/// How often to poll the health of a restarted service.
+const RESTART_POLL_MS: u64 = 500;
+
 pub struct RealDockerControl {
     client: Docker,
 }
@@ -339,8 +342,8 @@ impl DockerControl for RealDockerControl {
     async fn restart(
         &mut self,
         service: Service,
-        _wait_healthy: bool,
-        _timeout: std::time::Duration,
+        wait_healthy: bool,
+        timeout: std::time::Duration,
     ) -> Result<(), crate::docker::error::ControlError> {
         use crate::docker::error::ControlError;
         if !service.allows_restart() {
@@ -351,7 +354,22 @@ impl DockerControl for RealDockerControl {
             .restart_container(&container_id, Some(RestartContainerOptions { t: 0 }))
             .await
             .map_err(map_bollard_error)?;
-        Ok(())
+        if !wait_healthy {
+            return Ok(());
+        }
+        // Wait until the restarted container reports healthy
+        // again (its health check runs on its own interval).
+        let deadline = tokio::time::Instant::now() + timeout;
+        loop {
+            let info = self.inspect_service(service).await?;
+            if info.running && info.healthy {
+                return Ok(());
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return Err(ControlError::Timeout);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(RESTART_POLL_MS)).await;
+        }
     }
 
     async fn inspect(

@@ -22,7 +22,9 @@ pub const DOVECOT_HOME_BASE: &str = "/var/mail/vhosts";
 /// A rendered file of a rendered set (ticket E4-04, step 1): the relative path inside
 /// the generated folder, its content (LF line endings, final newline; an empty string
 /// means a zero-byte file, as specified for the empty state), the container that reads
-/// it, the permissions and whether the content holds secret material.
+/// it, the permissions and whether the content holds secret material. A secret file is
+/// readable by the shared group only (the readers that need it join group 9999, the admin
+/// service's group, technical.md section 6); the other files are readable by all.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenderedFile {
     pub path: String,
@@ -56,7 +58,7 @@ impl RenderedSet {
             path: path.to_string(),
             content: content.to_string(),
             container: container.to_string(),
-            mode: if secret { 0o600 } else { 0o640 },
+            mode: if secret { 0o640 } else { 0o644 },
             secret,
         });
         self.files.last_mut().expect("just pushed")
@@ -637,9 +639,9 @@ alice@copies.invalid::5000:5001::/var/mail/vhosts/client.test/alice::
         set.add("dovecot/users", "user:hash:1:1::/home::\n", "imap", true);
         assert_eq!(set.files.len(), 2);
         assert_eq!(set.files[0].path, "postfix/relay_domains");
-        assert_eq!(set.files[0].mode, 0o640);
+        assert_eq!(set.files[0].mode, 0o644);
         assert!(!set.files[0].secret);
-        assert_eq!(set.files[1].mode, 0o600);
+        assert_eq!(set.files[1].mode, 0o640);
         assert!(set.files[1].secret);
         assert_eq!(set.files[1].container, "imap");
     }

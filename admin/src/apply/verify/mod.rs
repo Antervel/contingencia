@@ -7,7 +7,7 @@
 // - Structure: every required service is running and
 //   healthy; the mail server's own configuration check
 //   passes; the signer's start-up record lists exactly
-//   the domains of the new state.
+//   the signing domains of the new render (its key table).
 // - Lookups: for every key/value texthash table of the
 //   new render, every key is looked up in the live
 //   mail server and the answer is compared with the
@@ -29,14 +29,38 @@ pub async fn verify<C: DockerControl>(
     new_set: &render::RenderedSet,
     new: &StateSet,
 ) -> Result<(), String> {
-    verify_structure(control, new).await?;
+    verify_structure(control, new_set).await?;
     verify_lookups(control, new_set, new).await
+}
+
+/// The signing domains of a rendered set: the domains of
+/// its key table (an enabled domain with a key in the keys
+/// volume; a domain without a key is not signed, which is
+/// a status condition, not an apply failure).
+pub fn signing_domains(set: &render::RenderedSet) -> HashSet<String> {
+    set.files
+        .iter()
+        .find(|f| f.path == "generated/dkim/keytable")
+        .map(|f| {
+            f.content
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                .filter_map(|l| l.split_whitespace().nth(1))
+                .filter_map(|spec| spec.split(':').next())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// The structure checks: service health, the mail
 // server's configuration check and the signer's start-up
 /// record.
-async fn verify_structure<C: DockerControl>(control: &mut C, new: &StateSet) -> Result<(), String> {
+async fn verify_structure<C: DockerControl>(
+    control: &mut C,
+    new_set: &render::RenderedSet,
+) -> Result<(), String> {
     // Every required service must be running and
     // healthy.
     for service in [Service::Mta, Service::Imap, Service::Dkim] {
@@ -64,7 +88,7 @@ async fn verify_structure<C: DockerControl>(control: &mut C, new: &StateSet) -> 
         ));
     }
     // The signer's start-up record lists exactly the
-    // domains of the new state.
+    // signing domains of the new render.
     let command = KnownCommand::ListDkimDomains;
     let output = control
         .run_command(Service::Dkim, command, &[], None)
@@ -82,7 +106,7 @@ async fn verify_structure<C: DockerControl>(control: &mut C, new: &StateSet) -> 
         .map(|l| l.trim().to_string())
         .filter(|l| !l.is_empty())
         .collect();
-    let expected: HashSet<String> = new.mail.domains.iter().map(|d| d.domain.clone()).collect();
+    let expected = signing_domains(new_set);
     if listed != expected {
         return Err(format!(
             "the signer start-up record lists {:?}, the state requires {:?}",
@@ -197,9 +221,38 @@ mod tests {
     use crate::docker::fake::{FakeDockerControl, ScriptMatch, ScriptedOutcome};
     use crate::render;
 
+    /// The base state rendered with a signing key for each
+    /// of its domains.
     fn base_set() -> render::RenderedSet {
         let state = base_state();
-        render::render_set(&state.settings, &state.mail, &[])
+        let keys: Vec<render::DkimKey> = state
+            .mail
+            .domains
+            .iter()
+            .map(|d| render::DkimKey {
+                domain: d.domain.clone(),
+                selector: state.settings.dkim_selector.clone(),
+                key_file: format!("/keys/{0}/{0}.key", d.domain),
+                public_key: String::new(),
+            })
+            .collect();
+        render::render_set(&state.settings, &state.mail, &keys)
+    }
+
+    #[test]
+    fn signing_domains_are_the_key_table_domains() {
+        let state = base_state();
+        let expected: HashSet<String> = state
+            .mail
+            .domains
+            .iter()
+            .map(|d| d.domain.clone())
+            .collect();
+        assert!(!expected.is_empty());
+        assert_eq!(signing_domains(&base_set()), expected);
+        // Without keys, nothing is signed.
+        let unsigned = render::render_set(&state.settings, &state.mail, &[]);
+        assert!(signing_domains(&unsigned).is_empty());
     }
 
     /// What the first table lookup of the verification
@@ -237,13 +290,8 @@ mod tests {
     ) {
         // CheckConfig
         control.push_script_match(ScriptMatch::CheckConfig, ok_out(String::new()));
-        // ListDkimDomains: the domains of the new state.
-        let domains: Vec<String> = state
-            .mail
-            .domains
-            .iter()
-            .map(|d| d.domain.clone())
-            .collect();
+        // ListDkimDomains: the signing domains of the set.
+        let domains: Vec<String> = signing_domains(set).into_iter().collect();
         control.push_script_match(ScriptMatch::ListDkimDomains, ok_out(domains.join("\n")));
         // The table lookups of the key/value texthash
         // tables (in file order, key order).

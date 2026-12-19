@@ -24,21 +24,50 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 /// is tied to the scale target of the epic.
 pub const TOTAL_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// The time limit of one service restart, until the service
+/// is healthy again (the signer restart-to-healthy is ~5 s,
+/// E2-08, plus the health check interval).
+pub const RESTART_TIMEOUT: Duration = Duration::from_secs(45);
+
 /// The apply executor: it runs the pipeline (stage, snapshot,
 /// swap, reloads, commit) against a "config volume"
 /// (a directory that plays the role of the shared volume).
 pub struct Executor {
     pub volume_root: PathBuf,
+    /// The keys volume (ticket E4-08, part B): by default the
+    /// `dkim-keys` folder next to the config volume; the
+    /// service passes its configured keys folder
+    /// (`CONTINGENCY_KEYS_DIR`) through `with_keys_dir`.
+    pub keys_dir: PathBuf,
     /// The total time limit of an apply.
     pub total_timeout: Duration,
+    /// The progress this executor publishes (the global one
+    /// by default, see `with_progress`).
+    pub progress: crate::apply::exec::progress::Handle,
 }
 
 impl Executor {
     pub fn new(volume_root: PathBuf) -> Self {
+        let keys_dir = crate::apply::keys::keys_dir_for(&volume_root);
         Self {
             volume_root,
+            keys_dir,
             total_timeout: TOTAL_TIMEOUT,
+            progress: crate::apply::exec::progress::global(),
         }
+    }
+
+    /// Use the given keys folder instead of the default one.
+    pub fn with_keys_dir(mut self, keys_dir: PathBuf) -> Self {
+        self.keys_dir = keys_dir;
+        self
+    }
+
+    /// Publish the progress into the given structure instead
+    /// of the global one.
+    pub fn with_progress(mut self, progress: crate::apply::exec::progress::Handle) -> Self {
+        self.progress = progress;
+        self
     }
 
     /// Run the pipeline for the change from `old` to `new`.
@@ -100,24 +129,68 @@ impl Executor {
         // 2.5 The plan (ticket E4-06) and the progress:
         //    the current step is set to each plan step.
         let plan = build_plan(change_set);
+        self.progress.lock().await.begin();
         for step in &plan.steps {
-            crate::apply::exec::progress::set_current(&step.name).await;
+            self.progress.lock().await.set_current(&step.name);
         }
         // The keys volume of this apply (ticket
         // E4-08, part B): the key folder of a domain is
         // <keys_dir>/<domain> in the dedicated keys
         // volume (technical.md section 4.3).
-        let keys_dir = crate::apply::keys::keys_dir_for(&self.volume_root);
+        let keys_dir = &self.keys_dir;
         // The domains whose key this run created (for
         // the rollback of a key created for an apply
         // that rolls back).
         let mut created_keys: Vec<String> = Vec::new();
 
+        // The live set: the old state with the keys that are
+        // in the keys volume before this run.
+        let old_keys = crate::apply::keys::signing_keys(&old, keys_dir);
+        let old_set = render::render_set(&old.settings, &old.mail, &old_keys);
+
+        // The create-key steps (ticket E4-08, part B):
+        // create the key of a domain that is added by
+        // this change and does not have one yet. A key
+        // is created only when its folder is absent
+        // (idempotence). The keys are created before the
+        // render, because the signer tables list them;
+        // nothing live has changed yet, so a failure only
+        // removes the keys this run created.
+        for step in &plan.steps {
+            if let Action::CreateKey = step.action {
+                let domain = step.data.clone();
+                if crate::apply::keys::key_present(keys_dir, &domain) {
+                    continue;
+                }
+                match crate::apply::keys::create_key(control, keys_dir, &domain).await {
+                    Ok(()) => {
+                        created_keys.push(domain);
+                    }
+                    Err(e) => {
+                        for k in &created_keys {
+                            let _ = crate::apply::keys::delete_key_folder(keys_dir, k);
+                        }
+                        self.progress
+                            .lock()
+                            .await
+                            .fail(&format!("create-key:{domain}"), &e);
+                        return ApplyResult::FailedAndRolledBack {
+                            failing_step: format!("create-key:{}", domain),
+                            error: e,
+                        };
+                    }
+                }
+            }
+        }
+
+        // The new set: the new state with the keys of the
+        // keys volume (including the ones just created).
+        let new_keys = crate::apply::keys::signing_keys(&new, keys_dir);
+        let new_set = render::render_set(&new.settings, &new.mail, &new_keys);
+
         // 2.6 Resource check (ticket E4-07, step 13): the
         //    staging and the previous snapshot need disk
         //    space in the config volume.
-        let new_set = render::render_set(&new.settings, &new.mail, &[]);
-        let old_set = render::render_set(&old.settings, &old.mail, &[]);
         let required: u64 = new_set
             .files
             .iter()
@@ -129,6 +202,9 @@ impl Executor {
                 .map(|f| f.content.len() as u64)
                 .sum::<u64>();
         if let Err(reason) = check_disk_space(&self.volume_root, required) {
+            for k in &created_keys {
+                let _ = crate::apply::keys::delete_key_folder(keys_dir, k);
+            }
             return ApplyResult::Refused { reason };
         }
 
@@ -155,49 +231,13 @@ impl Executor {
         //    pipeline before anything live changed.
         if let Err(reason) = precheck(control, &new_set, &old, &staging_rel).await {
             let _ = fs::remove_dir_all(&staging_dir);
+            for k in &created_keys {
+                let _ = crate::apply::keys::delete_key_folder(keys_dir, k);
+            }
             return ApplyResult::FailedAndRollbackFailed {
                 failing_step: "precheck".to_string(),
                 error: reason,
             };
-        }
-
-        // The create-key steps (ticket E4-08, part B):
-        // create the key of a domain that is added by
-        // this change and does not have one yet. A key
-        // is created only when its folder is absent
-        // (idempotence).
-        for step in &plan.steps {
-            if let Action::CreateKey = step.action {
-                let domain = step.data.clone();
-                if crate::apply::keys::key_present(&keys_dir, &domain) {
-                    continue;
-                }
-                match crate::apply::keys::create_key(control, &keys_dir, &domain).await {
-                    Ok(()) => {
-                        created_keys.push(domain);
-                    }
-                    Err(e) => {
-                        // Remove the keys this run
-                        // created (a key created for an
-                        // apply that rolls back must
-                        // be removed).
-                        for k in &created_keys {
-                            let _ = crate::apply::keys::delete_key_folder(&keys_dir, k);
-                        }
-                        return self
-                            .rollback_after_swap(
-                                control,
-                                old,
-                                &old_set,
-                                change_set,
-                                format!("create-key:{}", domain),
-                                e,
-                                &created_keys,
-                            )
-                            .await;
-                    }
-                }
-            }
         }
 
         // 5. Snapshot the live files (the old rendered set)
@@ -288,7 +328,7 @@ impl Executor {
         //    swapped).
         for step in &plan.steps {
             if matches!(step.action, Action::WriteGeneratedFiles) {
-                crate::apply::exec::progress::complete(&step.name).await;
+                self.progress.lock().await.complete(&step.name);
             }
         }
 
@@ -330,9 +370,31 @@ impl Executor {
             }
         }
 
+        // 6.2 Restart the services in plan order (the
+        //    restart steps of the plan: the signer reads its
+        //    tables and keys at start-up only, technical.md
+        //    section 3.4).
         for step in &plan.steps {
-            if matches!(step.action, Action::Reload(_)) {
-                crate::apply::exec::progress::complete(&step.name).await;
+            if let Action::Restart(service) = step.action {
+                if let Err(e) = control.restart(service, true, RESTART_TIMEOUT).await {
+                    return self
+                        .rollback_after_swap(
+                            control,
+                            old,
+                            &old_set,
+                            change_set,
+                            step.name.clone(),
+                            format!("{e:?}"),
+                            &created_keys,
+                        )
+                        .await;
+                }
+            }
+        }
+
+        for step in &plan.steps {
+            if matches!(step.action, Action::Reload(_) | Action::Restart(_)) {
+                self.progress.lock().await.complete(&step.name);
             }
         }
 
@@ -411,7 +473,7 @@ impl Executor {
         // 8. Cleanup: delete the staging folder.
         let _ = fs::remove_dir_all(&staging_dir);
 
-        crate::apply::exec::progress::complete("commit").await;
+        self.progress.lock().await.complete("commit");
 
         // Mail-data deletion (ticket E4-08, part C): after
         // the commit, delete the mailbox data listed in
@@ -421,12 +483,12 @@ impl Executor {
         // Key deletion (ticket E4-08, part B): for each
         // delete-key step, delete the domain's key
         // folder (last, after the commit).
-        let keys_dir = crate::apply::keys::keys_dir_for(&self.volume_root);
+        let keys_dir = &self.keys_dir;
         let mut warnings: Vec<String> = outcome.warnings;
         for step in &plan.steps {
             if let Action::DeleteKey = step.action {
                 let domain = &step.data;
-                if let Err(e) = crate::apply::keys::delete_key_folder(&keys_dir, domain) {
+                if let Err(e) = crate::apply::keys::delete_key_folder(keys_dir, domain) {
                     warnings.push(format!("delete key folder {domain}: {e}"));
                 }
             }
@@ -455,9 +517,9 @@ impl Executor {
         // Remove the keys this run created (a key
         // created for an apply that rolls back must
         // be removed).
-        let keys_dir = crate::apply::keys::keys_dir_for(&self.volume_root);
+        let keys_dir = &self.keys_dir;
         for domain in created_keys {
-            let _ = crate::apply::keys::delete_key_folder(&keys_dir, domain);
+            let _ = crate::apply::keys::delete_key_folder(keys_dir, domain);
         }
         // The pending deletions never happened (the
         // commit did not happen): remove the file.
@@ -491,19 +553,21 @@ impl Executor {
                 }
             }
         }
-        // Remove the files that the old state does not have.
-        let mut all_files = walk_files(&self.volume_root);
+        // Remove the rendered files that the old state does
+        // not have. Only the render's own folders
+        // (`generated/` and `dns-output/`) are walked: the
+        // rest of the config volume (the state files, the
+        // pending-deletions list, the previous snapshot) is
+        // not the render's to remove.
+        let mut all_files = walk_files(&self.volume_root.join("generated"));
+        all_files.extend(walk_files(&self.volume_root.join("dns-output")));
         all_files.sort();
         all_files.dedup();
         for path in all_files {
             let relative = match path.strip_prefix(&self.volume_root) {
-                Ok(relative) => relative.to_string_lossy().to_string(),
+                Ok(relative) => relative.to_string_lossy().replace('\\', "/"),
                 Err(_) => continue,
             };
-            // Keep the previous snapshot itself.
-            if relative.starts_with("previous/") {
-                continue;
-            }
             if !old_set.files.iter().any(|f| f.path == relative) {
                 if let Err(e) = fs::remove_file(&path) {
                     rollback_failures.push((format!("remove:{}", relative), format!("{e:?}")));
@@ -534,14 +598,19 @@ impl Executor {
                     }
                 }
             }
+            if let Action::Restart(service) = step.action {
+                if let Err(e) = control.restart(service, true, RESTART_TIMEOUT).await {
+                    rollback_failures.push((step.name.clone(), format!("{e:?}")));
+                }
+            }
         }
-        crate::apply::exec::progress::fail(&failing_step, &error).await;
+        self.progress.lock().await.fail(&failing_step, &error);
         if !rollback_failures.is_empty() {
             // The rollback itself failed: set the
             // persistent inconsistent marker and
             // report the "rollback failed" result.
             let (step, error) = &rollback_failures[0];
-            crate::apply::exec::progress::set_inconsistent(true).await;
+            self.progress.lock().await.set_inconsistent(true);
             return ApplyResult::FailedAndRollbackFailed {
                 failing_step: step.clone(),
                 error: error.clone(),
@@ -766,8 +835,10 @@ fn script_verify_outputs(
             stderr: String::new(),
         },
     );
-    // ListDkimDomains: the domains of the new state.
-    let domains: Vec<String> = new.mail.domains.iter().map(|d| d.domain.clone()).collect();
+    // ListDkimDomains: the signing domains of the set.
+    let domains: Vec<String> = crate::apply::verify::signing_domains(set)
+        .into_iter()
+        .collect();
     let stdout = domains.join("\n");
     control.push_script_match(
         ScriptMatch::ListDkimDomains,
@@ -1017,6 +1088,43 @@ mod tests {
         // The state files are not written (the commit did not
         // happen).
         assert!(!dir.join("settings.toml").exists());
+    }
+
+    #[tokio::test]
+    async fn rollback_keeps_the_files_outside_the_render() {
+        // The config volume holds more than the render: the
+        // committed state files of the last apply. A rollback
+        // removes only rendered files the old state lacks.
+        let dir = std::env::temp_dir().join("exec-rollback-keeps-state");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let old = setup_volume(&dir);
+        fs::write(dir.join("settings.toml"), "committed settings").unwrap();
+        fs::write(dir.join("mail.toml"), "committed mail").unwrap();
+        let executor = Executor::new(dir.clone());
+        let mut control = FakeDockerControl::new();
+        // Fail at the first reload (no verify outputs are
+        // scripted, so the apply fails no later than verify).
+        control.set_failure_injection(FailureInjection::FirstOfCommand(KnownCommand::Reload));
+        let result = executor.apply(&mut control, old, state_with_carol()).await;
+        // The injected reload failure also hits the rollback's
+        // reload; the file restore runs in both outcomes.
+        assert!(
+            matches!(
+                result,
+                ApplyResult::FailedAndRolledBack { .. }
+                    | ApplyResult::FailedAndRollbackFailed { .. }
+            ),
+            "expected a rolled-back failure, got {result:?}"
+        );
+        assert_eq!(
+            fs::read_to_string(dir.join("settings.toml")).unwrap(),
+            "committed settings"
+        );
+        assert_eq!(
+            fs::read_to_string(dir.join("mail.toml")).unwrap(),
+            "committed mail"
+        );
     }
 }
 
@@ -1305,14 +1413,14 @@ mod tests_progress {
                 domains: vec![domain],
             },
         };
-        let executor = Executor::new(dir);
+        let progress = crate::apply::exec::progress::Handle::default();
+        let executor = Executor::new(dir).with_progress(progress.clone());
         let mut control = FakeDockerControl::new();
-        crate::apply::exec::progress::reset().await;
         let new_set = render::render_set(&new.settings, &new.mail, &[]);
         script_verify_outputs(&mut control, &new_set, &new);
         let result = executor.apply(&mut control, state, new).await;
         assert_eq!(result, ApplyResult::AppliedAndVerified);
-        let progress = crate::apply::exec::progress::snapshot().await;
+        let progress = progress.lock().await.clone();
         assert!(progress.current.is_none());
         assert!(progress
             .completed
@@ -1377,9 +1485,10 @@ mod tests4 {
         let dir = std::env::temp_dir().join("exec-disk-check");
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        let free = fs4::free_space(&dir).unwrap();
+        // Not `free + 1`: parallel tests delete files, so the
+        // free space can grow between reading it and the check.
         assert!(check_disk_space(&dir, 0).is_ok());
-        assert!(check_disk_space(&dir, free + 1).is_err());
+        assert!(check_disk_space(&dir, u64::MAX).is_err());
     }
 
     /// When a step of the rollback fails (here: the
@@ -1389,7 +1498,7 @@ mod tests4 {
     /// inconsistent marker.
     #[tokio::test]
     async fn rollback_failure_returns_rollback_failed_and_sets_the_marker() {
-        crate::apply::exec::progress::reset().await;
+        let progress = crate::apply::exec::progress::Handle::default();
         let dir = std::env::temp_dir().join("exec-rollback-fail");
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
@@ -1409,7 +1518,7 @@ mod tests4 {
         // rollback reload).
         let mut control = FakeDockerControl::new();
         control.set_failure_injection(FailureInjection::AtCall(0));
-        let executor = Executor::new(dir.clone());
+        let executor = Executor::new(dir.clone()).with_progress(progress.clone());
         let result = executor
             .rollback_after_swap(
                 &mut control,
@@ -1431,8 +1540,7 @@ mod tests4 {
             other => panic!("expected FailedAndRollbackFailed, got {other:?}"),
         }
         // The inconsistent marker is set.
-        let progress = crate::apply::exec::progress::snapshot().await;
-        assert!(progress.inconsistent);
+        assert!(progress.lock().await.inconsistent);
         // The previous snapshot itself is kept.
         assert!(dir
             .join("previous/generated/postfix/recipient_bcc")
@@ -1487,7 +1595,6 @@ mod tests4 {
     /// than the sleep in inspect, the apply is refused.
     #[tokio::test]
     async fn apply_times_out_when_the_total_limit_is_exceeded() {
-        crate::apply::exec::progress::reset().await;
         let dir = std::env::temp_dir().join("exec-timeout");
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
@@ -1719,10 +1826,12 @@ mod tests_keys {
     }
 
     /// Create the volume root (volume_root = root/config) and
-    /// write the live files of the base state into it.
+    /// write the live files of the base state into it, with
+    /// the keys already in root/dkim-keys.
     fn setup_volume(root: &Path) -> crate::apply::plan::StateSet {
         let state = base_state();
-        let set = render::render_set(&state.settings, &state.mail, &[]);
+        let keys = crate::apply::keys::signing_keys(&state, &root.join("dkim-keys"));
+        let set = render::render_set(&state.settings, &state.mail, &keys);
         for file in &set.files {
             let path = root.join("config").join(&file.path);
             if let Some(parent) = path.parent() {
@@ -1745,15 +1854,16 @@ mod tests_keys {
     async fn apply_skips_the_key_of_a_domain_that_already_has_one() {
         let root = std::env::temp_dir().join("exec-test-keys-idem");
         let _ = fs::remove_dir_all(&root);
-        let old = setup_volume(&root);
         // Pre-create the keys of client.test and new.test.
         pre_create_key(&root, "client.test");
         pre_create_key(&root, "new.test");
+        let old = setup_volume(&root);
         // The change: add a domain (new.test).
         let new = state_with_new_domain();
         let executor = Executor::new(root.join("config"));
         let mut control = FakeDockerControl::new();
-        let new_set = render::render_set(&new.settings, &new.mail, &[]);
+        let new_keys = crate::apply::keys::signing_keys(&new, &root.join("dkim-keys"));
+        let new_set = render::render_set(&new.settings, &new.mail, &new_keys);
         script_verify_outputs(&mut control, &new_set, &new);
         let result = executor.apply(&mut control, old, new).await;
         assert_eq!(result, ApplyResult::AppliedAndVerified);
@@ -1769,8 +1879,8 @@ mod tests_keys {
     async fn apply_deletes_the_key_of_a_removed_domain() {
         let root = std::env::temp_dir().join("exec-test-keys-delete");
         let _ = fs::remove_dir_all(&root);
-        let old = setup_volume(&root);
         pre_create_key(&root, "client.test");
+        let old = setup_volume(&root);
         let new = state_without_domains();
         let executor = Executor::new(root.join("config"));
         let mut control = FakeDockerControl::new();

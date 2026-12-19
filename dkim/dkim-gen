@@ -1,0 +1,36 @@
+#!/bin/sh
+# dkim-gen: generate one DKIM key pair for a signing domain (Epic 4,
+# ticket E4-08, part B: the `RunKeyGenerator` known command).
+#
+# The Debian package ships no key generator (technical.md section 3.4),
+# so the pair is made with openssl. Nothing is written to disk: the
+# admin service captures the output, checks the pair and writes the
+# files into the keys volume itself. Output contract
+# (admin/src/apply/keys/mod.rs, parse_key_generator_output):
+#
+#   -----BEGIN PRIVATE KEY-----     the RSA-2048 private key, PKCS#8 PEM
+#   ...
+#   -----END PRIVATE KEY-----
+#   v=DKIM1; k=rsa; p=<base64>      the public record (DER SPKI)
+
+set -eu
+
+if [ "$#" -ne 1 ]; then
+    echo "usage: dkim-gen <domain>" >&2
+    exit 2
+fi
+
+# The domain is validated here too (letters, digits, dots and hyphens).
+case "$1" in
+    ""|*[!A-Za-z0-9.-]*|.*|*..*)
+        echo "dkim-gen: invalid domain" >&2
+        exit 2
+        ;;
+esac
+
+umask 077
+key="$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null)"
+public="$(printf '%s\n' "$key" | openssl pkey -pubout -outform DER 2>/dev/null | base64 -w0)"
+
+printf '%s\n' "$key"
+printf 'v=DKIM1; k=rsa; p=%s\n' "$public"

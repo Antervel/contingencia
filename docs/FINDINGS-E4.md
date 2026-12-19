@@ -1193,6 +1193,133 @@ Outputs: `admin/src/apply/exec/` (`mod.rs`, `lock.rs`, `pipeline.rs`, `result.rs
   apply at the verify step and rolls it back
   (live files restored, no commit).
 
+## E4-08 (folder layout review and whole-stack test)
+
+### 1. What was wrong
+
+The E4-07 alignment moved the prototype files to the
+`generated/...` layout, but the services still read the
+bind-mounted `prototype/config/` and `prototype/keys/`,
+not the volumes the admin service writes. The real-stack
+test passed only because it wrote straight into
+`prototype/config/` on the host. Running the apply
+against the real volumes showed these problems:
+
+- Config volume: `mta`, `imap` and `dkim` mounted
+  `./prototype/config` at `/config`; the admin writes the
+  `config` volume at `/data/config`. Nothing the admin
+  rendered reached a service. Fixed: the three services
+  mount `config` read-only at `/config`. The static files
+  under `/config` (`dovecot.conf`, the placeholder
+  `dkimpy-milter.conf`) moved into the images, because a
+  file an image puts under a volume mount point is copied
+  into the empty volume on first start.
+- Keys volume: `dkim` mounted `./prototype/keys` at
+  `/keys`; the admin writes the `dkim-keys` volume. Fixed:
+  `dkim` mounts `dkim-keys` read-only at `/keys`.
+- Key file name: the admin wrote `<domain>.pem`; the key
+  table (renderer, `reference/generated/dkim/keytable`,
+  reference keys layout) names
+  `/keys/<domain>/<domain>.key`. Fixed in
+  `apply::keys` (`.key`); technical.md sections 3.4 and
+  4.3 corrected to match.
+- Environment variable: the compose files set
+  `CONTINGENCY_CONFIG_DIR`; the service reads
+  `CONTINGENCY_DATA_DIR` (it worked only because the
+  default matched). Fixed in both compose files.
+- Keys folder: the executor derived the keys folder from
+  the config folder's parent and ignored
+  `CONTINGENCY_KEYS_DIR`. Fixed: `Executor::with_keys_dir`.
+- Rollback removed every file of the config volume not in
+  the old render, including `settings.toml` and
+  `mail.toml` (the source of truth). Fixed: it walks only
+  `generated/` and `dns-output/`. Test:
+  `rollback_keeps_the_files_outside_the_render`.
+
+### 2. Problems behind the folder problem
+
+These were hidden until the apply ran against the real
+volumes:
+
+- The pipeline rendered with no keys (`render_set(.., &[])`),
+  so every apply emptied the key and signing tables and
+  stopped DKIM signing. Fixed: `apply::keys::signing_keys`
+  reads the keys volume (selector from the settings); keys
+  are created before the render, so a new domain's key is
+  in its tables.
+- The planned `restart:dkim` step was never executed, so
+  the signer never loaded a new domain. Fixed (apply and
+  rollback). The real control's `restart` ignored
+  `wait_healthy` and the timeout; it now waits for healthy.
+- Verify required the signer to list every state domain;
+  the reference state's `outside.test` has no key, so
+  verify could never pass on the reference stack. It now
+  compares with the domains of the rendered key table
+  (`verify::signing_domains`); a missing key stays a status
+  condition (E4-09/E4-14).
+- The `dkim-gen` key generator (`RunKeyGenerator`) did not
+  exist in the dkim image. Added (`dkim/dkim-gen`, openssl).
+- Mailbox password hashes: the crate's `hash_password`
+  uses a 22-character salt, and Dovecot answers "password
+  mismatch" (checked with `doveadm pw -t`; a 16-character
+  salt from the same crate verifies). Every mailbox
+  password the admin set could not log in. This was the
+  E4-03 Dovecot compatibility check left pending. Fixed:
+  12 random bytes, which give a 16-character salt.
+  Test: `mailbox_hash_salt_fits_the_sha_crypt_maximum`.
+- Permissions: the readers share the admin's group (gid
+  9999, technical.md section 6). The `dovecot` and
+  `dkimpy-milter` users join it, and Dovecot's auth
+  service gets it through `extra_groups` (Dovecot drops
+  supplementary groups). The user database and the
+  private keys are 640, the other generated files 644
+  (the user database was 600, which Dovecot could not
+  read).
+- `delete-mailbox` failed for a mailbox that never received
+  mail (no folder), so every such removal warned. It now
+  succeeds with nothing to delete.
+
+### 3. Whole-stack test
+
+- `config-init` (one-shot, `prototype/init/seed.sh`) seeds
+  the empty volumes from `prototype/config/generated/` and
+  `prototype/keys/`, as a stand-in until the admin service
+  renders the initial configuration at start-up.
+- `stack-test` (profile `stacktest`,
+  `admin/Dockerfile.stacktest`) runs the ignored tests of
+  `admin/src/apply/exec/real_tests.rs` as uid/gid 9999,
+  against the running stack, through the Docker socket
+  and the two volumes:
+  `docker compose --profile stacktest run --rm stack-test`.
+- Results (4/4 pass): add a mailbox (~10 s); add a domain
+  (~16 s, including the dkim restart): the key is created
+  with mode 640, named in the key table, and a message
+  submitted by the new mailbox reaches the sink signed
+  `d=new.test; s=contingency`; remove that domain: its key
+  folder is deleted; remove a mailbox that has mail: its
+  folder is deleted, no pending deletions remain.
+- Unit tests: 182 pass, in parallel (12 repeated runs).
+  Two tests were flaky in parallel and are fixed:
+  `tests_progress::progress_shows_the_plan_steps` read the
+  global progress, which other tests wrote into; the
+  executor now publishes into a progress handle
+  (`Executor::with_progress`, the global one by default)
+  and each such test owns its own.
+  `disk_check_requires_enough_space` compared with `free + 1` while parallel
+  tests freed disk space; it now asks for `u64::MAX`.
+- Each apply now clears the steps and the failure of the
+  previous apply when it starts (`Progress::begin`); the
+  inconsistent marker is kept until a repair succeeds.
+  Before, a failure stayed in the progress for good.
+- Scenarios 07 and 20 updated for the volume layout (the
+  `recipient_access` map is baked into the mta image;
+  scenario 20 edits the tables through the admin
+  container). Scenario 20 passes. The rest of the suite
+  needs host `python3` and was not re-run here.
+- `compose.release.yaml` had `volumes` twice under `admin`
+  (invalid YAML for compose); merged, and the release stack
+  gets the same volume wiring and `config-init`.
+
 ## Next tickets
 
 - E4-03: password hashing and secret handling — **closed (all three parts done)**; the

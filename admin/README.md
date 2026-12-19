@@ -41,7 +41,7 @@ only, not a security boundary (see `docs/FINDINGS-E4.md`).
 | Variable | Default | Required | Meaning |
 |---|---|---|---|
 | `CONTINGENCY_INTERNAL_DOMAIN` | – | **yes** | Name of the internal mailbox domain L (install-time value, technical.md section 4.3). |
-| `CONTINGENCY_DATA_DIR` | `/data/config` | no | Data folder for the state files. |
+| `CONTINGENCY_DATA_DIR` | `/data/config` | no | Data folder for the state files and the rendered files (`generated/`); the `config` volume, which the other services mount at `/config`. |
 | `CONTINGENCY_KEYS_DIR` | `/data/dkim-keys` | no | Folder for the DKIM private keys. |
 | `CONTINGENCY_BIND` | `0.0.0.0:8080` | no | Listen address inside the container. |
 | `CONTINGENCY_PROJECT` | – | no | Compose project name. |

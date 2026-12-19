@@ -51,6 +51,7 @@ if [ -d "$target" ]; then
     rm -rf "$target"
     echo "deleted $target"
 else
-    echo "no such mailbox directory: $target" >&2
-    exit 1
+    # A mailbox that never received mail has no directory: there is nothing
+    # to delete, which is the outcome asked for (not a failure).
+    echo "no mailbox directory, nothing to delete: $target"
 fi

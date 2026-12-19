@@ -4,9 +4,20 @@
 TESTS_LIB_DIR="$(cd "$(dirname "$0")/../lib" && pwd)"
 . "$TESTS_LIB_DIR/mail.sh"
 
-# Empty the generated tables on the host (config volume is mounted at /config in the container).
-for f in relay_domains transport virtual_mailboxes recipient_bcc relay_recipients sender_login; do
-    : > "$REPO_ROOT/prototype/config/generated/postfix/$f"
+# The generated tables live in the shared config volume (mounted read-only at /config in
+# mta, read-write at /data/config in admin, technical.md section 6), so they are edited
+# through the admin container, as the user that owns them.
+POSTFIX_TABLES="relay_domains transport virtual_mailboxes recipient_bcc relay_recipients sender_login"
+GENERATED=/data/config/generated
+
+# Keep the live tables to put back afterwards.
+for f in $POSTFIX_TABLES; do
+    $COMPOSE exec -T admin cp "$GENERATED/postfix/$f" "/tmp/$f.bak" >/dev/null 2>&1
+done
+
+# Empty the generated tables.
+for f in $POSTFIX_TABLES; do
+    $COMPOSE exec -T admin sh -c ": > $GENERATED/postfix/$f" >/dev/null 2>&1
 done
 
 check1=0
@@ -17,14 +28,10 @@ sleep 12
 check2=0
 $COMPOSE exec -T mta postfix status >/dev/null 2>&1 && check2=1
 
-# Restore the golden files.
-cp "$REPO_ROOT/reference/generated/postfix/relay_domains" "$REPO_ROOT/prototype/config/generated/postfix/relay_domains"
-cp "$REPO_ROOT/reference/generated/postfix/transport" "$REPO_ROOT/prototype/config/generated/postfix/transport"
-cp "$REPO_ROOT/reference/generated/postfix/virtual_mailboxes" "$REPO_ROOT/prototype/config/generated/postfix/virtual_mailboxes"
-cp "$REPO_ROOT/reference/generated/postfix/recipient_bcc" "$REPO_ROOT/prototype/config/generated/postfix/recipient_bcc"
-cp "$REPO_ROOT/reference/generated/postfix/relay_recipients" "$REPO_ROOT/prototype/config/generated/postfix/relay_recipients"
-cp "$REPO_ROOT/reference/generated/postfix/sender_login" "$REPO_ROOT/prototype/config/generated/postfix/sender_login"
-cp "$REPO_ROOT/reference/generated/dovecot/users" "$REPO_ROOT/prototype/config/generated/dovecot/users"
+# Restore the live tables.
+for f in $POSTFIX_TABLES; do
+    $COMPOSE exec -T admin cp "/tmp/$f.bak" "$GENERATED/postfix/$f" >/dev/null 2>&1
+done
 # Use a full container restart, not reload: master reload is currently crash-prone in
 # this environment (master segfault on reload); a container restart is the operational
 # equivalent for picking up configuration changes.

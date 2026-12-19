@@ -10,15 +10,32 @@
 # CONTINGENCY_TAG set to the temporary build tag used for the test run.
 
 services:
-  admin:
-    image: ghcr.io/antervel/contingencia/admin:${CONTINGENCY_TAG:-latest}
+  # config-init (Epic 4, ticket E4-08): one-shot seed of the empty shared volumes
+  # (prototype/init/seed.sh), from the published dkim image (it has openssl).
+  config-init:
+    image: ghcr.io/antervel/contingencia/dkim:${CONTINGENCY_TAG:-latest}
+    entrypoint: ["/bin/sh", "/seed/seed.sh"]
     networks:
       - appliance
     volumes:
+      - ./prototype/init/seed.sh:/seed/seed.sh:ro
+      - ./prototype/config/generated:/seed/generated:ro
+      - ./prototype/keys:/seed/keys:ro
       - config:/data/config
       - dkim-keys:/data/dkim-keys
+    healthcheck:
+      disable: true
+    restart: "no"
+
+  admin:
+    image: ghcr.io/antervel/contingencia/admin:${CONTINGENCY_TAG:-latest}
+    depends_on:
+      config-init:
+        condition: service_completed_successfully
+    networks:
+      - appliance
     environment:
-      - CONTINGENCY_CONFIG_DIR=/data/config
+      - CONTINGENCY_DATA_DIR=/data/config
       - CONTINGENCY_KEYS_DIR=/data/dkim-keys
       - CONTINGENCY_INTERNAL_DOMAIN=${CONTINGENCY_INTERNAL_DOMAIN:-copies.invalid}
       - CONTINGENCY_BIND=0.0.0.0:8080
@@ -55,7 +72,7 @@ services:
       - "127.0.0.1:2525:25"
       - "127.0.0.1:5587:587"
     volumes:
-      - ./prototype/config:/config
+      - config:/config:ro
       - queue:/var/spool/postfix
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/25'"]
@@ -74,7 +91,7 @@ services:
     ports:
       - "127.0.0.1:1143:143"
     volumes:
-      - ./prototype/config:/config
+      - config:/config:ro
       - mail:/var/mail/vhosts
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/143'"]
@@ -106,8 +123,8 @@ services:
     dns:
       - 172.18.0.6
     volumes:
-      - ./prototype/config:/config
-      - ./prototype/keys:/keys:ro
+      - config:/config:ro
+      - dkim-keys:/keys:ro
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8892'"]
       interval: 10s

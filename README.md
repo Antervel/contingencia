@@ -14,7 +14,14 @@ A Docker Compose stack with three services on one private network:
 | `imap` | Mail delivery and mailbox server (Dovecot). Stores copies, serves IMAP/LMTP/SASL. | Dovecot (from `imap/Dockerfile`), config in `prototype/config/dovecot/` (ticket E1-03) |
 | `main` | Fake `main` SMTP sink (the real appliance) — Mailpit: accepts any recipient/sender, stores every message raw, web UI + REST API. | `axllent/mailpit` (E1-02) |
 
-The hand-written configuration lives in `prototype/config/` (mounted at `/config` in the `mta`, `imap` and `dkim` services). The generated tables (relay domains, transport, virtual mailboxes, BCC, relay recipients, sender login, Dovecot users, and the signer configuration) live under `prototype/config/generated/` (the same layout the admin service renders). The mail store and the delivery queue are persistent named volumes.
+The hand-written static configuration lives in `prototype/config/` and is baked into the images (`main.cf`, `master.cf` and `recipient_access` in `mta` at `/etc/postfix/`, `dovecot.conf` in `imap` at `/etc/dovecot/contingency/`, `rsyslog.conf` in `dkim`). The generated tables (relay domains, transport, virtual mailboxes, BCC, relay recipients, sender login, Dovecot users, and the signer configuration) are read from the shared `config` volume, mounted read-only at `/config` in `mta`, `imap` and `dkim` and read-write at `/data/config` in `admin`, which renders into it (`/config/generated/...`). The DKIM keys are read from the `dkim-keys` volume (`/keys` in `dkim`, `/data/dkim-keys` in `admin`). On first start the one-shot `config-init` service seeds both volumes from `prototype/config/generated/` and `prototype/keys/` (until the admin service renders the initial configuration itself). The mail store and the delivery queue are persistent named volumes.
+
+The whole-stack tests of the admin apply pipeline run against the running stack:
+
+```bash
+docker compose up -d --wait
+docker compose --profile stacktest run --rm stack-test
+```
 
 ## Start / stop
 
@@ -44,9 +51,10 @@ compose.yaml              prototype stack
 mta/                      Dockerfile and entrypoint for Postfix (E1-04)
 imap/                     Dockerfile and entrypoint for Dovecot (E1-03)
 prototype/
-  config/                 hand-written config files (main.cf, master.cf, dovecot.conf,
-                         rsyslog.conf), mounted at /config
-  config/generated/       the generated tables and files (layout of the admin render)
+  config/                 hand-written static config files (main.cf, master.cf, dovecot.conf,
+                         rsyslog.conf), baked into the images
+  config/generated/       seed of the generated tables and files (layout of the admin render)
+  init/seed.sh            first-start seed of the config and dkim-keys volumes (E4-08)
   tests/                  scenario scripts (E1-11)
 reference/                cleaned, commented golden files (E1-10)
 docs/                     findings and decisions (E1-12)

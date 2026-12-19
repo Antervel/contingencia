@@ -28,7 +28,8 @@ COPY admin/static/ /usr/local/share/admin/static/
 # through a supplementary group at run time (compose `group_add`); because the
 # socket is effectively root on the host, this is defense in depth only (see
 # docs/FINDINGS-E4.md and admin/README.md).
-RUN useradd --system --uid 9999 --user-group --home-dir /var/lib/admin --shell /bin/false admin \
+RUN groupadd --system --gid 9999 admin \
+    && useradd --system --uid 9999 --gid 9999 --home-dir /var/lib/admin --shell /bin/false admin \
     && mkdir -p /data/config /data/dkim-keys /var/lib/admin \
     && chown -R admin:admin /data /var/lib/admin
 

@@ -2,9 +2,12 @@
 // Key creation and deletion (ticket E4-08, part B).
 //
 // The keys volume: one folder per signing domain, with the
-// private key (`<domain>.pem`) and the public record
-// (`<domain>.txt`) (technical.md section 4.3). The private
-// key never appears in logs, progress, journal or the DNS
+// private key (`<domain>.key`) and the public record
+// (`<domain>.txt`). The private key name is the one the
+// generated key table points the signer at
+// (`/keys/<domain>/<domain>.key`, reference/generated/dkim/
+// keytable, technical.md section 4.3). The private key
+// never appears in logs, progress, journal or the DNS
 // text.
 
 use crate::apply::plan::StateSet;
@@ -32,12 +35,12 @@ pub fn key_dir(keys_dir: &Path, domain: &str) -> PathBuf {
 }
 
 /// The key file paths of a domain: the private key
-/// (`<domain>.pem`) and the public record
-/// (`<domain>.txt`).
+/// (`<domain>.key`, the file the key table names) and
+/// the public record (`<domain>.txt`).
 pub fn key_paths(keys_dir: &Path, domain: &str) -> (PathBuf, PathBuf) {
     let dir = key_dir(keys_dir, domain);
     (
-        dir.join(format!("{domain}.pem")),
+        dir.join(format!("{domain}.key")),
         dir.join(format!("{domain}.txt")),
     )
 }
@@ -50,6 +53,47 @@ pub fn key_present(keys_dir: &Path, domain: &str) -> bool {
     }
     let (pem, txt) = key_paths(keys_dir, domain);
     pem.exists() || txt.exists()
+}
+
+/// Where the signer sees the keys volume: it is mounted
+/// read-only at `/keys` in the dkim container, so the key
+/// table names `/keys/<domain>/<domain>.key`.
+pub const SIGNER_KEYS_MOUNT: &str = "/keys";
+
+/// The signing keys of a state, as read from the keys
+/// volume, for the renderer: one per enabled domain whose
+/// private key is present. The public key is taken from the
+/// domain's public record (`p=`); a key without a record
+/// still signs, with an empty public key.
+pub fn signing_keys(state: &StateSet, keys_dir: &Path) -> Vec<crate::render::DkimKey> {
+    state
+        .mail
+        .domains
+        .iter()
+        .filter(|d| d.enabled)
+        .filter_map(|d| {
+            let domain = &d.domain;
+            let (private_key, record) = key_paths(keys_dir, domain);
+            if !private_key.is_file() {
+                return None;
+            }
+            let public_key = fs::read_to_string(&record)
+                .ok()
+                .and_then(|txt| {
+                    let start = txt.find("p=")? + 2;
+                    let rest = &txt[start..];
+                    let end = rest.find(|c: char| c == ';' || c.is_whitespace());
+                    Some(rest[..end.unwrap_or(rest.len())].to_string())
+                })
+                .unwrap_or_default();
+            Some(crate::render::DkimKey {
+                domain: domain.clone(),
+                selector: state.settings.dkim_selector.clone(),
+                key_file: format!("{SIGNER_KEYS_MOUNT}/{domain}/{domain}.key"),
+                public_key,
+            })
+        })
+        .collect()
 }
 
 /// The domains of a state that have no key folder.
@@ -291,9 +335,9 @@ pub async fn create_key<C: DockerControl>(
     if let Err(e) = fs::create_dir_all(&dir) {
         return Err(format!("create key folder {domain}: {e}"));
     }
-    let tmp_pem = dir.join(format!(".{domain}.pem.tmp"));
+    let tmp_pem = dir.join(format!(".{domain}.key.tmp"));
     let tmp_record = dir.join(format!(".{domain}.txt.tmp"));
-    if let Err(e) = fs::write(&tmp_pem, &private_pem) {
+    if let Err(e) = write_private_key(&tmp_pem, &private_pem) {
         cleanup_key_tmp(&[&tmp_pem, &tmp_record]);
         remove_key_folder(&dir, folder_created);
         return Err(format!("write the private key of {domain}: {e}"));
@@ -323,6 +367,15 @@ pub async fn create_key<C: DockerControl>(
         return Err(format!("install the public record of {domain}: {e}"));
     }
     Ok(())
+}
+
+/// Write the private key readable by its owner and group
+/// only (mode 640): the signer reads it through the shared
+/// group of the keys volume (technical.md section 6).
+fn write_private_key(path: &Path, pem: &str) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::write(path, pem)?;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o640))
 }
 
 fn cleanup_key_tmp(paths: &[&Path]) {
@@ -417,7 +470,7 @@ mod tests {
     fn key_paths_and_presence() {
         let dir = temp_dir("keys-test-paths");
         let (pem, txt) = key_paths(&dir, "client.test");
-        assert_eq!(pem, dir.join("client.test").join("client.test.pem"));
+        assert_eq!(pem, dir.join("client.test").join("client.test.key"));
         assert_eq!(txt, dir.join("client.test").join("client.test.txt"));
         assert!(!key_present(&dir, "client.test"));
         fs::create_dir_all(pem.parent().unwrap()).unwrap();

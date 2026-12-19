@@ -243,7 +243,7 @@ impl DockerControl for FakeDockerControl {
     async fn restart(
         &mut self,
         service: Service,
-        _wait_healthy: bool,
+        wait_healthy: bool,
         _timeout: std::time::Duration,
     ) -> Result<(), crate::docker::error::ControlError> {
         use crate::docker::error::ControlError;
@@ -255,10 +255,14 @@ impl DockerControl for FakeDockerControl {
                 return Err(ControlError::ContainerNotRunning);
             }
         }
-        // A restart sets the state to Restarting (the fake does not
-        // model the wait).
-        if let Some(state) = self.service_states.get_mut(&service) {
-            *state = ServiceState::Restarting;
+        // A restart without the wait leaves the state at
+        // Restarting; a restart that waits for health returns
+        // with the service running again (the fake does not
+        // model the time).
+        if !wait_healthy {
+            if let Some(state) = self.service_states.get_mut(&service) {
+                *state = ServiceState::Restarting;
+            }
         }
         Ok(())
     }

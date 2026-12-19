@@ -8,7 +8,7 @@ reset_state
 # Block client (unauthenticated) mail to the internal mailbox delivery domain.
 # BCC-generated copies are added by the cleanup daemon and are not subject to
 # smtpd recipient checks, so the legitimate internal delivery path keeps working.
-$COMPOSE exec -T mta postconf -e 'smtpd_recipient_restrictions = check_recipient_access texthash:/config/postfix/recipient_access, permit_mynetworks, permit_sasl_authenticated, reject_unauth_destination' >/dev/null 2>&1
+$COMPOSE exec -T mta postconf -e 'smtpd_recipient_restrictions = check_recipient_access texthash:/etc/postfix/recipient_access, permit_mynetworks, permit_sasl_authenticated, reject_unauth_destination' >/dev/null 2>&1
 # postconf -e edits the config file only; the running smtpd needs a restart to pick them up
 # (postfix reload is currently crash-prone in this environment; a container restart is the
 # operational equivalent for picking up configuration changes).

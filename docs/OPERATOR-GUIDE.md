@@ -1,0 +1,291 @@
+# Contingency Mail Appliance: operator guide
+
+This guide is for the administrator of the appliance and, in its emergency
+chapters, for the installer or a technical person.
+
+## 1. What the appliance does
+
+1. While the client's main mail server (`main`) is down, the appliance accepts
+   mail for the client's domains.
+2. It keeps every message in a queue and delivers it to `main` when `main` is
+   back: no mail is lost.
+3. It keeps a readable copy of each message in the user's mailbox, read in
+   webmail.
+4. Users can send mail from webmail with their normal address; the appliance
+   signs it (DKIM).
+5. Everything is managed from this web interface.
+
+It does **not**: replace `main`, synchronise with `main` (mailboxes and
+passwords are its own), or filter spam or viruses.
+
+## 2. First start
+
+There are two ways to create the administrator; the installer chooses one.
+
+- **Setup code** (the default). At its first start the service prints a
+  one-time code to its log:
+
+  ```
+  docker compose logs admin | grep "setup code"
+  ```
+
+  Open the interface (`http://127.0.0.1:8080` on the appliance host in the
+  release stack) and you land on **First-run setup**. Enter the code and fill
+  in the form. Five wrong codes lock the page until the service is restarted
+  (`docker compose restart admin`, then read the new code from the log).
+- **Initial password file**. The installer puts the password in a file and
+  sets `CONTINGENCY_ADMIN_PASSWORD_FILE` (and `CONTINGENCY_PUBLIC_HOSTNAME`)
+  for the admin service. The administrator is created at start with default
+  settings, the setup page is never offered, and you go straight to **Log in**;
+  check the **Settings** page afterwards.
+
+The setup form:
+
+| Field | What to enter |
+|---|---|
+| Setup code | The code from the log. |
+| Administrator password (twice) | At least 10 characters. |
+| Public host name of the appliance | The name other mail servers see, for example `backup.example.com`. |
+| Address of the main mail server | The host name of `main`. A wrong address cannot be detected: queued mail would stay in the queue. |
+| DKIM selector | Default `backup`. It **must differ** from the selector `main` uses: look at the `DKIM-Signature` header of a message `main` sent, the value after `s=`. It is fixed once the first domain exists. |
+| Queue lifetime in days | Default 100: how long mail waits for `main` before it is returned to the sender. |
+| Recipient policy | **Accept mail for any address in a client domain** (recommended: no mail is lost for addresses not listed here) or **Accept mail only for listed mailboxes and catch-all domains**. |
+| Sending rate limit | Default 1 message per second, shared by all webmail users. |
+| Internal domain | Shown read-only: set at install time. |
+
+Press **Create the administrator and apply**. The page then says
+"The administrator was created and the configuration was applied and
+verified", with a link to **Log in**. If it says the configuration could not
+be applied, log in and press **Re-apply from the saved state** on the
+**Status** page.
+
+## 3. Adding a domain
+
+1. **Domains**, then **Add a domain**.
+2. Enter the name (for example `client.com`). Optionally tick the catch-all
+   and give its password (see section 6).
+3. **Continue**: the next page says what will happen ("A signing key will be
+   created for client.com. The mail server will accept mail for it...") and
+   which services reload. Press **Apply**.
+4. The result page says "Applied and verified" (or what failed; nothing is
+   then changed).
+
+Then, **in DNS** (the appliance cannot do this, and cannot check it): open the
+domain page; the **DNS records** section shows:
+
+- **DKIM record**: a TXT record named `<selector>._domainkey.<domain>`.
+  Publish the value exactly as shown; most providers split long values into
+  strings of at most 255 characters themselves.
+- **SPF**: **add** the appliance to the domain's existing SPF record (for
+  example `a:backup.example.com` before `-all` or `~all`). Never replace the
+  record.
+- **DMARC**: leave an existing DMARC record as it is.
+- **MX**: `main` keeps the lowest number (highest priority); the appliance gets
+  a higher number, so it only receives mail while `main` is down. Reverse DNS
+  of the appliance's address should name its public host name.
+
+How do I know it works? Send a message to an address of the domain while
+`main` is reachable: it is delivered to `main`; with a mailbox for that
+address, a copy appears in its webmail.
+
+## 4. Mailboxes
+
+**One at a time**: on the domain page, **manage the mailboxes**. The table
+lists the addresses (search and pages for large lists).
+
+- **Add a mailbox**: the name before `@domain`, and the password twice, or
+  tick **Generate a password**. **Continue**, then **Apply**.
+- **Change**: the new password twice, or **Generate one**.
+- **Delete**: tick the box stating that the stored mail is destroyed, then
+  **Delete**.
+
+**In bulk**: **Bulk edit** opens a text area. **Start from the current list**
+fills it with the current addresses and empty passwords. The list is the
+**whole set** of mailboxes of the domain: a mailbox that is not listed is
+deleted with its stored mail (the preview shows it first). There is one mode
+only: the list replaces the domain's mailboxes.
+
+Format, one mailbox per line: the name (or the full address), a comma, the
+password.
+
+```
+# a comment line
+anna,Anna-password-2026
+ben@client.com,Ben-password-2026
+carla,"pass, with ""quotes"" and a comma"
+dora,
+```
+
+- `carla`: a password with a comma, quotes or spaces at its ends goes in double
+  quotes; a quote inside is written twice.
+- `dora,` with nothing after the comma keeps dora's current password (a new
+  mailbox needs a password).
+- Lines starting with `#` and empty lines are ignored; at most 1000 mailboxes.
+- The catch-all mailbox is not part of the list.
+
+**Preview** checks the whole list first. A mistake is shown with its line, for
+example `Line 2: zoe@other.com belongs to other.com, not to client.com; a line
+for another domain is not allowed.` Nothing changes until the list is correct.
+The preview then shows how many mailboxes will be created, changed, deleted
+and left alone, lists the deletions ("These mailboxes and all their stored mail
+will be destroyed"), and never shows a password. With deletions, type their
+number, then press **Apply**. If the mailboxes changed meanwhile, the
+confirmation is refused ("please preview again").
+
+## 5. Passwords
+
+- At least 10 characters; any characters are accepted.
+- A generated password is shown **once**, on the result page, with "Copy it
+  now: it will not be shown again". It is never stored in readable form.
+- Passwords cannot be read back, only set again.
+- The administrator's password is changed on **Settings** (the current password
+  is needed); every other session is then ended.
+
+## 6. The catch-all
+
+A domain's catch-all copies mail for addresses that have **no mailbox** into
+one catch-all mailbox (`_catchall@domain`, read in webmail with its own
+password). Addresses with their own mailbox are not also copied there.
+
+On the domain page: **Turn the catch-all on** (its password twice), **Change
+the catch-all password**, or **Turn the catch-all off**, which deletes the
+catch-all mailbox and its stored mail.
+
+## 7. Deleting
+
+- A **mailbox**: its stored mail is destroyed; from then on mail for the address
+  is only relayed to `main` (or goes to the catch-all if it is on).
+- A **domain** (**Delete this domain**, then type its name): all its mailboxes
+  and their mail, the catch-all mailbox, and its signing key are destroyed.
+  Remove its DKIM record from DNS afterwards.
+
+Neither can be undone. A domain cannot be renamed: add the new one, create the
+mailboxes, then delete the old one.
+
+## 8. Settings
+
+| Setting | Effect of a wrong value |
+|---|---|
+| Public host name | Other servers may distrust the appliance. |
+| Address of the main mail server | Queued mail is never delivered (the checks cannot see it). |
+| Queue lifetime | Too short: mail is returned to senders while `main` is still down. |
+| Recipient policy | "Listed only" refuses mail for unlisted addresses. |
+| Sending rate limit | Too low: webmail users wait to send. |
+| DKIM selector | Fixed once a domain exists (a new one would invalidate every published record). |
+| Internal domain | Never changeable: it is part of every mailbox's internal name; a change is a manual migration. |
+
+**Save and apply** shows the planned change and applies it. If the settings
+changed since the page was opened, the save is refused: reload the page.
+
+## 9. The status page
+
+Read from the top: the **Conditions** (or "No problems found" with the time of
+the check), then the components, the queue, the actions, the recent logs, the
+last applies and the appliance facts. A banner on every page points here when a
+condition needs attention.
+
+| Condition | What to do |
+|---|---|
+| The system is inconsistent: a rollback failed | **Re-apply from the saved state**. |
+| The state file is invalid | Correct the file (section 11), then **Re-apply**. |
+| The live configuration differs from the saved state | **Re-apply from the saved state**. |
+| The signing key of a domain is missing | On the domain page, **Create a new key**, then publish the new DKIM record. |
+| Keys with no domain | Never deleted automatically; delete them by hand if not needed (section 11). |
+| Mail data of mailboxes that do not exist | Never deleted automatically (section 11). |
+| Mailbox deletions are not finished | **Re-apply**. |
+| The container system cannot be reached / a component is not running | Check Docker on the host; start the component (`docker compose up -d`). |
+| A change is being applied now | Wait. |
+
+**Flush the queue** when `main` is back: it asks the mail server to deliver now;
+nothing is deleted. **Check now** re-checks without changing anything. There
+are no restart buttons on purpose.
+
+## 10. When a change fails
+
+- "Failed, rolled back and verified": **nothing changed**; the reason is shown.
+- "Failed and rollback failed": the system needs a repair: **Re-apply from the
+  saved state** on the Status page.
+- An unexpected error shows an **error code**. Send it to support with the last
+  lines of the journal (section 11).
+
+## 11. Emergency procedures (technical person)
+
+The state lives in the config volume, mounted in the admin container at
+`/data/config`:
+
+- `settings.toml`, `mail.toml`: the source of truth, plain text.
+- `journal`: the last applies (format in `docs/JOURNAL.md`):
+  `docker compose exec admin tail -n 40 /data/config/journal`.
+- `generated/`: files rendered from the state (rebuilt by re-apply; do not edit).
+
+Hand-edit the state: copy `mail.toml` out, edit it, check it, copy it back, and
+press **Re-apply** (or restart the admin service, which reconciles at start):
+
+```
+docker compose cp admin:/data/config/mail.toml ./mail.toml
+# edit mail.toml
+docker compose cp ./mail.toml admin:/data/config/mail.toml
+```
+
+An invalid file is refused with the list of problems on the Status page and
+nothing is changed; the mail services keep running.
+
+Lost administrator password:
+
+```
+printf '%s\n' 'New-admin-password-1' | docker compose exec -T admin admin set-admin-password
+```
+
+The queue: `docker compose exec mta postqueue -p`.
+
+Orphaned mail data (listed on the Status page): delete one mailbox folder
+deliberately with the fixed helper:
+`docker compose exec imap delete-mailbox <domain> <name>`.
+An orphaned key folder: `docker compose exec admin rm -r /data/dkim-keys/<domain>`
+(only if the domain will never come back: its DNS record no longer matches).
+
+Restart a component (there is no button): `docker compose restart <service>`.
+
+## 12. Backups and restore
+
+Back up the **config volume** (state, journal) and the **keys volume** (the
+signing keys): together they define the appliance. The **mail volume** holds
+the stored copies; the **queue volume** holds mail waiting for `main`. The
+generated files need no backup.
+
+Restore onto a clean machine: create the volumes, copy the backups in, start
+the stack; the admin service reconciles at start.
+
+## 13. Upgrading admin
+
+Set the new pinned image version (`CONTINGENCY_TAG` in the release stack), then
+`docker compose -f compose.release.yaml pull admin && docker compose -f
+compose.release.yaml up -d admin`. The state, keys and mail are preserved;
+sessions are lost (log in again). Afterwards check the Status page: "No
+problems found".
+
+## 14. Security notes
+
+- Choose a strong administrator password; nobody else needs it.
+- The interface is plain HTTP and must stay on the internal network (the release
+  stack publishes it on 127.0.0.1 only).
+- The admin service controls the other containers through the Docker socket: it
+  is the most powerful part of the appliance. Only the people who administer the
+  appliance should reach it.
+
+## 15. Troubleshooting
+
+| Symptom | Likely cause | What to check |
+|---|---|---|
+| Cannot log in | Wrong password, or the throttle after failed logins | Wait (at most 30 s, or 5 minutes after many failures from the same address); reset the password (section 11). |
+| Setup code lost | | `docker compose restart admin`, then read the new code in the log. |
+| A domain was added but mail does not arrive | The MX records were not changed | DNS (a human matter). |
+| Sent mail fails DKIM at the receiver | The DKIM record is not published or differs | The domain page's record against DNS. |
+| Mail waits in the queue | `main` is down or its address is wrong | Settings; **Flush the queue** once `main` is back. |
+| A condition stays on the Status page | | The table in section 9. |
+
+---
+
+Version 0.1.0 of the admin service; commands checked against the prototype
+stack on 2026-12-19. Not yet followed by a person who did not write it (E4-16,
+step 2).

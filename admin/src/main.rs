@@ -135,6 +135,24 @@ async fn reconcile_at_start(config: Config) {
     }
 }
 
+/// Set the administrator's password from standard input (one line), with
+/// the same rules and the same safe write as the settings page.
+fn set_admin_password(config: &Config) -> Result<()> {
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line)?;
+    let password = secrets::Secret::new(line.trim_end_matches(['\n', '\r']).to_string());
+    secrets::validate_password(password.as_password()).map_err(|e| anyhow::anyhow!(e))?;
+    let path = PathBuf::from(&config.data_dir).join("settings.toml");
+    let mut settings = state::Settings::read(&path).map_err(|e| anyhow::anyhow!("{e}"))?;
+    settings.admin_password_hash =
+        secrets::hash_admin_password(password.as_password()).map_err(|e| anyhow::anyhow!("{e}"))?;
+    settings
+        .write_file(&path)
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+    println!("The administrator's password was set.");
+    Ok(())
+}
+
 /// The mail services (mta, imap, dkim) are running and healthy.
 async fn services_ready(control: &mut RealDockerControl) -> bool {
     use crate::docker::interface::DockerControl;
@@ -195,6 +213,13 @@ async fn shutdown_on_signal() {
 #[tokio::main]
 async fn main() -> Result<()> {
     let config = Config::from_env()?;
+
+    // `admin set-admin-password`: set the administrator's password from
+    // standard input (a lost password; the operator guide). Every session is
+    // lost anyway when the service restarts.
+    if env::args().nth(1).as_deref() == Some("set-admin-password") {
+        return set_admin_password(&config);
+    }
 
     // Logging: plain readable line format on standard output (ticket E4-01).
     // No code may log a password, a hash, a key or a request body.

@@ -287,6 +287,52 @@ mod tests {
         assert_eq!(command.args(&[]), vec!["postmap", "-q", "alice", "/tmp/x"]);
     }
 
+    /// No known command runs a shell: every program is a fixed binary or
+    /// a fixed helper, and user values are separate arguments (ticket
+    /// E4-15, step 6).
+    #[test]
+    fn no_known_command_uses_a_shell() {
+        for command in KnownCommand::all() {
+            let program = command.program();
+            assert!(
+                !matches!(
+                    program,
+                    "sh" | "bash" | "dash" | "/bin/sh" | "/bin/bash" | "env"
+                ),
+                "{command:?} runs {program}"
+            );
+            assert!(!program.contains(' '), "{command:?}: {program}");
+        }
+    }
+
+    /// The Docker API is used only by the control layer (ticket E4-15,
+    /// step 6): no other source file names the Docker library.
+    #[test]
+    fn only_the_control_layer_talks_to_docker() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut offenders = Vec::new();
+        let mut pending = vec![src.clone()];
+        while let Some(dir) = pending.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    pending.push(path);
+                } else if path.extension().is_some_and(|e| e == "rs")
+                    && !path.starts_with(src.join("docker"))
+                {
+                    let content = std::fs::read_to_string(&path).unwrap();
+                    if content.contains("bollard") {
+                        offenders.push(path.display().to_string());
+                    }
+                }
+            }
+        }
+        assert!(
+            offenders.is_empty(),
+            "Docker used outside docker/: {offenders:?}"
+        );
+    }
+
     /// The exact command lines of the commands the verification relies
     /// on (the login test once ran `doveadm <user>`, a usage error,
     /// because its fixed arguments were missing; the fake did not see it).

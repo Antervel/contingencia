@@ -183,7 +183,7 @@ pub async fn save(
             format!("{summary} {result}."),
             StatusCode::INTERNAL_SERVER_ERROR,
         ),
-        Ok(Done::Reconciled(_)) => fail(
+        Ok(_) => fail(
             "Unexpected result.".to_string(),
             StatusCode::INTERNAL_SERVER_ERROR,
         ),

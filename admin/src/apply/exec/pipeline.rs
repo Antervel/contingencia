@@ -489,9 +489,12 @@ impl Executor {
         #[cfg(test)]
         self.apply_file_breaks();
 
-        // The time before the reloads: a reload of the mail server must
-        // leave its line in the log after it (seconds, inclusive).
-        let reload_since = journal::unix_now() as i64;
+        // The reload lines of the mail server's log before the reloads, in a
+        // fixed window: at the verify step the same window must hold more.
+        let reload_since = journal::unix_now() as i64 - crate::apply::verify::RELOAD_WINDOW;
+        let reloads_before = crate::apply::verify::count_mta_reloads(control, reload_since)
+            .await
+            .unwrap_or(usize::MAX);
         // 6. Reload, then restart, the services in plan order.
         for step in &job.plan.steps {
             let Action::Reload(service) = step.action else {
@@ -551,7 +554,8 @@ impl Executor {
             .any(|s| matches!(s.action, Action::Reload(Service::Mta)));
         if mta_reloaded {
             if let Err(reason) =
-                crate::apply::verify::verify_mta_reloaded(control, reload_since).await
+                crate::apply::verify::verify_mta_reloaded(control, reload_since, reloads_before)
+                    .await
             {
                 return self.fail(control, &job, "verify".to_string(), reason).await;
             }

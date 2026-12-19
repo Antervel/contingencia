@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}Status{% endblock %}
+{% block content %}
+<div id="status-body" hx-get="/status" hx-trigger="every 5s" hx-select="#status-body" hx-swap="outerHTML">
+<h1>Status</h1>
+<h2>Conditions</h2>
+{% if conditions.is_empty() %}
+<div class="message ok" role="status"><span class="label">Done:</span>No problems found
+(checked {{ checked_at }}, UTC).</div>
+{% else %}
+{% for c in conditions %}
+<div class="message error" role="alert"><span class="label">Attention:</span>{{ c.title }}
+{{ c.action }}</div>
+{% endfor %}
+{% endif %}
+
+<h2>Components</h2>
+{% if reachable %}
+<table class="data">
+<thead><tr><th>Component</th><th>Running</th><th>Healthy</th><th>Started (UTC)</th><th>Restarts</th><th>Version</th></tr></thead>
+<tbody>
+{% for c in components %}
+<tr><td>{{ c.name }}</td>
+<td>{% if c.running %}Yes{% else %}<strong>No</strong>{% endif %}</td>
+<td>{% if c.healthy %}Yes{% else %}<strong>No</strong>{% endif %}</td>
+<td>{{ c.started }}</td><td>{{ c.restarts }}</td><td class="code">{{ c.version }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% else %}
+<p>The container system cannot be reached. What is known from the saved state and the journal is
+shown below.</p>
+{% endif %}
+
+<h2>Queue</h2>
+<p>{{ queue_text }}</p>
+
+<h2>Actions</h2>
+<form class="panel" method="post" action="/status/reapply">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<p>Re-create the configuration files from the saved state, reload the services and verify. Keys
+and stored mail are never touched. This is the repair for every condition above.</p>
+<button type="submit">Re-apply from the saved state</button>
+</form>
+<form class="panel" method="post" action="/status/flush">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<p>Ask the mail server to try to deliver every waiting message now (useful when the main server
+is back). Nothing is deleted.</p>
+<button type="submit" class="secondary">Flush the queue</button>
+</form>
+<form method="post" action="/status/check">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<button type="submit" class="secondary">Check now</button>
+</form>
+
+<h2>Recent logs</h2>
+<p><a href="/status/logs?service=mta">Mail server</a> ·
+<a href="/status/logs?service=imap">Mailbox server</a> ·
+<a href="/status/logs?service=dkim">Signer</a></p>
+
+<h2>Last applies</h2>
+{% if applies.is_empty() %}
+<p>No change was applied yet.</p>
+{% else %}
+<table class="data">
+<thead><tr><th>Time (UTC)</th><th>What</th><th>Result</th></tr></thead>
+<tbody>
+{% for a in applies %}
+<tr><td>{{ a.time }}</td><td>{{ a.what }}</td><td>{{ a.result }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% endif %}
+
+<h2>Appliance</h2>
+<table class="data">
+{% for (name, value) in facts %}
+<tr><th>{{ name }}</th><td>{{ value }}</td></tr>
+{% endfor %}
+</table>
+</div>
+{% endblock %}

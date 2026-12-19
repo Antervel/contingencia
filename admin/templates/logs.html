@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Log of {{ service }}{% endblock %}
+{% block content %}
+<h1>Recent log of {{ service }}</h1>
+<p><a href="/status">Back to the status</a> · newest lines at the bottom.</p>
+<textarea class="code" readonly rows="30" aria-label="Log of {{ service }}">{{ text }}</textarea>
+{% endblock %}

@@ -18,6 +18,7 @@ pub mod runner;
 pub mod session;
 pub mod settings;
 pub mod setup;
+pub mod statuspage;
 pub mod throttle;
 
 use askama::Template;
@@ -111,6 +112,11 @@ pub struct AppState {
         std::sync::Mutex<std::collections::HashMap<String, (String, crate::secrets::Secret)>>,
     /// Bulk previews waiting for their confirmation, by one-time token.
     pub previews: std::sync::Mutex<std::collections::HashMap<String, mailboxes::Preview>>,
+    /// The status the background work publishes (the process-wide one; a
+    /// private one in tests).
+    pub status: crate::status::Handle,
+    /// The last snapshot of the containers, shared by every status page.
+    pub status_cache: tokio::sync::Mutex<Option<(Instant, Result<statuspage::Snapshot, String>)>>,
     /// The name of the internal domain L (set at install time).
     pub internal_domain: String,
     /// Runs the apply pipeline (the real containers, or the fake in tests).
@@ -158,6 +164,11 @@ impl AppState {
             pending: std::sync::Mutex::new(std::collections::HashMap::new()),
             reveal: std::sync::Mutex::new(std::collections::HashMap::new()),
             previews: std::sync::Mutex::new(std::collections::HashMap::new()),
+            status_cache: tokio::sync::Mutex::new(None),
+            #[cfg(not(test))]
+            status: crate::status::global(),
+            #[cfg(test)]
+            status: Arc::new(tokio::sync::Mutex::new(crate::status::Status::default())),
             internal_domain,
             runner,
             setup: std::sync::Mutex::new(setup),
@@ -257,6 +268,12 @@ pub const ROUTES: &[RouteSpec] = &[
     route("GET", "/mailboxes/bulk", Group::Protected),
     route("POST", "/mailboxes/bulk", Group::Protected),
     route("POST", "/mailboxes/bulk/confirm", Group::Protected),
+    route("GET", "/status", Group::Protected),
+    route("GET", "/status/banner", Group::Protected),
+    route("GET", "/status/logs", Group::Protected),
+    route("POST", "/status/flush", Group::Protected),
+    route("POST", "/status/reapply", Group::Protected),
+    route("POST", "/status/check", Group::Protected),
 ];
 
 /// The handler of a route of the table.
@@ -300,6 +317,12 @@ fn handler(spec: &RouteSpec) -> MethodRouter<Shared> {
             on(filter, mailboxes::bulk_preview).layer(DefaultBodyLimit::max(BULK_BODY_LIMIT))
         }
         ("POST", "/mailboxes/bulk/confirm") => on(filter, mailboxes::bulk_confirm),
+        ("GET", "/status") => on(filter, statuspage::show),
+        ("GET", "/status/banner") => on(filter, statuspage::banner),
+        ("GET", "/status/logs") => on(filter, statuspage::logs),
+        ("POST", "/status/flush") => on(filter, statuspage::flush),
+        ("POST", "/status/reapply") => on(filter, statuspage::reapply),
+        ("POST", "/status/check") => on(filter, statuspage::check),
         #[cfg(test)]
         ("GET", "/test/fail") => on(filter, tests::fail),
         #[cfg(test)]

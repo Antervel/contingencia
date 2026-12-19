@@ -222,6 +222,7 @@ pub async fn submit(State(state): State<Shared>, request: Request) -> Response {
         Ok(Done::Reconciled(report)) if report.consistent() => (true, report.summary()),
         Ok(Done::Reconciled(report)) => (false, report.summary()),
         Ok(Done::Applied(result)) => (result.is_applied_and_verified(), result.to_string()),
+        Ok(_) => (false, "unexpected result".to_string()),
         Err(e) => (false, e),
     };
     super::page(

@@ -1838,6 +1838,62 @@ volumes:
   for the result instead), and the domain names in addresses are plain
   (validated names only, every value HTML-escaped).
 
+## E4-13: Mailboxes pages and bulk edit with preview
+
+### 1. Single mailboxes
+
+- `admin/src/web/mailboxes.rs`: a domain's mailboxes (addresses only, the
+  catch-all apart), search, pages of 100. Add and change a password go
+  through the confirmation with the plan summary; the verification tests the
+  new password by login and the result shows the coverage.
+- A password the service generated is kept with the pending change, moved
+  to a one-time slot of the session on success, and shown once on the
+  result page ("Copy it now: it will not be shown again"); a refresh does
+  not show it again, and it is never in the journal (tested).
+- Delete needs the box stating the effect (stored mail destroyed; mail for
+  the address only relayed to `main`, or to the catch-all if on).
+
+### 2. Bulk edit (decided format, `admin/src/web/bulk.rs`)
+
+- One mailbox per line: the local part or the full address, a comma, the
+  password. `#` lines and blank lines are ignored. A full address of another
+  domain is an error. A blank password keeps the current one, and is an
+  error for a new mailbox. The password field follows the quoting of
+  comma-separated files: unquoted, outer spaces are removed; in double
+  quotes it is exact, with `""` for a quote (tested with a comma, quotes,
+  outer spaces and Cyrillic). The list is the whole set: an unlisted mailbox
+  is deleted. The catch-all's reserved name is an error that says where it
+  is managed.
+- Limits: 1000 mailboxes, 512 KiB of text; the bulk route accepts a body of
+  1.5 MiB (urlencoded), every other route 64 KiB.
+- Every problem is reported at once with its line (bad quoting, invalid
+  name, another domain, duplicate including case, password rules, a new
+  mailbox without a password, too many lines); the text is shown back.
+- The preview: counts and lists (create, change, delete, unchanged), the
+  deletions marked with "These mailboxes and all their stored mail will be
+  destroyed", the plan summary and an estimated time; no password.
+- Between the preview and the confirmation the parsed list stays in memory
+  under a random one-time token bound to the session and the state version,
+  for 10 minutes; a new preview of the session replaces it; a used, expired
+  or foreign token is refused; the store is empty after use (tested).
+- Confirm: with deletions, the number of deletions must be typed; the state
+  version must be the preview's ("the mailboxes changed since the preview;
+  please preview again"); the apply is one pipeline run, and its counts are
+  checked against the preview's before it runs (a mismatch is logged and
+  refused).
+
+### 3. Tests (`web::bulk::tests`, `web::tests`)
+
+- Parser: format, quoting, all problems with lines, too many lines, the
+  difference.
+- Pages: generated password once, change and delete (delete refused without
+  the box), bulk errors with lines, preview without password, typed count,
+  store erased, applied set and quoted password working, stale and foreign
+  previews refused.
+- Not yet done: the 1000-line bulk on the real stack with its timing, and
+  hashing in the background with progress (the hashing runs in the request,
+  about 5 ms per password).
+
 ## Next tickets
 
 - E4-03: password hashing and secret handling — **closed (all three parts done)**; the

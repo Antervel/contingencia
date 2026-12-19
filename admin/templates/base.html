@@ -30,6 +30,9 @@
 {% endif %}
 </header>
 <main id="content">
+{% if signed_in %}
+<div hx-get="/status/banner" hx-trigger="load, every 30s" hx-swap="innerHTML"></div>
+{% endif %}
 {% for m in messages %}
 <div class="message {{ m.kind }}" role="status"><span class="label">{{ m.label }}</span>{{ m.text }}</div>
 {% endfor %}

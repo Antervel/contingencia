@@ -306,3 +306,38 @@ pub struct BulkPreviewPage {
     pub summary: String,
     pub seconds: usize,
 }
+
+#[derive(Template)]
+#[template(path = "status.html")]
+pub struct StatusPage {
+    pub signed_in: bool,
+    pub csrf: String,
+    pub messages: Vec<Message>,
+    pub version: &'static str,
+    pub conditions: Vec<super::statuspage::Condition>,
+    pub checked_at: String,
+    pub components: Vec<super::statuspage::Component>,
+    /// The container system answered.
+    pub reachable: bool,
+    pub queue_text: String,
+    pub applies: Vec<super::statuspage::ApplyView>,
+    pub facts: Vec<(String, String)>,
+}
+
+/// The banner of every page (a fragment, no layout).
+#[derive(Template)]
+#[template(path = "banner.html")]
+pub struct BannerFragment {
+    pub count: usize,
+}
+
+#[derive(Template)]
+#[template(path = "logs.html")]
+pub struct LogsPage {
+    pub signed_in: bool,
+    pub csrf: String,
+    pub messages: Vec<Message>,
+    pub version: &'static str,
+    pub service: String,
+    pub text: String,
+}

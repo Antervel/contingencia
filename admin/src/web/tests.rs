@@ -1527,3 +1527,118 @@ async fn seed_mailboxes(app: &Router, cookies: &str, token: &str) {
         "{result}"
     );
 }
+
+// ---- the status page (ticket E4-14) -----------------------------------------
+
+#[tokio::test]
+async fn status_shows_the_components_the_queue_and_the_facts() {
+    let (app, _, _, cookies, _) = configured("status-page").await;
+    let page = text(send(&app, get("/status", &cookies)).await).await;
+    for expected in [
+        "mta",
+        "imap",
+        "dkim",
+        "webmail",
+        "No message is waiting",
+        "Queue lifetime",
+        "100 days",
+    ] {
+        assert!(page.contains(expected), "missing {expected}");
+    }
+    assert!(page.contains("Re-apply from the saved state"));
+    assert!(!page.contains("/restart"), "no restart buttons in v1");
+}
+
+#[tokio::test]
+async fn reapply_flush_and_check_run_and_are_journaled() {
+    let (app, state, _, cookies, token) = configured("status-actions").await;
+    let reapplied = text(
+        send(
+            &app,
+            post("/status/reapply", &cookies, &format!("csrf={token}")),
+        )
+        .await,
+    )
+    .await;
+    assert!(
+        reapplied.contains("Re-applied from the saved state"),
+        "{reapplied}"
+    );
+    let flushed = text(
+        send(
+            &app,
+            post("/status/flush", &cookies, &format!("csrf={token}")),
+        )
+        .await,
+    )
+    .await;
+    assert!(flushed.contains("The queue was flushed"), "{flushed}");
+    let checked = text(
+        send(
+            &app,
+            post("/status/check", &cookies, &format!("csrf={token}")),
+        )
+        .await,
+    )
+    .await;
+    assert!(checked.contains("No drift found."), "{checked}");
+    let journal = std::fs::read_to_string(state.data_dir.join("journal")).unwrap();
+    assert!(journal.contains("queue flush"));
+}
+
+/// A condition appears while it lasts and disappears when it is resolved.
+#[tokio::test]
+async fn pending_deletions_and_drift_appear_and_disappear() {
+    let (app, state, _, cookies, token) = configured("status-conditions").await;
+    let pending = crate::apply::delete::pending_file_path(&state.data_dir);
+    std::fs::write(&pending, "third.test:zoe\n").unwrap();
+    let page = text(send(&app, get("/status", &cookies)).await).await;
+    assert!(page.contains("mailbox deletions are not finished"));
+    std::fs::remove_file(&pending).unwrap();
+    let page = text(send(&app, get("/status", &cookies)).await).await;
+    assert!(!page.contains("mailbox deletions are not finished"));
+
+    std::fs::write(
+        state.data_dir.join("generated/postfix/transport"),
+        "hand edit\n",
+    )
+    .unwrap();
+    let checked = text(
+        send(
+            &app,
+            post("/status/check", &cookies, &format!("csrf={token}")),
+        )
+        .await,
+    )
+    .await;
+    assert!(
+        checked.contains("differs from the saved state") || checked.contains("Drift found"),
+        "{checked}"
+    );
+    let banner = text(send(&app, get("/status/banner", &cookies)).await).await;
+    assert!(banner.contains("need attention"));
+    send(
+        &app,
+        post("/status/reapply", &cookies, &format!("csrf={token}")),
+    )
+    .await;
+    let checked = text(
+        send(
+            &app,
+            post("/status/check", &cookies, &format!("csrf={token}")),
+        )
+        .await,
+    )
+    .await;
+    assert!(checked.contains("No drift found."), "{checked}");
+}
+
+/// The page loads when the container system cannot be reached.
+#[tokio::test]
+async fn status_without_the_container_system() {
+    let (app, _) = app("status-unreachable", true);
+    let id = log_in(&app).await;
+    let response = send(&app, get("/status", &format!("{SESSION_COOKIE}={id}"))).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(text(response).await.contains("cannot be reached"));
+}

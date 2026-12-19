@@ -582,10 +582,42 @@ async fn stack_child_apply() {
     let Ok(name) = std::env::var("CONTINGENCY_CHILD_CHANGE") else {
         return;
     };
-    let (old, new) = change(&name);
+    // The exact states the parent expects (a new mailbox's password hash
+    // has a random salt, so building them again here would differ).
+    let _ = name;
+    let (old, new) = (read_shared("old"), read_shared("new"));
     let mut control = connect().await;
     let result = executor().apply(&mut control, old, new).await;
     println!("child apply: {result}");
+}
+
+/// The folder through which the parent gives the child its states.
+const SHARED_STATES: &str = "/tmp/kill-test-states";
+
+/// Give the child the old and the new state of a change.
+fn share_states(old: &StateSet, new: &StateSet) {
+    fs::create_dir_all(SHARED_STATES).unwrap();
+    for (name, state) in [("old", old), ("new", new)] {
+        let dir = Path::new(SHARED_STATES);
+        fs::write(
+            dir.join(format!("{name}-settings.toml")),
+            state.settings.to_canonical(),
+        )
+        .unwrap();
+        fs::write(
+            dir.join(format!("{name}-mail.toml")),
+            state.mail.to_canonical(),
+        )
+        .unwrap();
+    }
+}
+
+fn read_shared(name: &str) -> StateSet {
+    let dir = Path::new(SHARED_STATES);
+    StateSet {
+        settings: Settings::read(&dir.join(format!("{name}-settings.toml"))).unwrap(),
+        mail: Mail::read(&dir.join(format!("{name}-mail.toml"))).unwrap(),
+    }
 }
 
 /// Start the child apply.
@@ -667,6 +699,7 @@ async fn stack_kill_matrix() {
     let mut control = connect().await;
     for name in ["add-mailbox", "add-domain", "remove-domain"] {
         let (old, new) = change(name);
+        share_states(&old, &new);
         reset_stack(&mut control, &old).await;
         let status = spawn_child(name, None).wait().unwrap();
         assert!(status.success(), "{name}: the clean child apply failed");
@@ -709,7 +742,8 @@ async fn stack_random_kills() {
     // How long a clean apply of each change takes.
     let mut durations = Vec::new();
     for name in names {
-        let (old, _) = change(name);
+        let (old, new) = change(name);
+        share_states(&old, &new);
         reset_stack(&mut control, &old).await;
         let start = Instant::now();
         assert!(spawn_child(name, None).wait().unwrap().success());
@@ -719,6 +753,7 @@ async fn stack_random_kills() {
     for i in 0..iterations {
         let n = i % names.len();
         let (old, new) = change(names[n]);
+        share_states(&old, &new);
         reset_stack(&mut control, &old).await;
         let keys_before = long_lived_keys();
         let delay = rand::thread_rng().gen_range(0..=durations[n].as_millis() as u64);

@@ -2,5 +2,73 @@
 {% block title %}First-run setup{% endblock %}
 {% block content %}
 <h1>First-run setup</h1>
-<p>No administrator exists yet. The setup of the appliance is completed on this page.</p>
+{% if locked %}
+<div class="message error" role="alert"><span class="label">Error:</span>The setup code was wrong too
+many times. The page is locked until the service restarts.</div>
+{% else %}
+<p>No administrator exists yet. Complete this form to create the administrator and the
+settings of the appliance. Each value can be changed later on the Settings page, except
+where it says otherwise.</p>
+<form class="panel" method="post" action="/setup">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="field">
+<label for="code">Setup code</label>
+<input id="code" name="code" type="text" autocomplete="off" required>
+<div class="hint">Printed once in the service log when it started
+(<span class="code">docker compose logs admin</span>). It proves you have access to the host.</div>
+</div>
+<div class="field">
+<label for="password">Administrator password</label>
+<input id="password" name="password" type="password" autocomplete="new-password" minlength="{{ min_password }}" required>
+<div class="hint">At least {{ min_password }} characters.</div>
+</div>
+<div class="field">
+<label for="password2">Administrator password again</label>
+<input id="password2" name="password2" type="password" autocomplete="new-password" required>
+</div>
+<div class="field">
+<label for="public_hostname">Public host name of the appliance</label>
+<input id="public_hostname" name="public_hostname" type="text" value="{{ values.public_hostname }}" required>
+<div class="hint">The name other mail servers see, for example backup.example.com.</div>
+</div>
+<div class="field">
+<label for="main">Address of the main mail server</label>
+<input id="main" name="main" type="text" value="{{ values.main }}" required>
+<div class="hint">Queued mail is delivered there when it returns. A wrong address cannot be
+detected by the checks: queued mail would simply stay in the queue.</div>
+</div>
+<div class="field">
+<label for="dkim_selector">DKIM selector</label>
+<input id="dkim_selector" name="dkim_selector" type="text" value="{{ values.dkim_selector }}" required>
+<div class="hint">Must not be the selector the main server already uses (look at the
+DKIM-Signature header of a message it sent: the value after s=). It is fixed once the first
+domain is added.</div>
+</div>
+<div class="field">
+<label for="queue_lifetime_days">Queue lifetime in days</label>
+<input id="queue_lifetime_days" name="queue_lifetime_days" type="number" min="1" value="{{ values.queue_lifetime_days }}" required>
+<div class="hint">How long mail waits for the main server before it is returned to the sender.</div>
+</div>
+<fieldset class="field">
+<legend>Recipient policy</legend>
+<label><input type="radio" name="recipient_policy" value="any" {% if values.accept_any_recipient %}checked{% endif %}>
+Accept mail for any address in a client domain (recommended: no mail is lost for addresses
+not listed here)</label>
+<label><input type="radio" name="recipient_policy" value="listed" {% if !values.accept_any_recipient %}checked{% endif %}>
+Accept mail only for listed mailboxes and catch-all domains</label>
+</fieldset>
+<div class="field">
+<label for="submission_rate_limit">Sending rate limit (messages per second)</label>
+<input id="submission_rate_limit" name="submission_rate_limit" type="number" min="1" value="{{ values.submission_rate_limit }}" required>
+<div class="hint">Shared by all webmail users.</div>
+</div>
+<div class="field">
+<span class="label">Internal domain (read-only)</span>
+<p class="code">{{ internal_domain }}</p>
+<div class="hint">Set at install time. It is part of every mailbox's internal name; changing
+it needs a manual migration described in the operator guide.</div>
+</div>
+<button type="submit">Create the administrator and apply</button>
+</form>
+{% endif %}
 {% endblock %}

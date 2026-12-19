@@ -212,10 +212,46 @@ async fn main() -> Result<()> {
         "admin service starting"
     );
 
+    // The initial administrator from a secret file (ticket E4-11): the
+    // setup page is then never offered.
+    if let Ok(file) = env::var("CONTINGENCY_ADMIN_PASSWORD_FILE") {
+        let hostname = env::var("CONTINGENCY_PUBLIC_HOSTNAME")
+            .unwrap_or_else(|_| "backup.example.invalid".to_string());
+        match web::setup::create_admin_from_file(
+            &PathBuf::from(&config.data_dir),
+            &config.internal_domain,
+            &PathBuf::from(file),
+            &hostname,
+        ) {
+            Ok(true) => info!("the administrator was created from the initial password file"),
+            Ok(false) => {}
+            Err(e) => return Err(anyhow::anyhow!(e)),
+        }
+    }
+
     tokio::spawn(reconcile_at_start(config.clone()));
     tokio::spawn(drift_checks(config.clone()));
 
-    let state = web::AppState::new(web::WebConfig::default(), PathBuf::from(&config.data_dir));
+    let state = web::AppState::build(
+        web::WebConfig::default(),
+        PathBuf::from(&config.data_dir),
+        PathBuf::from(&config.keys_dir),
+        config.internal_domain.clone(),
+        web::runner::real(
+            PathBuf::from(&config.data_dir),
+            PathBuf::from(&config.keys_dir),
+        ),
+    );
+    // The one-time setup code, printed once (ticket E4-11): the proof that
+    // whoever completes the setup page has access to the host.
+    if let Some(code) = state
+        .setup
+        .lock()
+        .ok()
+        .and_then(|g| g.code().map(str::to_string))
+    {
+        info!("setup code: {code} (needed once on the setup page)");
+    }
     let app = web::router(state);
 
     let listener = tokio::net::TcpListener::bind(&config.bind).await?;

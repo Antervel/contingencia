@@ -1,0 +1,7 @@
+# Postfix settings of the appliance (ticket E4-11), applied with postconf by the
+# apply-settings helper of the mta image at start and before each reload.
+
+myhostname = backup.client.test
+maximal_queue_lifetime = 100d
+bounce_queue_lifetime = 100d
+submission/inet/smtpd_client_message_rate_limit = 1

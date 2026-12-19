@@ -20,6 +20,12 @@ pub async fn acquire(timeout: Duration) -> Option<MutexGuard<'static, ()>> {
     }
 }
 
+/// Whether an apply holds the lock now (the pages say so instead of
+/// queueing a change silently, ticket E4-11).
+pub fn busy() -> bool {
+    lock().try_lock().is_err()
+}
+
 /// The timeout for the global lock (ticket E4-07, step 2:
 /// wait for a limited time and then refuse with a clear
 /// message).

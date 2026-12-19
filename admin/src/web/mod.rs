@@ -10,8 +10,12 @@
 // security headers; every request is limited in size, time and number, and
 // logged without its body, cookies, tokens or query values.
 
+pub mod domains;
 pub mod pages;
+pub mod runner;
 pub mod session;
+pub mod settings;
+pub mod setup;
 pub mod throttle;
 
 use askama::Template;
@@ -22,7 +26,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{on, MethodFilter, MethodRouter};
 use axum::{Extension, Router};
-use pages::{ErrorPage, HomePage, LoginPage, SetupPage, VERSION};
+use pages::{ErrorPage, HomePage, LoginPage, VERSION};
 use session::{random_token, Sessions, SESSION_COOKIE};
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
@@ -92,19 +96,71 @@ pub struct AppState {
     pub sessions: Sessions,
     pub throttle: Throttle,
     connections: Arc<Semaphore>,
+    /// The keys volume (the key status of each domain).
+    pub keys_dir: PathBuf,
+    /// Changes waiting for their confirmation, by session (ticket E4-12): the
+    /// new state and the passwords stay on the server, never in a page.
+    pub pending: std::sync::Mutex<std::collections::HashMap<String, domains::Pending>>,
+    /// The name of the internal domain L (set at install time).
+    pub internal_domain: String,
+    /// Runs the apply pipeline (the real containers, or the fake in tests).
+    pub runner: runner::Runner,
+    /// The one-time setup code (ticket E4-11), while no administrator exists.
+    pub setup: std::sync::Mutex<setup::SetupGuard>,
+    /// Tests set this instead of holding the process-wide apply lock.
+    #[cfg(test)]
+    pub test_busy: std::sync::atomic::AtomicBool,
 }
 
 pub type Shared = Arc<AppState>;
 
 impl AppState {
+    /// A state with no way to reach the containers (tests of the web layer
+    /// alone).
     pub fn new(config: WebConfig, data_dir: PathBuf) -> Shared {
+        let unreachable: runner::Runner =
+            Arc::new(|_| Box::pin(async { Err("no containers in this test".to_string()) }));
+        let keys_dir = data_dir.join("keys");
+        Self::build(
+            config,
+            data_dir,
+            keys_dir,
+            "copies.invalid".to_string(),
+            unreachable,
+        )
+    }
+
+    pub fn build(
+        config: WebConfig,
+        data_dir: PathBuf,
+        keys_dir: PathBuf,
+        internal_domain: String,
+        runner: runner::Runner,
+    ) -> Shared {
+        let setup = setup::SetupGuard::new(data_dir.join("settings.toml").exists());
         Arc::new(Self {
             sessions: Sessions::new(config.session_absolute, config.session_idle),
             throttle: Throttle::new(config.throttle.clone()),
             connections: Arc::new(Semaphore::new(config.max_concurrent)),
             config,
             data_dir,
+            keys_dir,
+            pending: std::sync::Mutex::new(std::collections::HashMap::new()),
+            internal_domain,
+            runner,
+            setup: std::sync::Mutex::new(setup),
+            #[cfg(test)]
+            test_busy: std::sync::atomic::AtomicBool::new(false),
         })
+    }
+
+    /// An apply is running now (the pages say so instead of queueing a
+    /// change silently).
+    pub fn pipeline_busy(&self) -> bool {
+        #[cfg(test)]
+        return self.test_busy.load(std::sync::atomic::Ordering::SeqCst);
+        #[cfg(not(test))]
+        crate::apply::exec::lock::busy()
     }
 
     /// The administrator exists once the setup wrote the settings file.
@@ -165,8 +221,23 @@ pub const ROUTES: &[RouteSpec] = &[
     route("GET", "/login", Group::Public),
     route("POST", "/login", Group::Public),
     route("GET", "/setup", Group::Public),
+    route("POST", "/setup", Group::Public),
     route("GET", "/", Group::Protected),
     route("POST", "/logout", Group::Protected),
+    route("GET", "/settings", Group::Protected),
+    route("POST", "/settings", Group::Protected),
+    route("POST", "/settings/password", Group::Protected),
+    route("GET", "/domains", Group::Protected),
+    route("GET", "/domains/view", Group::Protected),
+    route("GET", "/domains/new", Group::Protected),
+    route("POST", "/domains/new", Group::Protected),
+    route("POST", "/domains/enable", Group::Protected),
+    route("POST", "/domains/catch-all", Group::Protected),
+    route("GET", "/domains/delete", Group::Protected),
+    route("POST", "/domains/delete", Group::Protected),
+    route("POST", "/domains/new-key", Group::Protected),
+    route("POST", "/confirm", Group::Protected),
+    route("GET", "/result", Group::Protected),
 ];
 
 /// The handler of a route of the table.
@@ -182,9 +253,24 @@ fn handler(spec: &RouteSpec) -> MethodRouter<Shared> {
         ("GET", "/static/htmx.min.js") => on(filter, htmx),
         ("GET", "/login") => on(filter, login_page),
         ("POST", "/login") => on(filter, login),
-        ("GET", "/setup") => on(filter, setup_page),
+        ("GET", "/setup") => on(filter, setup::page),
+        ("POST", "/setup") => on(filter, setup::submit),
         ("GET", "/") => on(filter, home),
         ("POST", "/logout") => on(filter, logout),
+        ("GET", "/settings") => on(filter, settings::show),
+        ("POST", "/settings") => on(filter, settings::save),
+        ("POST", "/settings/password") => on(filter, settings::change_password),
+        ("GET", "/domains") => on(filter, domains::list),
+        ("GET", "/domains/view") => on(filter, domains::view),
+        ("GET", "/domains/new") => on(filter, domains::new_form),
+        ("POST", "/domains/new") => on(filter, domains::new_submit),
+        ("POST", "/domains/enable") => on(filter, domains::enable),
+        ("POST", "/domains/catch-all") => on(filter, domains::catch_all),
+        ("GET", "/domains/delete") => on(filter, domains::delete_page),
+        ("POST", "/domains/delete") => on(filter, domains::delete),
+        ("POST", "/domains/new-key") => on(filter, domains::new_key),
+        ("POST", "/confirm") => on(filter, domains::confirmed),
+        ("GET", "/result") => on(filter, domains::result),
         #[cfg(test)]
         ("GET", "/test/fail") => on(filter, tests::fail),
         #[cfg(test)]
@@ -397,9 +483,7 @@ async fn login(
     }
     // Constant-time check (E4-03); with no administrator, a dummy hash
     // answers in the same time.
-    let hash = state
-        .admin_hash()
-        .unwrap_or_else(crate::secrets::admin_dummy_hash);
+    let hash = crate::secrets::admin_hash_or_dummy(state.admin_hash());
     let secret = crate::secrets::Secret::new(form.password);
     if !crate::secrets::verify_admin_password(secret.as_password(), &hash) {
         state.throttle.failure(address);
@@ -418,18 +502,6 @@ async fn login(
         state.cookie(PRE_COOKIE, "", "/", Some(0)),
     );
     response
-}
-
-async fn setup_page() -> Response {
-    page(
-        StatusCode::OK,
-        SetupPage {
-            signed_in: false,
-            csrf: String::new(),
-            messages: Vec::new(),
-            version: VERSION,
-        },
-    )
 }
 
 // ---- Protected handlers ---------------------------------------------------

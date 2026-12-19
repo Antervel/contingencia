@@ -1,0 +1,42 @@
+#!/bin/sh
+# apply-settings (Epic 4, ticket E4-11): apply the appliance settings that the
+# admin service renders into /config/generated/postfix/settings.cf to the
+# Postfix configuration of this container, with postconf.
+#
+# Run at container start (before Postfix starts, so a recreated container gets
+# the settings back) and by the admin service before each reload ("reload"
+# argument: apply, then postfix reload).
+#
+# Only the parameters listed below are accepted; any other line is refused, so
+# the file cannot change anything else in the mail server.
+#   <parameter> = <value>                 -> postconf -e
+#   <service>/<type>/<parameter> = <value> -> postconf -P
+set -eu
+
+file=/config/generated/postfix/settings.cf
+
+if [ -f "$file" ]; then
+    while IFS= read -r line; do
+        case "$line" in
+            ""|"#"*) continue ;;
+        esac
+        name=${line%% = *}
+        value=${line#* = }
+        case "$name" in
+            myhostname|maximal_queue_lifetime|bounce_queue_lifetime)
+                postconf -e "$name = $value"
+                ;;
+            submission/inet/smtpd_client_message_rate_limit)
+                postconf -P "$name=$value"
+                ;;
+            *)
+                echo "apply-settings: refused line for $name" >&2
+                exit 2
+                ;;
+        esac
+    done < "$file"
+fi
+
+if [ "${1:-}" = "reload" ]; then
+    exec postfix reload
+fi

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Result{% endblock %}
+{% block content %}
+<h1>Result</h1>
+{% if !result.is_empty() %}
+{% if ok %}
+<div class="message ok" role="status"><span class="label">Done:</span>{{ result }}</div>
+{% else if repair %}
+<div class="message error" role="alert"><span class="label">Error:</span>{{ result }}. The system
+needs a repair: see the <a href="/status">Status page</a>.</div>
+{% else %}
+<div class="message error" role="alert"><span class="label">Error:</span>{{ result }}. Nothing
+was changed.</div>
+{% endif %}
+{% endif %}
+<p><a href="/domains">Back to the domains</a></p>
+{% endblock %}

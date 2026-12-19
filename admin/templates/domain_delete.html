@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Delete {{ name }}{% endblock %}
+{% block content %}
+<h1>Delete {{ name }}</h1>
+<div class="confirm">
+<p>Deleting this domain destroys, for good:</p>
+<ul>
+<li>{{ mailboxes }} mailbox(es) and all the mail stored in them;</li>
+{% if catch_all %}<li>the catch-all mailbox and the mail stored in it;</li>{% endif %}
+<li>the signing key of the domain. Remove its DKIM record from DNS afterwards.</li>
+</ul>
+<form method="post" action="/domains/delete">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="name" value="{{ name }}">
+<div class="field">
+<label for="typed">Type the domain name to confirm</label>
+<input id="typed" name="typed" type="text" autocomplete="off" required>
+</div>
+<button type="submit" class="danger">Delete the domain</button>
+</form>
+</div>
+<p><a href="/domains/view?name={{ name }}">Keep the domain</a></p>
+{% endblock %}

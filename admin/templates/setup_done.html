@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Setup{% endblock %}
+{% block content %}
+<h1>Setup</h1>
+{% if ok %}
+<div class="message ok" role="status"><span class="label">Done:</span>The administrator was
+created and the configuration was applied and verified.</div>
+<p><a href="/login">Log in</a></p>
+{% else %}
+<div class="message error" role="alert"><span class="label">Error:</span>The administrator was
+created, but the configuration could not be applied.</div>
+<div class="progress"><p class="code">{{ detail }}</p></div>
+<p><a href="/login">Log in</a> and use Re-apply on the Status page to try again.</p>
+{% endif %}
+{% endblock %}

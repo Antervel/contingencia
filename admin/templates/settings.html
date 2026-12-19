@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+{% if busy %}
+<div class="message error" role="status"><span class="label">Busy:</span>A change is being applied
+now. Saving waits until it ends.</div>
+{% endif %}
+<form class="panel" method="post" action="/settings">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="state_version" value="{{ state_version }}">
+<div class="field">
+<label for="public_hostname">Public host name of the appliance</label>
+<input id="public_hostname" name="public_hostname" type="text" value="{{ settings.public_hostname }}" required>
+<div class="hint">The name other mail servers see when they talk to the appliance.</div>
+</div>
+<div class="field">
+<label for="main">Address of the main mail server</label>
+<input id="main" name="main" type="text" value="{{ settings.main }}" required>
+<div class="hint">Queued mail is delivered there when it returns. The checks cannot detect a
+wrong address: queued mail would simply stay in the queue.</div>
+</div>
+<div class="field">
+<label for="queue_lifetime_days">Queue lifetime in days</label>
+<input id="queue_lifetime_days" name="queue_lifetime_days" type="number" min="1" value="{{ settings.queue_lifetime_days }}" required>
+<div class="hint">How long mail waits for the main server before it is returned to the sender.</div>
+</div>
+<fieldset class="field">
+<legend>Recipient policy</legend>
+<label><input type="radio" name="recipient_policy" value="any" {% if settings.accept_any_recipient %}checked{% endif %}>
+Accept mail for any address in a client domain</label>
+<label><input type="radio" name="recipient_policy" value="listed" {% if !settings.accept_any_recipient %}checked{% endif %}>
+Accept mail only for listed mailboxes and catch-all domains (mail for other addresses is
+refused, so it is not lost silently, but it is not kept either)</label>
+</fieldset>
+<div class="field">
+<label for="submission_rate_limit">Sending rate limit (messages per second)</label>
+<input id="submission_rate_limit" name="submission_rate_limit" type="number" min="1" value="{{ settings.submission_rate_limit }}" required>
+<div class="hint">Shared by all webmail users.</div>
+</div>
+<div class="field">
+{% if selector_fixed %}
+<span class="label">DKIM selector (fixed)</span>
+<p class="code">{{ settings.dkim_selector }}</p>
+<div class="hint">Fixed once a domain exists: a new selector would invalidate every DNS record
+already published.</div>
+{% else %}
+<label for="dkim_selector">DKIM selector</label>
+<input id="dkim_selector" name="dkim_selector" type="text" value="{{ settings.dkim_selector }}" required>
+<div class="hint">Must not be the selector the main server uses. Fixed once the first domain is added.</div>
+{% endif %}
+</div>
+<div class="field">
+<span class="label">Internal domain (read-only)</span>
+<p class="code">{{ settings.l_name }}</p>
+<div class="hint">Part of every mailbox's internal name; changing it needs a manual migration
+described in the operator guide.</div>
+</div>
+<button type="submit">Save and apply</button>
+</form>
+
+<h2>Administrator password</h2>
+<form class="panel" method="post" action="/settings/password">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="field">
+<label for="current">Current password</label>
+<input id="current" name="current" type="password" autocomplete="current-password" required>
+</div>
+<div class="field">
+<label for="password">New password</label>
+<input id="password" name="password" type="password" autocomplete="new-password" required>
+</div>
+<div class="field">
+<label for="password2">New password again</label>
+<input id="password2" name="password2" type="password" autocomplete="new-password" required>
+</div>
+<button type="submit">Change the password</button>
+<div class="hint">Every other session is ended.</div>
+</form>
+{% endblock %}

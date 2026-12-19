@@ -39,6 +39,9 @@ fn data_dir(name: &str, admin: bool) -> PathBuf {
         let mut settings = crate::apply::plan::testutil::base_settings();
         settings.admin_password_hash = crate::secrets::hash_admin_password(ADMIN_PASSWORD).unwrap();
         settings.write_file(&dir.join("settings.toml")).unwrap();
+        crate::state::Mail::default()
+            .write_file(&dir.join("mail.toml"), &settings)
+            .unwrap();
     }
     dir
 }
@@ -195,8 +198,16 @@ async fn routes_guard_every_route_with_and_without_a_session() {
         .into_iter()
         .filter(|s| s.group == Group::Protected && s.method == "GET" && s.path != "/test/fail")
     {
+        // With a session the guard lets every protected page through (a
+        // page that needs a parameter may then answer 400 or 404).
         let response = send(&app, get(spec.path, &cookies)).await;
-        assert_eq!(response.status(), StatusCode::OK, "GET {}", spec.path);
+        assert!(
+            response.status() != StatusCode::FORBIDDEN
+                && !location(&response).starts_with("/login"),
+            "GET {} refused a valid session: {}",
+            spec.path,
+            response.status()
+        );
     }
 }
 
@@ -519,4 +530,659 @@ async fn the_request_log_holds_no_secret() {
     ] {
         crate::secrets::assert_no_sentinel(&[&log], secret);
     }
+}
+
+// ---- first-run setup (ticket E4-11, part A) --------------------------------
+
+/// An app with no administrator whose runner drives the fake control layer
+/// over its own config volume.
+type FakeHandle = Arc<tokio::sync::Mutex<crate::docker::fake::FakeDockerControl>>;
+
+fn setup_app(name: &str) -> (Router, Shared) {
+    let (app, state, _) = setup_app_with_control(name);
+    (app, state)
+}
+
+fn setup_app_with_control(name: &str) -> (Router, Shared, FakeHandle) {
+    let dir = data_dir(name, false);
+    let keys = dir.join("keys");
+    let mut control = crate::docker::fake::FakeDockerControl::new();
+    control.use_live_volume(&dir);
+    let control = Arc::new(tokio::sync::Mutex::new(control));
+    let runner = runner::fake(dir.clone(), keys.clone(), control.clone());
+    let config = WebConfig {
+        // The reconcile may wait for the apply lock other tests hold.
+        request_timeout: Duration::from_secs(120),
+        ..quick_config()
+    };
+    let state = AppState::build(config, dir, keys, "copies.invalid".to_string(), runner);
+    (router_with(state.clone(), &test_routes()), state, control)
+}
+
+fn setup_body(pre: &str, code: &str) -> String {
+    format!(
+        "csrf={pre}&code={code}&password=setup-password-1&password2=setup-password-1\
+         &public_hostname=backup.example.test&main=main&dkim_selector=backup\
+         &queue_lifetime_days=100&recipient_policy=any&submission_rate_limit=1"
+    )
+}
+
+async fn post_setup(app: &Router, code: &str) -> Response {
+    let form = send(app, get("/setup", "")).await;
+    let pre = set_cookie(&form, PRE_COOKIE).unwrap();
+    send(
+        app,
+        post(
+            "/setup",
+            &format!("{PRE_COOKIE}={pre}"),
+            &setup_body(&pre, code),
+        ),
+    )
+    .await
+}
+
+/// A9 (setup part): without the code no administrator can be created;
+/// with it, once; then the code stops working and the page is gone.
+#[tokio::test]
+async fn setup_needs_the_code_works_once_and_disappears() {
+    let (app, state) = setup_app("setup-once");
+    let code = state.setup.lock().unwrap().code().unwrap().to_string();
+    let wrong = post_setup(&app, "WRONGCODE234").await;
+    assert_eq!(wrong.status(), StatusCode::UNAUTHORIZED);
+    assert!(!state.admin_exists());
+
+    let done = post_setup(&app, &code).await;
+    let status = done.status();
+    let body = text(done).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body.contains("applied and verified"), "{body}");
+    assert!(state.admin_exists());
+    assert!(
+        state.setup.lock().unwrap().code().is_none(),
+        "the code is spent"
+    );
+
+    // The page is gone, and the code cannot replace the administrator.
+    assert_eq!(
+        send(&app, get("/setup", "")).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    let again = send(&app, post("/setup", "", &setup_body("x", &code))).await;
+    assert_eq!(again.status(), StatusCode::NOT_FOUND);
+    // The administrator can log in with the setup password.
+    let form = send(&app, get("/login", "")).await;
+    let pre = set_cookie(&form, PRE_COOKIE).unwrap();
+    let login = send(
+        &app,
+        post(
+            "/login",
+            &format!("{PRE_COOKIE}={pre}"),
+            &format!("csrf={pre}&password=setup-password-1"),
+        ),
+    )
+    .await;
+    assert_eq!(login.status(), StatusCode::SEE_OTHER);
+    // The live files are the render of the new (empty) state.
+    let settings = crate::state::Settings::read(&state.data_dir.join("settings.toml")).unwrap();
+    assert_eq!(
+        settings.l_name, "copies.invalid",
+        "L comes from the install"
+    );
+    assert!(state
+        .data_dir
+        .join("generated/postfix/settings.cf")
+        .exists());
+}
+
+#[tokio::test]
+async fn wrong_setup_codes_lock_the_page() {
+    let (app, state) = setup_app("setup-lock");
+    let code = state.setup.lock().unwrap().code().unwrap().to_string();
+    for _ in 0..setup::SETUP_ATTEMPTS {
+        post_setup(&app, "WRONGCODE234").await;
+    }
+    let locked = post_setup(&app, &code).await;
+    assert_eq!(locked.status(), StatusCode::FORBIDDEN);
+    assert!(!state.admin_exists());
+}
+
+#[tokio::test]
+async fn setup_rejects_bad_values_and_keeps_the_code() {
+    let (app, state) = setup_app("setup-bad");
+    let code = state.setup.lock().unwrap().code().unwrap().to_string();
+    let form = send(&app, get("/setup", "")).await;
+    let pre = set_cookie(&form, PRE_COOKIE).unwrap();
+    let body =
+        setup_body(&pre, &code).replace("password2=setup-password-1", "password2=other-password-9");
+    let response = send(&app, post("/setup", &format!("{PRE_COOKIE}={pre}"), &body)).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(text(response).await.contains("not the same"));
+    assert!(!state.admin_exists());
+    assert_eq!(post_setup(&app, &code).await.status(), StatusCode::OK);
+}
+
+#[test]
+fn the_initial_password_file_creates_the_administrator() {
+    let dir = data_dir("setup-file", false);
+    let file = dir.join("initial-password");
+    std::fs::write(&file, "file-password-1\n").unwrap();
+    assert!(
+        setup::create_admin_from_file(&dir, "copies.invalid", &file, "backup.example.test")
+            .unwrap()
+    );
+    let settings = crate::state::Settings::read(&dir.join("settings.toml")).unwrap();
+    assert!(crate::secrets::verify_admin_password(
+        "file-password-1",
+        &settings.admin_password_hash
+    ));
+    // An existing administrator is never replaced.
+    std::fs::write(&file, "other-password-2").unwrap();
+    assert!(
+        !setup::create_admin_from_file(&dir, "copies.invalid", &file, "x.example.test").unwrap()
+    );
+    // With the administrator in place, no setup page is offered.
+    let state = AppState::new(quick_config(), dir);
+    assert!(state.setup.lock().unwrap().code().is_none());
+}
+
+// ---- the settings page (ticket E4-11, part B) ------------------------------
+
+/// A set-up appliance with a signed-in administrator: the app, the state,
+/// the fake control, the session cookie and the session token.
+async fn configured(name: &str) -> (Router, Shared, FakeHandle, String, String) {
+    let (app, state, control) = setup_app_with_control(name);
+    let code = state.setup.lock().unwrap().code().unwrap().to_string();
+    assert_eq!(post_setup(&app, &code).await.status(), StatusCode::OK);
+    let form = send(&app, get("/login", "")).await;
+    let pre = set_cookie(&form, PRE_COOKIE).unwrap();
+    let login = send(
+        &app,
+        post(
+            "/login",
+            &format!("{PRE_COOKIE}={pre}"),
+            &format!("csrf={pre}&password=setup-password-1"),
+        ),
+    )
+    .await;
+    let id = set_cookie(&login, SESSION_COOKIE).unwrap();
+    let token = token_of(&state, &id);
+    (app, state, control, format!("{SESSION_COOKIE}={id}"), token)
+}
+
+/// The version field of the settings form.
+async fn state_version(app: &Router, cookies: &str) -> String {
+    let body = text(send(app, get("/settings", cookies)).await).await;
+    let at = body.find("name=\"state_version\" value=\"").unwrap() + 28;
+    body[at..at + 16].to_string()
+}
+
+fn settings_body(token: &str, version: &str, lifetime: &str) -> String {
+    format!(
+        "csrf={token}&state_version={version}&public_hostname=backup.example.test&main=main\
+         &queue_lifetime_days={lifetime}&recipient_policy=any&submission_rate_limit=1\
+         &dkim_selector=backup"
+    )
+}
+
+fn live_setting(state: &AppState, name: &str) -> String {
+    let content =
+        std::fs::read_to_string(state.data_dir.join("generated/postfix/settings.cf")).unwrap();
+    content
+        .lines()
+        .find_map(|l| l.strip_prefix(&format!("{name} = ")))
+        .unwrap()
+        .to_string()
+}
+
+#[tokio::test]
+async fn settings_change_is_applied_and_visible_in_the_live_files() {
+    let (app, state, control, cookies, token) = configured("settings-change").await;
+    let version = state_version(&app, &cookies).await;
+    let response = send(
+        &app,
+        post(
+            "/settings",
+            &cookies,
+            &settings_body(&token, &version, "50"),
+        ),
+    )
+    .await;
+    let status = response.status();
+    let body = text(response).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body.contains("Applied and verified"), "{body}");
+    assert_eq!(live_setting(&state, "maximal_queue_lifetime"), "50d");
+    // The fake mail server applied it at the reload (apply-settings).
+    let live = control.lock().await.live.clone().unwrap();
+    assert_eq!(live.postfix_settings["maximal_queue_lifetime"], "50d");
+
+    // The same values again: nothing to do.
+    let version = state_version(&app, &cookies).await;
+    let same = text(
+        send(
+            &app,
+            post(
+                "/settings",
+                &cookies,
+                &settings_body(&token, &version, "50"),
+            ),
+        )
+        .await,
+    )
+    .await;
+    assert!(same.contains("Nothing changed."));
+}
+
+#[tokio::test]
+async fn a_stale_form_and_read_only_fields_are_refused() {
+    let (app, state, _, cookies, token) = configured("settings-refused").await;
+    let stale = send(
+        &app,
+        post(
+            "/settings",
+            &cookies,
+            &settings_body(&token, "0000000000000000", "50"),
+        ),
+    )
+    .await;
+    assert_eq!(stale.status(), StatusCode::CONFLICT);
+    assert!(text(stale)
+        .await
+        .contains("changed since you opened this page"));
+
+    let version = state_version(&app, &cookies).await;
+    let crafted = format!(
+        "{}&l_name=other.invalid",
+        settings_body(&token, &version, "50")
+    );
+    let response = send(&app, post("/settings", &cookies, &crafted)).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let settings = crate::state::Settings::read(&state.data_dir.join("settings.toml")).unwrap();
+    assert_eq!(settings.l_name, "copies.invalid");
+    assert_eq!(settings.queue_lifetime_days, 100, "nothing was saved");
+}
+
+#[tokio::test]
+async fn the_selector_is_fixed_once_a_domain_exists() {
+    let (app, state, _, cookies, token) = configured("settings-selector").await;
+    let settings = crate::state::Settings::read(&state.data_dir.join("settings.toml")).unwrap();
+    let mut mail = crate::state::Mail::read(&state.data_dir.join("mail.toml")).unwrap();
+    mail.domains.push(crate::state::Domain {
+        domain: "client.test".to_string(),
+        enabled: true,
+        catch_all: false,
+        mailboxes: Vec::new(),
+    });
+    mail.write_file(&state.data_dir.join("mail.toml"), &settings)
+        .unwrap();
+    let version = state_version(&app, &cookies).await;
+    let body = settings_body(&token, &version, "100")
+        .replace("dkim_selector=backup", "dkim_selector=other");
+    let response = send(&app, post("/settings", &cookies, &body)).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(text(response).await.contains("fixed once a domain exists"));
+}
+
+/// A failing apply (injected) is rolled back: the page shows the error and
+/// the original values stay.
+#[tokio::test]
+async fn a_failing_settings_apply_rolls_back() {
+    let (app, state, control, cookies, token) = configured("settings-fail").await;
+    {
+        let mut fake = control.lock().await;
+        // The setup already reloaded: count the calls from here.
+        fake.calls.clear();
+        fake.set_failure_injection(crate::docker::fake::FailureInjection::FirstOfCommand(
+            crate::docker::known_commands::KnownCommand::Reload,
+        ));
+    }
+    let version = state_version(&app, &cookies).await;
+    let response = send(
+        &app,
+        post(
+            "/settings",
+            &cookies,
+            &settings_body(&token, &version, "60"),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let body = text(response).await;
+    assert!(body.contains("rolled back"), "{body}");
+    assert!(
+        body.contains("value=\"100\""),
+        "the original value is shown"
+    );
+    assert_eq!(live_setting(&state, "maximal_queue_lifetime"), "100d");
+}
+
+#[tokio::test]
+async fn changing_the_password_ends_the_other_sessions() {
+    let (app, state, _, cookies, token) = configured("settings-password").await;
+    let form = send(&app, get("/login", "")).await;
+    let pre = set_cookie(&form, PRE_COOKIE).unwrap();
+    let other = send(
+        &app,
+        post(
+            "/login",
+            &format!("{PRE_COOKIE}={pre}"),
+            &format!("csrf={pre}&password=setup-password-1"),
+        ),
+    )
+    .await;
+    let other = format!(
+        "{SESSION_COOKIE}={}",
+        set_cookie(&other, SESSION_COOKIE).unwrap()
+    );
+
+    let wrong = send(
+        &app,
+        post(
+            "/settings/password",
+            &cookies,
+            &format!("csrf={token}&current=wrong-password-1&password=new-password-12&password2=new-password-12"),
+        ),
+    )
+    .await;
+    assert_eq!(wrong.status(), StatusCode::UNAUTHORIZED);
+
+    let ok = send(
+        &app,
+        post(
+            "/settings/password",
+            &cookies,
+            &format!("csrf={token}&current=setup-password-1&password=new-password-12&password2=new-password-12"),
+        ),
+    )
+    .await;
+    assert_eq!(ok.status(), StatusCode::OK);
+    assert!(
+        location(&send(&app, get("/", &other)).await).starts_with("/login"),
+        "the other session survived"
+    );
+    assert_eq!(
+        send(&app, get("/", &cookies)).await.status(),
+        StatusCode::OK,
+        "this session ends too"
+    );
+    let settings = crate::state::Settings::read(&state.data_dir.join("settings.toml")).unwrap();
+    assert!(crate::secrets::verify_admin_password(
+        "new-password-12",
+        &settings.admin_password_hash
+    ));
+}
+
+/// While an apply runs, saving says so and does not queue the change.
+#[tokio::test]
+async fn a_save_while_an_apply_runs_is_refused_with_a_message() {
+    let (app, state, _, cookies, token) = configured("settings-busy").await;
+    let version = state_version(&app, &cookies).await;
+    state
+        .test_busy
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let response = send(
+        &app,
+        post(
+            "/settings",
+            &cookies,
+            &settings_body(&token, &version, "70"),
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert!(text(response)
+        .await
+        .contains("Another change is being applied"));
+    assert_eq!(live_setting(&state, "maximal_queue_lifetime"), "100d");
+}
+
+// ---- the domains pages (ticket E4-12) ---------------------------------------
+
+/// Make the fake key generator answer with the fixture key pair.
+async fn script_key_generator(control: &FakeHandle) {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/apply/keys/testdata");
+    let key = std::fs::read_to_string(dir.join("fixture-private.key")).unwrap();
+    let record = std::fs::read_to_string(dir.join("fixture-record.txt")).unwrap();
+    control.lock().await.push_script_match(
+        crate::docker::fake::ScriptMatch::RunKeyGenerator,
+        crate::docker::fake::ScriptedOutcome::Ok {
+            exit_code: 0,
+            stdout: format!("{}\n{}\n", key.trim_end(), record.trim_end()),
+            stderr: String::new(),
+        },
+    );
+}
+
+/// Add a domain through the form and its confirmation; returns the result page.
+async fn add_domain(app: &Router, cookies: &str, token: &str, name: &str) -> String {
+    let confirm = send(
+        app,
+        post(
+            "/domains/new",
+            cookies,
+            &format!("csrf={token}&name={name}"),
+        ),
+    )
+    .await;
+    assert_eq!(confirm.status(), StatusCode::OK);
+    assert!(text(confirm)
+        .await
+        .contains("A signing key will be created"));
+    let applied = send(app, post("/confirm", cookies, &format!("csrf={token}"))).await;
+    assert_eq!(location(&applied), "/result");
+    text(send(app, get("/result", cookies)).await).await
+}
+
+fn mail_of(state: &AppState) -> crate::state::Mail {
+    crate::state::Mail::read(&state.data_dir.join("mail.toml")).unwrap()
+}
+
+#[tokio::test]
+async fn add_a_domain_creates_its_key_and_shows_its_dns_record() {
+    let (app, state, control, cookies, token) = configured("domain-add").await;
+    script_key_generator(&control).await;
+    let result = add_domain(&app, &cookies, &token, "third.test").await;
+    assert!(result.contains("Applied and verified"), "{result}");
+    assert!(mail_of(&state)
+        .domains
+        .iter()
+        .any(|d| d.domain == "third.test"));
+    assert!(crate::apply::keys::key_present(
+        &state.keys_dir,
+        "third.test"
+    ));
+    // The result survives a refresh (it is read from the journal).
+    let again = text(send(&app, get("/result", &cookies)).await).await;
+    assert!(again.contains("Applied and verified"));
+    // The DNS section shows the renderer's text, byte for byte.
+    let dns = std::fs::read_to_string(state.data_dir.join("dns-output/third.test.txt")).unwrap();
+    let page = text(send(&app, get("/domains/view?name=third.test", &cookies)).await).await;
+    let shown = page
+        .replace("&#x2f;", "/")
+        .replace("&#x27;", "'")
+        .replace("&quot;", "\"")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&");
+    assert!(
+        shown.contains(dns.trim_end()),
+        "the DNS record is not shown as rendered"
+    );
+    let list = text(send(&app, get("/domains", &cookies)).await).await;
+    assert!(list.contains("third.test") && list.contains("Present"));
+}
+
+/// A failed add (the key generator fails) leaves no key folder, no domain,
+/// and says nothing was changed.
+#[tokio::test]
+async fn a_failed_add_leaves_nothing() {
+    let (app, state, _, cookies, token) = configured("domain-add-fail").await;
+    let result = add_domain(&app, &cookies, &token, "third.test").await;
+    assert!(
+        result.contains("Nothing") && result.contains("rolled back"),
+        "{result}"
+    );
+    assert!(!mail_of(&state)
+        .domains
+        .iter()
+        .any(|d| d.domain == "third.test"));
+    assert!(!state.keys_dir.join("third.test").exists());
+}
+
+/// Injection attempts in the domain name are refused by the validation and
+/// no command runs (A9 part).
+#[tokio::test]
+async fn injection_attempts_in_a_domain_name_run_no_command() {
+    let (app, _, control, cookies, token) = configured("domain-inject").await;
+    control.lock().await.calls.clear();
+    let long = "a".repeat(300);
+    for name in [
+        "a%3Btouch+x.test",
+        "%24%28id%29.test",
+        "a%0Ab.test",
+        "..%2F..%2Fetc",
+        long.as_str(),
+        "%D1%81lient.test",
+        "copies.invalid",
+        "x.invalid",
+    ] {
+        let response = send(
+            &app,
+            post(
+                "/domains/new",
+                &cookies,
+                &format!("csrf={token}&name={name}"),
+            ),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{name}");
+    }
+    assert!(control.lock().await.calls.is_empty(), "a command ran");
+}
+
+#[tokio::test]
+async fn deleting_a_domain_needs_its_name_and_removes_its_key() {
+    let (app, state, control, cookies, token) = configured("domain-delete").await;
+    script_key_generator(&control).await;
+    add_domain(&app, &cookies, &token, "third.test").await;
+    let page = text(send(&app, get("/domains/delete?name=third.test", &cookies)).await).await;
+    assert!(page.contains("signing key") && page.contains("mail stored"));
+    let wrong = send(
+        &app,
+        post(
+            "/domains/delete",
+            &cookies,
+            &format!("csrf={token}&name=third.test&typed=third"),
+        ),
+    )
+    .await;
+    assert_eq!(wrong.status(), StatusCode::CONFLICT);
+    assert!(mail_of(&state)
+        .domains
+        .iter()
+        .any(|d| d.domain == "third.test"));
+    let gone = send(
+        &app,
+        post(
+            "/domains/delete",
+            &cookies,
+            &format!("csrf={token}&name=third.test&typed=third.test"),
+        ),
+    )
+    .await;
+    assert_eq!(location(&gone), "/result");
+    assert!(!mail_of(&state)
+        .domains
+        .iter()
+        .any(|d| d.domain == "third.test"));
+    assert!(!state.keys_dir.join("third.test").exists());
+}
+
+#[tokio::test]
+async fn disable_enable_and_the_catch_all() {
+    let (app, state, control, cookies, token) = configured("domain-modify").await;
+    script_key_generator(&control).await;
+    add_domain(&app, &cookies, &token, "third.test").await;
+    let confirm_and_apply = |body: String| {
+        let app = app.clone();
+        let cookies = cookies.clone();
+        let token = token.clone();
+        async move {
+            let confirm = send(&app, post_path(&body, &cookies)).await;
+            assert_eq!(confirm.status(), StatusCode::OK);
+            send(&app, post("/confirm", &cookies, &format!("csrf={token}"))).await;
+            text(send(&app, get("/result", &cookies)).await).await
+        }
+    };
+    let off = confirm_and_apply(format!(
+        "/domains/enable|csrf={token}&name=third.test&enabled=no"
+    ))
+    .await;
+    assert!(off.contains("Applied and verified"), "{off}");
+    assert!(
+        !mail_of(&state)
+            .domains
+            .iter()
+            .find(|d| d.domain == "third.test")
+            .unwrap()
+            .enabled
+    );
+    let on = confirm_and_apply(format!(
+        "/domains/catch-all|csrf={token}&name=third.test&on=yes&password=catch-password-1&password2=catch-password-1"
+    ))
+    .await;
+    assert!(on.contains("Applied and verified"), "{on}");
+    assert!(
+        mail_of(&state)
+            .domains
+            .iter()
+            .find(|d| d.domain == "third.test")
+            .unwrap()
+            .catch_all
+    );
+}
+
+/// `path|body` as a POST request.
+fn post_path(spec: &str, cookies: &str) -> HttpRequest<Body> {
+    let (path, body) = spec.split_once('|').unwrap();
+    post(path, cookies, body)
+}
+
+/// A missing key is shown prominently, and the only way to create one is
+/// the confirmed action that needs the typed name.
+#[tokio::test]
+async fn a_missing_key_is_shown_and_a_new_one_needs_the_typed_name() {
+    let (app, state, control, cookies, token) = configured("domain-key").await;
+    script_key_generator(&control).await;
+    add_domain(&app, &cookies, &token, "third.test").await;
+    std::fs::remove_dir_all(state.keys_dir.join("third.test")).unwrap();
+    let page = text(send(&app, get("/domains/view?name=third.test", &cookies)).await).await;
+    assert!(page.contains("The signing key for this") && page.contains("must be"));
+    let wrong = send(
+        &app,
+        post(
+            "/domains/new-key",
+            &cookies,
+            &format!("csrf={token}&name=third.test&typed=wrong"),
+        ),
+    )
+    .await;
+    assert_eq!(wrong.status(), StatusCode::CONFLICT);
+    assert!(!crate::apply::keys::key_present(
+        &state.keys_dir,
+        "third.test"
+    ));
+    send(
+        &app,
+        post(
+            "/domains/new-key",
+            &cookies,
+            &format!("csrf={token}&name=third.test&typed=third.test"),
+        ),
+    )
+    .await;
+    assert!(crate::apply::keys::key_present(
+        &state.keys_dir,
+        "third.test"
+    ));
 }

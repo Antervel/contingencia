@@ -69,6 +69,7 @@ pub const FILE_VIRTUAL_MAILBOXES: &str = "generated/postfix/virtual_mailboxes";
 pub const FILE_USERS: &str = "generated/dovecot/users";
 pub const FILE_DKIM_KEYTABLE: &str = "generated/dkim/keytable";
 pub const FILE_DKIM_SIGNINGTABLE: &str = "generated/dkim/signingtable";
+pub const FILE_POSTFIX_SETTINGS: &str = "generated/postfix/settings.cf";
 
 /// Build the plan from a change set.
 pub fn build_plan(change_set: &ChangeSet) -> Plan {
@@ -299,7 +300,13 @@ fn files_for_change(change: &Change) -> Vec<&'static str> {
         Change::SettingChanged {
             kind: SettingKind::RecipientPolicy(_),
         } => vec![FILE_RELAY_DOMAINS, FILE_RELAY_RECIPIENTS],
-        Change::SettingChanged { .. } => Vec::new(),
+        // Applied in the mta container by apply-settings (ticket E4-11).
+        Change::SettingChanged {
+            kind:
+                SettingKind::QueueLifetimeDays(_)
+                | SettingKind::SubmissionRateLimit(_)
+                | SettingKind::PublicHostname(_),
+        } => vec![FILE_POSTFIX_SETTINGS],
     }
 }
 
@@ -522,7 +529,8 @@ mod tests {
         assert!(files.contains(&"generated/dovecot/users".to_string()));
     }
 
-    // P8: queue lifetime change: no file writes, only the mta reload.
+    // P8: queue lifetime change: only the settings file and the mta reload
+    // (applied by apply-settings, ticket E4-11).
     #[test]
     fn p8_queue_lifetime_only_mta_reload() {
         let old = state_with_mail(base_mail());
@@ -533,7 +541,7 @@ mod tests {
             mail: base_mail(),
         };
         let plan = plan_for(old, new);
-        assert!(write_files(&plan).is_empty());
+        assert_eq!(write_files(&plan), vec![FILE_POSTFIX_SETTINGS.to_string()]);
         assert!(has(&plan, "reload:mta"));
         assert!(!has(&plan, "reload:imap"));
         assert!(!has(&plan, "restart:dkim"));

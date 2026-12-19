@@ -57,6 +57,18 @@ pub struct HomePage {
     pub version: &'static str,
 }
 
+/// The values of the setup form (kept on a failed submission).
+#[derive(Debug, Clone, Default)]
+pub struct SetupForm {
+    pub code: String,
+    pub public_hostname: String,
+    pub main: String,
+    pub dkim_selector: String,
+    pub queue_lifetime_days: String,
+    pub accept_any_recipient: bool,
+    pub submission_rate_limit: String,
+}
+
 #[derive(Template)]
 #[template(path = "setup.html")]
 pub struct SetupPage {
@@ -64,6 +76,21 @@ pub struct SetupPage {
     pub csrf: String,
     pub messages: Vec<Message>,
     pub version: &'static str,
+    pub internal_domain: String,
+    pub values: SetupForm,
+    pub locked: bool,
+    pub min_password: usize,
+}
+
+#[derive(Template)]
+#[template(path = "setup_done.html")]
+pub struct SetupDonePage {
+    pub signed_in: bool,
+    pub csrf: String,
+    pub messages: Vec<Message>,
+    pub version: &'static str,
+    pub ok: bool,
+    pub detail: String,
 }
 
 #[derive(Template)]
@@ -123,4 +150,107 @@ impl ErrorPage {
             code,
         }
     }
+}
+
+#[derive(Template)]
+#[template(path = "settings.html")]
+pub struct SettingsPage {
+    pub signed_in: bool,
+    pub csrf: String,
+    pub messages: Vec<Message>,
+    pub version: &'static str,
+    /// The version of the state the form was built from (concurrent edits).
+    pub state_version: String,
+    pub settings: crate::state::Settings,
+    /// The selector is fixed once a domain exists.
+    pub selector_fixed: bool,
+    /// An apply is running now.
+    pub busy: bool,
+}
+
+/// One row of the domains list.
+#[derive(Debug, Clone)]
+pub struct DomainRow {
+    pub name: String,
+    pub enabled: bool,
+    pub mailboxes: usize,
+    pub catch_all: bool,
+    pub key_present: bool,
+}
+
+#[derive(Template)]
+#[template(path = "domains.html")]
+pub struct DomainsPage {
+    pub signed_in: bool,
+    pub csrf: String,
+    pub messages: Vec<Message>,
+    pub version: &'static str,
+    pub rows: Vec<DomainRow>,
+}
+
+#[derive(Template)]
+#[template(path = "domain.html")]
+pub struct DomainPage {
+    pub signed_in: bool,
+    pub csrf: String,
+    pub messages: Vec<Message>,
+    pub version: &'static str,
+    pub name: String,
+    pub enabled: bool,
+    pub catch_all: bool,
+    pub mailboxes: usize,
+    pub key_present: bool,
+    pub selector: String,
+    pub public_hostname: String,
+    /// The DKIM record text from the renderer (dns-output/<domain>.txt).
+    pub dns: String,
+}
+
+#[derive(Template)]
+#[template(path = "domain_new.html")]
+pub struct NewDomainPage {
+    pub signed_in: bool,
+    pub csrf: String,
+    pub messages: Vec<Message>,
+    pub version: &'static str,
+    pub name: String,
+    pub min_password: usize,
+}
+
+#[derive(Template)]
+#[template(path = "domain_delete.html")]
+pub struct DomainDeletePage {
+    pub signed_in: bool,
+    pub csrf: String,
+    pub messages: Vec<Message>,
+    pub version: &'static str,
+    pub name: String,
+    pub mailboxes: usize,
+    pub catch_all: bool,
+}
+
+/// The confirmation of a change: what it does and the plan summary.
+#[derive(Template)]
+#[template(path = "confirm.html")]
+pub struct ConfirmPage {
+    pub signed_in: bool,
+    pub csrf: String,
+    pub messages: Vec<Message>,
+    pub version: &'static str,
+    pub what: String,
+    pub summary: String,
+}
+
+/// The result of the last apply (read from the journal).
+#[derive(Template)]
+#[template(path = "result.html")]
+pub struct ResultPage {
+    pub signed_in: bool,
+    pub csrf: String,
+    pub messages: Vec<Message>,
+    pub version: &'static str,
+    pub result: String,
+    pub ok: bool,
+    /// The rollback failed: the system needs a repair.
+    pub repair: bool,
 }

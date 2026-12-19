@@ -470,8 +470,37 @@ pub fn render_dns_txt(key: &DkimKey) -> String {
 /// file, the signer configuration files and the DNS texts (ticket E4-04, part 3).
 /// The paths are relative to the generated root: the files under
 /// `generated/` and the files under `dns-output/`.
+/// Postfix settings from the appliance settings (ticket E4-11): one
+/// `<parameter> = <value>` per line, applied in the mta container by the
+/// fixed helper `apply-settings` (at container start and before each
+/// reload). A parameter of a service in master.cf is written
+/// `<service>/<type>/<parameter> = <value>`. Fixed order.
+pub fn render_postfix_settings(settings: &Settings) -> String {
+    let header = [
+        "# Postfix settings of the appliance (ticket E4-11), applied with postconf by the",
+        "# apply-settings helper of the mta image at start and before each reload.",
+    ];
+    let lifetime = format!("{}d", settings.queue_lifetime_days);
+    let data = vec![
+        format!("myhostname = {}", settings.public_hostname),
+        format!("maximal_queue_lifetime = {lifetime}"),
+        format!("bounce_queue_lifetime = {lifetime}"),
+        format!(
+            "submission/inet/smtpd_client_message_rate_limit = {}",
+            settings.submission_rate_limit
+        ),
+    ];
+    render_with_header(header, &data)
+}
+
 pub fn render_set(settings: &Settings, mail: &Mail, keys: &[DkimKey]) -> RenderedSet {
     let mut set = RenderedSet::new();
+    set.add(
+        "generated/postfix/settings.cf",
+        &render_postfix_settings(settings),
+        "mta",
+        false,
+    );
     set.add(
         "generated/postfix/relay_domains",
         &render_relay_domains(settings, mail),

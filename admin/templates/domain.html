@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}{{ name }}{% endblock %}
+{% block content %}
+<h1>{{ name }}</h1>
+<table class="data">
+<tr><th>State</th><td>{% if enabled %}Enabled: mail is accepted{% else %}Disabled: mail is not accepted; the mailboxes are kept{% endif %}</td></tr>
+<tr><th>Mailboxes</th><td>{{ mailboxes }} (<a href="/mailboxes?domain={{ name }}">manage the mailboxes</a>)</td></tr>
+<tr><th>Catch-all</th><td>{% if catch_all %}On{% else %}Off{% endif %}</td></tr>
+<tr><th>Signing key</th><td>{% if key_present %}Present{% else %}<strong>MISSING</strong>{% endif %}</td></tr>
+</table>
+
+<h2>DNS records</h2>
+<p>The appliance cannot know whether these records are published; check them with the DNS
+provider. The selector in use is <span class="code">{{ selector }}</span>; it must differ from
+the selector the main server uses.</p>
+{% if key_present %}
+<h3>DKIM record</h3>
+<p>Publish this TXT record. Long values are split into strings of at most 255 characters by
+most DNS providers; the text says where.</p>
+<textarea class="code" readonly rows="14" aria-label="DKIM record for {{ name }}">{{ dns }}</textarea>
+{% else %}
+<div class="message error" role="alert"><span class="label">Error:</span>The signing key for this
+domain is missing. Mail from this domain cannot be signed.</div>
+<form class="confirm" method="post" action="/domains/new-key">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="name" value="{{ name }}">
+<p>A new key makes the DKIM record already published for this domain wrong: it <strong>must be
+replaced</strong> with the new record shown here afterwards.</p>
+<div class="field">
+<label for="typed-key">Type the domain name to create a new key</label>
+<input id="typed-key" name="typed" type="text" autocomplete="off" required>
+</div>
+<button type="submit" class="danger">Create a new key</button>
+</form>
+{% endif %}
+<h3>SPF</h3>
+<p><strong>Add</strong> the appliance to the domain's existing SPF record (never replace the
+record): for example add <span class="code">a:{{ public_hostname }}</span> before the final
+<span class="code">-all</span> or <span class="code">~all</span>.</p>
+<h3>DMARC</h3>
+<p>Leave an existing DMARC record as it is. Mail signed by the appliance passes DKIM alignment.</p>
+<h3>Other items</h3>
+<ul>
+<li>Reverse DNS of the appliance's address should name {{ public_hostname }}.</li>
+<li>MX: the main server keeps the lowest number (highest priority); the appliance gets a higher
+number, so it only receives mail while the main server is down.</li>
+</ul>
+
+<h2>Actions</h2>
+<form method="post" action="/domains/enable">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="name" value="{{ name }}">
+{% if enabled %}
+<input type="hidden" name="enabled" value="no">
+<button type="submit" class="secondary">Disable the domain</button>
+{% else %}
+<input type="hidden" name="enabled" value="yes">
+<button type="submit" class="secondary">Enable the domain</button>
+{% endif %}
+</form>
+{% if catch_all %}
+<form class="panel" method="post" action="/domains/catch-all">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="name" value="{{ name }}">
+<input type="hidden" name="on" value="password">
+<div class="field"><label for="ca-pw">New catch-all password</label>
+<input id="ca-pw" name="password" type="password" autocomplete="new-password" required></div>
+<div class="field"><label for="ca-pw2">New catch-all password again</label>
+<input id="ca-pw2" name="password2" type="password" autocomplete="new-password" required></div>
+<button type="submit" class="secondary">Change the catch-all password</button>
+</form>
+<form method="post" action="/domains/catch-all">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="name" value="{{ name }}">
+<input type="hidden" name="on" value="no">
+<button type="submit" class="danger">Turn the catch-all off (deletes its mailbox and mail)</button>
+</form>
+{% else %}
+<form class="panel" method="post" action="/domains/catch-all">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="name" value="{{ name }}">
+<input type="hidden" name="on" value="yes">
+<p>Mail sent to addresses that have no mailbox will be copied into the catch-all mailbox.</p>
+<div class="field"><label for="ca-new">Catch-all password</label>
+<input id="ca-new" name="password" type="password" autocomplete="new-password" required></div>
+<div class="field"><label for="ca-new2">Catch-all password again</label>
+<input id="ca-new2" name="password2" type="password" autocomplete="new-password" required></div>
+<button type="submit" class="secondary">Turn the catch-all on</button>
+</form>
+{% endif %}
+<p><a href="/domains/delete?name={{ name }}">Delete this domain</a></p>
+{% endblock %}

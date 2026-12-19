@@ -15,9 +15,20 @@ and its license.
 | `tracing` | Structured-ish logging events (technical.md section 4.2: logging) | Observability facade used by the handlers and modules. | MIT OR Apache-2.0 |
 | `tracing-subscriber` | Subscriber writing plain readable lines to standard output, with `env-filter` from `CONTINGENCY_LOG_LEVEL` (technical.md section 4.2: logging) | Configurable filter; logs to stdout only. | MIT OR Apache-2.0 |
 | `zeroize` | Memory wiping of the plaintext secret when it goes out of scope (ticket E4-03, part 3) | Without explicit wiping the plaintext stays in the memory of the process; the design requires overwriting it when the secret is dropped. | MIT OR Apache-2.0 |
+| `askama` (0.12, no default features) | Page templates compiled with the service (ticket E4-10; technical.md section 4.2) | Compile-time checked, auto-escaped HTML; no template engine at run time and no template files to ship. | MIT OR Apache-2.0 |
+| `tower` (dev, `util`) | The web tests call the router in-process (`ServiceExt::oneshot`, ticket E4-10) | Already a dependency of axum; only the test helper feature is added. | MIT |
 
 Dependencies for later tickets are added by those tickets, each with its own line
 here (E4-02 … E4-17).
+
+## Static files served by the service
+
+| File | Version | SHA-256 | Source |
+|---|---|---|---|
+| `static/htmx.min.js` | htmx 2.0.4 | `e209dda5c8235479f3166defc7750e1dbcd5a5c1808b7792fc2e6733768fb447` | unpkg.com and cdn.jsdelivr.net (same checksum), BSD-2-Clause |
+| `static/style.css` | ours | (in the repository) | ticket E4-10 |
+
+The pages load only these two files, from the service itself.
 
 ## Dependency policy
 

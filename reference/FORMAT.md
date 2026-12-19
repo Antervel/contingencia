@@ -195,6 +195,20 @@ SigningTable /config/generated/dkim/signingtable
   form in the table.)
 - Ordering: sorted by key, byte-wise ascending.
 
+### `generated/postfix/settings.cf`
+
+- Added in Epic 4 (ticket E4-11): the appliance settings that Postfix reads from
+  `main.cf` and `master.cf`, which are baked into the mta image. The fixed helper
+  `apply-settings` of the mta image applies them with `postconf` at container start
+  and before each reload (the `Reload` known command is `apply-settings reload`); it
+  refuses any parameter not on its list.
+- Header comment: two lines, as rendered.
+- Line format, in this fixed order: `myhostname = <public host name>`,
+  `maximal_queue_lifetime = <days>d`, `bounce_queue_lifetime = <days>d`,
+  `submission/inet/smtpd_client_message_rate_limit = <limit>` (a service parameter,
+  applied with `postconf -P`).
+- The verification checks each line against `postconf` / `postconf -P`.
+
 ### `generated/postfix/sender_login`
 
 - Header comment: as specified in the "Header comments (exact text)" section.

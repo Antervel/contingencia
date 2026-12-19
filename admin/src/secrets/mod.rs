@@ -194,6 +194,16 @@ pub fn verify_admin_password(password: &str, hash: &str) -> bool {
     .is_ok()
 }
 
+/// The hash to check a login against: the stored one when it is a valid
+/// Argon2 hash; otherwise (no administrator, or a damaged or placeholder
+/// hash) the dummy hash, so the answer takes the same time as a wrong
+/// password and tells nothing about the stored value (ticket E4-10).
+pub fn admin_hash_or_dummy(stored: Option<String>) -> String {
+    stored
+        .filter(|h| argon2::password_hash::phc::PasswordHash::new(h).is_ok())
+        .unwrap_or_else(admin_dummy_hash)
+}
+
 /// Hash of a fixed dummy password, used to answer an unknown administrator identity
 /// with the same timing as a wrong password (ticket E4-03, part B, step 8).
 pub fn admin_dummy_hash() -> String {
@@ -433,6 +443,22 @@ mod tests {
             "contingency-admin-dummy-password-2",
             &dummy
         ));
+    }
+
+    /// A placeholder or damaged stored hash is replaced by the dummy hash:
+    /// the check costs a full Argon2 verification, like a wrong password.
+    #[test]
+    fn a_damaged_admin_hash_is_checked_against_the_dummy() {
+        let real = hash_admin_password("administrator password").unwrap();
+        assert_eq!(admin_hash_or_dummy(Some(real.clone())), real);
+        for stored in [Some("PLACEHOLDER-ADMIN-PASSWORD-HASH".to_string()), None] {
+            let used = admin_hash_or_dummy(stored);
+            assert!(used.starts_with("$argon2id$"));
+            assert!(verify_admin_password(
+                "contingency-admin-dummy-password",
+                &used
+            ));
+        }
     }
 
     #[test]

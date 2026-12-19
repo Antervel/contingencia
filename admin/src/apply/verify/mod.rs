@@ -39,6 +39,10 @@ use std::fmt;
 /// a sample of 20 above that, all of them structurally).
 pub const LOGIN_SAMPLE: usize = 20;
 
+/// The most refused logins tried per verification (a delivery name, a
+/// removed mailbox): each costs Dovecot's growing failure delay.
+pub const NEGATIVE_LOGIN_SAMPLE: usize = 2;
+
 /// The most names in one user lookup: keeps the command line
 /// short (about 40 bytes per name).
 pub const USERS_PER_LOOKUP: usize = 200;
@@ -101,9 +105,59 @@ pub async fn verify<C: DockerControl>(
     logins: &[Login],
 ) -> Result<Coverage, String> {
     verify_structure(control, new_set).await?;
+    verify_settings(control, new_set).await?;
     verify_tables(control, old_set, new_set).await?;
     verify_users(control, old_set, new_set).await?;
     verify_logins(control, old_set, new_set, logins).await
+}
+
+/// The settings lines of a rendered set (`generated/postfix/settings.cf`):
+/// parameter and value.
+pub fn postfix_settings(set: &render::RenderedSet) -> Vec<(String, String)> {
+    set.files
+        .iter()
+        .find(|f| f.path == "generated/postfix/settings.cf")
+        .map(|f| {
+            f.content
+                .lines()
+                .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                .filter_map(|l| l.split_once(" = "))
+                .map(|(n, v)| (n.to_string(), v.to_string()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The mail server runs with the rendered settings (ticket E4-11): each
+/// parameter answers its exact value in `postconf` (a service parameter
+/// in `postconf -P`).
+async fn verify_settings<C: DockerControl>(
+    control: &mut C,
+    new_set: &render::RenderedSet,
+) -> Result<(), String> {
+    for (name, value) in postfix_settings(new_set) {
+        let command = if name.contains('/') {
+            KnownCommand::PrintServiceSetting {
+                setting: name.clone(),
+            }
+        } else {
+            KnownCommand::PrintSetting {
+                setting: name.clone(),
+            }
+        };
+        let output = control
+            .run_command(Service::Mta, command, &[], None)
+            .await
+            .map_err(|e| format!("read the setting {name}: {e}"))?;
+        let expected = format!("{name} = {value}");
+        if output.exit_code != 0 || output.stdout.trim() != expected {
+            return Err(format!(
+                "the mail server setting {name} is {:?}, expected {value:?}",
+                output.stdout.trim()
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The mail server reloaded its tables since `since` (seconds since
@@ -498,13 +552,20 @@ async fn verify_logins<C: DockerControl>(
         .filter(|l| changed.iter().any(|c| **c == l.user))
         .collect();
     let tested = sample(&testable, LOGIN_SAMPLE);
-    for login in &tested {
+    for (index, login) in tested.iter().enumerate() {
         let code = test_auth(control, &login.user, login.password.as_password()).await?;
         if code != 0 {
             return Err(format!(
                 "login of {} with its new password failed",
                 login.user
             ));
+        }
+        // A refused login costs Dovecot's failure delay (2 s, growing with
+        // repeated failures), so only the first few are tried; every
+        // delivery name has an empty password field in the verified user
+        // file, which is the structural check for the rest.
+        if index >= NEGATIVE_LOGIN_SAMPLE {
+            continue;
         }
         if let Some(delivery) = delivery_names.get(login.user.as_str()) {
             let code = test_auth(control, delivery, login.password.as_password()).await?;
@@ -514,7 +575,9 @@ async fn verify_logins<C: DockerControl>(
         }
     }
 
-    let removed_tested = sample(&removed, LOGIN_SAMPLE);
+    // The removed users answer nothing in the user lookup (checked above);
+    // a few are also tried by login.
+    let removed_tested = sample(&removed, NEGATIVE_LOGIN_SAMPLE);
     for user in &removed_tested {
         let probe = crate::secrets::generate_mailbox_password();
         let code = test_auth(control, user, &probe).await?;

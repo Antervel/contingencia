@@ -24,7 +24,9 @@ pub const BATCH_LOOKUP_TIMEOUT: std::time::Duration = std::time::Duration::from_
 pub enum KnownCommand {
     /// Check the configuration: `postconf -n` (mta).
     CheckConfig,
-    /// Reload the service: `postfix reload` (mta) or `doveadm reload` (imap).
+    /// Reload the mail server: `apply-settings reload` (mta), the fixed helper
+    /// that applies the rendered settings with postconf, then runs `postfix
+    /// reload` (ticket E4-11).
     Reload,
     /// Query a table for one or several keys: `postmap -q <key> <file>` (mta).
     QueryTable { key: String, file: String },
@@ -34,6 +36,9 @@ pub enum KnownCommand {
     QueryTableBatch { file: String },
     /// Print the effective value of a setting: `postconf <setting>` (mta).
     PrintSetting { setting: String },
+    /// Print the effective value of a service parameter of master.cf:
+    /// `postconf -P <service>/<type>/<parameter>` (mta).
+    PrintServiceSetting { setting: String },
     /// List the queue in machine-readable form: `postqueue -j` (mta).
     ListQueue,
     /// Flush the queue: `postqueue -f` (mta).
@@ -70,6 +75,7 @@ impl KnownCommand {
             | KnownCommand::QueryTable { .. }
             | KnownCommand::QueryTableBatch { .. }
             | KnownCommand::PrintSetting { .. }
+            | KnownCommand::PrintServiceSetting { .. }
             | KnownCommand::ListQueue
             | KnownCommand::FlushQueue => crate::docker::service::Service::Mta,
             KnownCommand::LookUpUser { .. }
@@ -87,10 +93,11 @@ impl KnownCommand {
     pub fn program(&self) -> &'static str {
         match self {
             KnownCommand::CheckConfig => "postconf",
-            KnownCommand::Reload => "postfix",
+            KnownCommand::Reload => "apply-settings",
             KnownCommand::QueryTable { .. } => "postmap",
             KnownCommand::QueryTableBatch { .. } => "postmap",
             KnownCommand::PrintSetting { .. } => "postconf",
+            KnownCommand::PrintServiceSetting { .. } => "postconf",
             KnownCommand::ListQueue | KnownCommand::FlushQueue => "postqueue",
             KnownCommand::LookUpUser { .. } => "doveadm",
             KnownCommand::LookUpUserHomes { .. } => "doveadm",
@@ -111,6 +118,7 @@ impl KnownCommand {
             KnownCommand::QueryTable { .. } => vec!["-q"],
             KnownCommand::QueryTableBatch { .. } => vec!["-q", "-"],
             KnownCommand::PrintSetting { .. } => vec![],
+            KnownCommand::PrintServiceSetting { .. } => vec!["-P"],
             KnownCommand::ListQueue => vec!["-j"],
             KnownCommand::FlushQueue => vec!["-f"],
             KnownCommand::LookUpUser { .. } => vec!["user"],
@@ -139,6 +147,9 @@ impl KnownCommand {
             KnownCommand::QueryTableBatch { .. } | KnownCommand::LookUpUserHomes { .. } => {
                 BATCH_LOOKUP_TIMEOUT
             }
+            // A refused login waits out Dovecot's failure delay, which grows
+            // with repeated failures (up to 15 s).
+            KnownCommand::TestAuth { .. } => BATCH_LOOKUP_TIMEOUT,
             _ => KNOWN_COMMAND_TIMEOUT,
         }
     }
@@ -166,6 +177,9 @@ impl KnownCommand {
                 args.push(file.clone());
             }
             KnownCommand::PrintSetting { setting } => {
+                args.push(setting.clone());
+            }
+            KnownCommand::PrintServiceSetting { setting } => {
                 args.push(setting.clone());
             }
             KnownCommand::LookUpUser { user } => {
@@ -208,6 +222,9 @@ impl KnownCommand {
                 file: String::new(),
             },
             KnownCommand::PrintSetting {
+                setting: String::new(),
+            },
+            KnownCommand::PrintServiceSetting {
                 setting: String::new(),
             },
             KnownCommand::ListQueue,

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Domains{% endblock %}
+{% block content %}
+<h1>Domains</h1>
+<p><a class="button" href="/domains/new">Add a domain</a></p>
+{% if rows.is_empty() %}
+<p>No domain yet. Add the client's domains: the appliance then accepts their mail while the main
+server is down, and keeps a copy for the users to read.</p>
+{% else %}
+<table class="data">
+<thead><tr><th>Domain</th><th>State</th><th>Mailboxes</th><th>Catch-all</th><th>Signing key</th></tr></thead>
+<tbody>
+{% for row in rows %}
+<tr>
+<td><a href="/domains/view?name={{ row.name }}">{{ row.name }}</a></td>
+<td>{% if row.enabled %}Enabled{% else %}Disabled{% endif %}</td>
+<td>{{ row.mailboxes }}</td>
+<td>{% if row.catch_all %}On{% else %}Off{% endif %}</td>
+<td>{% if row.key_present %}Present{% else %}<strong>MISSING</strong>{% endif %}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% endif %}
+<p>A domain cannot be renamed: add the new one, move the mailboxes, then delete the old one.</p>
+{% endblock %}

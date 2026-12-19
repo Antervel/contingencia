@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Add a domain{% endblock %}
+{% block content %}
+<h1>Add a domain</h1>
+<form class="panel" method="post" action="/domains/new">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="field">
+<label for="name">Domain name</label>
+<input id="name" name="name" type="text" value="{{ name }}" required>
+<div class="hint">For example client.com. The next page shows what will happen before anything
+changes.</div>
+</div>
+<fieldset class="field">
+<legend>Catch-all (optional)</legend>
+<label><input type="checkbox" name="catch_all" value="on"> Copy mail for addresses that have no
+mailbox into a catch-all mailbox</label>
+<div class="field"><label for="password">Catch-all password</label>
+<input id="password" name="password" type="password" autocomplete="new-password"></div>
+<div class="field"><label for="password2">Catch-all password again</label>
+<input id="password2" name="password2" type="password" autocomplete="new-password"></div>
+<div class="hint">At least {{ min_password }} characters.</div>
+</fieldset>
+<button type="submit">Continue</button>
+</form>
+{% endblock %}

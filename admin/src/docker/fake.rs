@@ -59,6 +59,8 @@ pub enum ScriptMatch {
     LookUpUser { user: String },
     /// The ListMailboxes command (list-mailboxes, imap).
     ListMailboxes,
+    /// The RunKeyGenerator command (dkim-gen, dkim) for any domain.
+    RunKeyGenerator,
 }
 
 /// Whether a control call matches the pattern.
@@ -72,6 +74,7 @@ fn script_match_hits(
         ScriptMatch::CheckConfig => matches!(command, KnownCommand::CheckConfig),
         ScriptMatch::ListDkimDomains => matches!(command, KnownCommand::ListDkimDomains),
         ScriptMatch::ListMailboxes => matches!(command, KnownCommand::ListMailboxes),
+        ScriptMatch::RunKeyGenerator => matches!(command, KnownCommand::RunKeyGenerator { .. }),
         ScriptMatch::QueryTable { key, file } => match command {
             KnownCommand::QueryTable { key: k, file: f } => {
                 k == key && f == file && service == Service::Mta
@@ -123,6 +126,8 @@ pub struct FakeLive {
     pub hashes: std::collections::BTreeMap<String, String>,
     /// The domains the signer loaded.
     pub dkim_domains: std::collections::BTreeSet<String>,
+    /// The Postfix settings applied at the last reload (apply-settings).
+    pub postfix_settings: std::collections::BTreeMap<String, String>,
 }
 
 impl FakeLive {
@@ -148,6 +153,9 @@ impl FakeLive {
             .map(|(u, p)| (u.to_string(), p.to_string()))
             .collect();
         live.dkim_domains = crate::apply::verify::signing_domains(set)
+            .into_iter()
+            .collect();
+        live.postfix_settings = crate::apply::verify::postfix_settings(set)
             .into_iter()
             .collect();
         live
@@ -225,6 +233,13 @@ impl FakeLive {
                 let code = if stderr.is_empty() { 0 } else { 67 };
                 Some(out(code, stdout, stderr))
             }
+            KnownCommand::PrintSetting { setting }
+            | KnownCommand::PrintServiceSetting { setting } => {
+                Some(match self.postfix_settings.get(setting) {
+                    Some(value) => out(0, format!("{setting} = {value}\n"), String::new()),
+                    None => out(0, String::new(), String::new()),
+                })
+            }
             KnownCommand::TestAuth { user } => {
                 let password = stdin.unwrap_or("");
                 let ok = self.passwords.get(user).map(String::as_str) == Some(password)
@@ -250,6 +265,7 @@ fn unix_now() -> i64 {
 /// The part of the live system a service loads again.
 #[derive(Debug, Clone, Copy)]
 enum Reload {
+    Settings,
     Users,
     SigningDomains,
 }
@@ -366,6 +382,7 @@ impl FakeDockerControl {
                 live.hashes = fresh.hashes;
             }
             Reload::SigningDomains => live.dkim_domains = fresh.dkim_domains,
+            Reload::Settings => live.postfix_settings = fresh.postfix_settings,
         }
     }
 
@@ -432,7 +449,10 @@ impl DockerControl for FakeDockerControl {
                     }
                 }
                 FailureInjection::FirstOfCommand(cmd) => {
-                    if matches!(&self.calls.last(), Some(call) if call.command == *cmd) {
+                    // Only the first call of the command fails (a rollback
+                    // that runs it again then succeeds).
+                    let calls_of_it = self.calls.iter().filter(|c| c.command == *cmd).count();
+                    if calls_of_it == 1 {
                         return Err(crate::docker::error::ControlError::CommandNotFound);
                     }
                 }
@@ -455,6 +475,8 @@ impl DockerControl for FakeDockerControl {
             // log, which is the evidence the verification looks for.
             KnownCommand::Reload if service == Service::Mta => {
                 self.mta_reloads.push(unix_now());
+                // apply-settings applies the rendered settings first.
+                self.reload_live(Reload::Settings);
             }
             KnownCommand::LookUpUserHomes { .. } | KnownCommand::TestAuth { .. } => {
                 self.reload_live(Reload::Users)

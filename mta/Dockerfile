@@ -14,6 +14,10 @@ COPY prototype/config/postfix/master.cf /etc/postfix/master.cf
 # Static recipient access map used by scenario 07 (E1-05). Static files live in
 # the image: /config is the shared volume the admin service renders into.
 COPY prototype/config/postfix/recipient_access /etc/postfix/recipient_access
+# The settings the admin service renders (generated/postfix/settings.cf) are
+# applied at start and before each reload by this fixed helper (Epic 4, E4-11).
+COPY mta/apply-settings /usr/local/bin/apply-settings
+RUN chmod +x /usr/local/bin/apply-settings
 
 # Container-ready Postfix startup (technical.md E1-04: Postfix runs in the
 # foreground as the container's main process; Postfix 3.3+ start-fg keeps
@@ -23,4 +27,4 @@ RUN postconf -e "maillog_file = /dev/stdout"
 
 EXPOSE 25
 
-CMD ["/usr/sbin/postfix", "start-fg"]
+CMD ["/bin/sh", "-c", "/usr/local/bin/apply-settings && exec /usr/sbin/postfix start-fg"]

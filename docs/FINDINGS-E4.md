@@ -1608,6 +1608,188 @@ volumes:
   reported, never acted on; zero domains, empty and garbage journals,
   leftovers.
 
+## E4-10: Web foundation: sessions, login, protections, templates
+
+### 1. Structure
+
+- `admin/src/web/`: the router is built from one table (`ROUTES`), each
+  route in the public or the protected group; the protected group has one
+  guard (session, and the session token for every request that is not a
+  read). A route cannot exist outside the table.
+- Templates: askama, compile-time checked (`admin/templates/`): base layout
+  (navigation when signed in, messages labelled in words, footer with the
+  version), login, error pages, placeholders for setup and the start page.
+- Static files: `style.css` and htmx 2.0.4 (checksum in
+  `admin/DEPENDENCIES.md`), compiled into the binary and served by the
+  service. No external resource, no inline script or style; htmx runs with
+  `includeIndicatorStyles`, `allowEval` and `allowScriptTags` off so the
+  content policy holds.
+
+### 2. Sessions and tokens
+
+- In memory, lost at restart (the administrator logs in again). A new
+  256-bit identifier at every login (a planted identifier is never reused),
+  `HttpOnly; SameSite=Strict`, `Secure` off by default (`cookie_secure`, for
+  a TLS terminator in front). Limits: 8 hours absolute, 30 minutes idle.
+  Logout destroys the session; the old identifier fails afterwards.
+  `destroy_all_except` is ready for the password change (E4-11).
+- Return after login: local paths only (`//host`, full URLs and
+  backslashes are ignored).
+- Tokens: every state-changing protected request needs the session token
+  (form field `csrf` or header `x-csrf-token`), compared in constant time;
+  a refusal is logged without the token. The login form uses a pre-session
+  token (cookie `contingency_pre` equal to the form field).
+
+### 3. Login throttling (recorded limits, settings with defaults)
+
+| Setting | Default |
+|---|---|
+| free failures per address | 3 |
+| first delay, doubling | 1 s |
+| longest delay | 30 s |
+| refusal after | 20 failures from one address |
+| refusal time | 5 minutes |
+| counting window | 15 minutes |
+| global limit | 50 failures (all addresses) in the window |
+| global delay | 2 s |
+
+- Longest wait for the owner: 30 s of delay, or a 5-minute refusal on the
+  address the failures came from; 2 s from another address during a flood.
+  A success clears the address's count. The page says only "The login
+  failed." The client address is the connection's peer; X-Forwarded-For is
+  believed only from `trusted_proxies` (none by default).
+
+### 4. Headers, limits, errors, logging
+
+- Every response: a strict content policy (`default-src 'none'`, scripts,
+  styles and images from the service only, `frame-ancestors 'none'`), `DENY`
+  framing, `nosniff`, `no-referrer`, a restrictive permissions policy,
+  `Cache-Control: no-store` (static files: one hour).
+- Limits: body 64 KiB, headers 16 KiB (431), 150 s per request (408; long
+  enough for an apply), 32 requests at once (503).
+- An unexpected failure shows a generic page with an 8-character error code;
+  the log has the code with the detail.
+- Request log: method, path without the query, status, duration, a 6-digit
+  marker derived from the session (never the identifier, a cookie, a token
+  or a body).
+- First-run guard: with no administrator (no `settings.toml`), every page
+  but the setup page, the static files and the health route redirects to
+  the setup page; once the administrator exists, the setup page answers
+  "not found".
+
+### 5. Tests (`web::*`, 21)
+
+- Every route without and with a session; forged and missing tokens refused
+  on every state-changing route; reads change nothing; new identifier at
+  login and none after logout; return address; throttle (ten failures
+  slowed, the owner gets in after the delay, refusal, global flood);
+  headers on a public page, a protected page, an error page and a static
+  file; no external resource or inline code in any template; a forced
+  failure shows no internal detail; the setup page only on the first run;
+  body, header, time and connection limits; a request log of a login, a
+  page, a refused request and a logout holds no password, identifier, token
+  or query value.
+- Not yet done: the checks against the running container from the ticket's
+  "How to test" (curl), and the accessibility review in a browser.
+
+### 6. Defects found while wiring the service
+
+- The admin image did not copy `templates/` and `static/` into its build
+  stage (the build failed); fixed in both Dockerfiles.
+- The start-up reconcile ran while compose was still recreating the mail
+  services, so its commands were refused and the services looked stale; it
+  now waits until mta, imap and dkim run and are healthy, and the drift
+  check skips while they are not.
+- `KnownCommand::TestAuth` ran `doveadm <user>` (usage error, exit 64): its
+  fixed arguments `auth test` were missing since E4-05, and the fake did not
+  check command lines. Fixed, with a test of the exact command lines.
+- Timing against the running container: a stored hash that is not a valid
+  Argon2 hash (the reference state's placeholder) was refused in 3 ms
+  instead of ~250 ms, which tells an observer the stored value is unusable.
+  The login now checks such a hash against the dummy hash
+  (`secrets::admin_hash_or_dummy`). Measured from inside the network, eight
+  wrong logins: four answered at once, then 1, 2, 4 and 8 s (the doubling
+  delay).
+
+## E4-11: First-run setup and the settings page
+
+### 1. The settings never reached Postfix (defect, fixed)
+
+- The host name, the queue lifetime and the submission rate limit were
+  fixed in the mta image's `main.cf` and `master.cf`; nothing the admin
+  service rendered carried them, so a settings change could not take
+  effect.
+- New generated file `generated/postfix/settings.cf` (`reference/FORMAT.md`):
+  `myhostname`, `maximal_queue_lifetime`, `bounce_queue_lifetime` and the
+  submission service's `smtpd_client_message_rate_limit`. The fixed helper
+  `apply-settings` of the mta image applies it with `postconf` (only the
+  listed parameters; any other line is refused) at container start, so a
+  recreated container gets the settings back, and as the reload step
+  (`KnownCommand::Reload` is now `apply-settings reload`).
+- The verification checks every line against `postconf` / `postconf -P`
+  (new known command `PrintServiceSetting`); a queue lifetime, rate limit
+  or host name change writes the file and reloads the mail server.
+- Open: the address of `main` carries no port; the transport uses port 1025
+  (the test sink). A production `main` on port 25 needs a port in the
+  setting (a state format change for the epic owner).
+
+### 2. First run (part A)
+
+- One-time setup code: 12 characters without look-alikes, made at start
+  when no administrator exists, printed once to the log
+  (`setup code: ...`), kept only in memory. Five wrong codes lock the page
+  until the service restarts; the code is spent once used; a form with bad
+  values keeps the code valid for the corrected form.
+- Initial password file: `CONTINGENCY_ADMIN_PASSWORD_FILE` (and
+  `CONTINGENCY_PUBLIC_HOSTNAME` for the host name). The administrator and
+  default settings are created at start and the setup page is never
+  offered; an existing administrator is never replaced.
+- The setup form: password twice (rules from E4-03), host name, `main`,
+  selector (default `backup`, with the warning about `main`'s selector),
+  queue lifetime (100), recipient policy (accept any, default), rate limit
+  (1); L shown read-only from the install. Submitting writes the state files
+  (the first commit) and runs the first apply as a reconcile; the page shows
+  the result and, on failure, says to log in and use Re-apply.
+- Between the first start and the end of the setup, the mail services run
+  on the configuration seeded by `config-init` (the prototype fixtures).
+  Open: an empty seed for the release stack.
+
+### 3. The settings page (part B)
+
+- Editable: host name, `main`, queue lifetime, recipient policy, rate limit;
+  the selector only until a domain exists; L never. A crafted post of L, or
+  of a new selector once a domain exists, is refused and saves nothing.
+- Saving: refused when the state changed since the page was opened
+  (`state_version`, the state identifier); refused with a message while an
+  apply is running (no silent queue); "Nothing changed." when the values are
+  the same; otherwise the apply runs and the page shows the plan summary
+  and the result. A failing apply is rolled back and the page shows the
+  error and the original values.
+- Decision (step 8): no "test connection" to `main` in v1 (it needs a new
+  known command in `mta`); the page says plainly that a wrong address
+  cannot be detected.
+- Password change: the current password is required; the new hash is
+  written with the safe write under the apply lock; every other session
+  ends.
+
+### 4. Defects found in the tests
+
+- The fake's `FirstOfCommand` failure injection failed every call of the
+  command, not only the first as documented; a rollback that runs the
+  command again then failed too. Fixed.
+
+### 5. Tests
+
+- `web::setup::tests` (code, lock, spent code), `web::tests::setup_*` (the
+  code is needed and works once, the page disappears, bad values, the
+  initial password file), `web::tests` for the settings page (a change is
+  applied and visible in the live settings file and in the fake mail
+  server's applied settings, "Nothing changed", stale form, crafted L,
+  fixed selector, failing apply rolled back, busy, password change ends the
+  other sessions).
+- Not yet done: the setup from a truly empty volume on the real stack and
+  the live check with `postconf` after a settings change.
+
 ## Next tickets
 
 - E4-03: password hashing and secret handling — **closed (all three parts done)**; the

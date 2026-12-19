@@ -20,7 +20,7 @@ Pinned image: `roundcube/roundcubemail:1.7.7-apache@sha256:65a1481cbf7517c35c1eb
 
 | Setting | Value in this repository | What it does | What happens if wrong |
 |---|---|---|---|
-| SSL terminator address (trusted proxy) | `172.18.0.7` (stack) / real address at client | IP of the terminator on the private network; Roundcube must trust it for the forwarded headers | Without it, every user appears as the terminator and secure cookies/redirects misbehave |
+| SSL terminator address (trusted proxy) | `CONTINGENCY_TRUSTED_PROXY`: `terminator` (stack, resolved by name) / real address at client | Name or IP of the terminator, resolved to its address by `webmail/config/20-proxy.inc.php`; Roundcube must trust it for the forwarded headers | Without it, every user appears as the terminator and secure cookies/redirects misbehave |
 | Host name users will use | `webmail.test` (terminator cert) | Host for the login page/redirects | Wrong host → redirect loops or lost sessions |
 | Default interface language | epic-owner decision pending (E3-12) | Language of the login/compose pages | Cosmetic, but must be chosen |
 | Message size limit | **10240000 bytes (10 MB)** final message size; attachment limit ≈ 7.3 MB (max/1.33) | Roundcube `max_message_size` and Postfix `message_size_limit` | Larger messages must not be accepted: `main` may refuse them later and the bounce would go to the sender after the outage |

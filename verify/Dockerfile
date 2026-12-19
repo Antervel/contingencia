@@ -16,7 +16,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY verify/ /verify/
+RUN chmod +x /verify/use-test-dns
 
 # Test-only container driven by the DKIM harness through
 # `docker compose --profile test exec -T verify ...` (see prototype/tests/lib/dkim.sh).
-CMD ["sleep", "infinity"]
+# It first points its resolver at the test `dns` service (verify/use-test-dns).
+CMD ["/verify/use-test-dns"]

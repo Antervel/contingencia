@@ -120,8 +120,6 @@ services:
         condition: service_healthy
     networks:
       - appliance
-    dns:
-      - 172.18.0.6
     volumes:
       - config:/config:ro
       - dkim-keys:/keys:ro
@@ -153,11 +151,10 @@ services:
       dockerfile: verify/Dockerfile
     profiles:
       - test
+    depends_on:
+      - dns
     networks:
-      appliance:
-        ipv4_address: 172.18.0.6
-    dns:
-      - 172.18.0.6
+      - appliance
     volumes:
       - ./prototype/keys:/keys:ro
     healthcheck:
@@ -200,6 +197,3 @@ volumes:
 networks:
   appliance:
     driver: bridge
-    ipam:
-      config:
-        - subnet: 172.18.0.0/16

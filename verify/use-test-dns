@@ -1,0 +1,24 @@
+#!/bin/sh
+# use-test-dns: point this container's resolver at the test-only `dns`
+# service, then wait (Epic 4: the network has no fixed subnet, so the dns
+# container's address is looked up by name at start instead of pinned).
+#
+# The verifiers resolve the fixture _domainkey TXT records through it. Docker's
+# own resolver still answers the service names, so it is consulted first only
+# for the lookup below, then replaced.
+
+set -eu
+
+tries=0
+until ip=$(getent hosts dns | awk '{ print $1; exit }') && [ -n "$ip" ]; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 30 ]; then
+        echo "use-test-dns: the dns service did not resolve" >&2
+        exit 1
+    fi
+    sleep 1
+done
+
+echo "nameserver $ip" > /etc/resolv.conf
+echo "use-test-dns: resolver $ip"
+exec sleep infinity

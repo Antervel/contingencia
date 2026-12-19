@@ -82,11 +82,6 @@ services:
     ports:
       - "127.0.0.1:2525:25"
       - "127.0.0.1:5587:587"
-    # dns resolver (Epic 2, ticket E2-04): the test-only `dns` service in the
-    # "test" compose profile answers the fixture _domainkey TXT records during
-    # DKIM experiments. Prototype pin of the dns container address.
-    dns:
-      - 172.18.0.6
     # The generated tables come from the shared config volume the admin service
     # renders into (technical.md section 6); main.cf and master.cf are static,
     # baked into the image.
@@ -146,11 +141,6 @@ services:
         condition: service_healthy
     networks:
       - appliance
-    # dns resolver (Epic 2, ticket E2-04): the test-only `dns` service in the
-    # "test" compose profile answers the fixture _domainkey TXT records during
-    # DKIM experiments. Prototype pin of the dns container address.
-    dns:
-      - 172.18.0.6
     # The signer tables come from the shared config volume and the keys from the
     # dedicated keys volume, both written by the admin service (the key table
     # names /keys/<domain>/<domain>.key).
@@ -202,8 +192,7 @@ services:
   # dns (Epic 2, ticket E2-04): test-only DNS service for the DKIM experiments.
   # Answers TXT queries (_domainkey.<domain>) for the fixture signing domains so
   # the milter and independent verifiers can resolve test keys. Profile "test":
-  # not started by default. Static address on the internal network so the resolver
-  # pin used by the mta and verify services (172.18.0.6) is stable across projects.
+  # not started by default. The verify service finds it by name (verify/use-test-dns).
   dns:
     build:
       context: .
@@ -211,8 +200,7 @@ services:
     profiles:
       - test
     networks:
-      appliance:
-        ipv4_address: 172.18.0.6
+      - appliance
     volumes:
       - ./prototype/dns/dkim.conf:/etc/dnsmasq.d/dkim.conf:ro
     healthcheck:
@@ -220,17 +208,19 @@ services:
     restart: "no"
 
   # verify (Epic 2, ticket E2-04): test-only independent DKIM verifiers. Profile
-  # "test": not started by default. Uses the `dns` container as resolver.
+  # "test": not started by default. Uses the `dns` container as resolver: it looks
+  # up its address at start (verify/use-test-dns), as the network has no fixed
+  # subnet.
   verify:
     build:
       context: .
       dockerfile: verify/Dockerfile
     profiles:
       - test
+    depends_on:
+      - dns
     networks:
       - appliance
-    dns:
-      - 172.18.0.6
     volumes:
       - ./prototype/keys:/keys:ro
     healthcheck:
@@ -244,8 +234,7 @@ services:
     profiles:
       - test
     networks:
-      appliance:
-        ipv4_address: 172.18.0.7
+      - appliance
     ports:
       - "127.0.0.1:8443:443"
     volumes:
@@ -309,6 +298,3 @@ volumes:
 networks:
   appliance:
     driver: bridge
-    ipam:
-      config:
-        - subnet: 172.18.0.0/16

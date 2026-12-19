@@ -1320,6 +1320,35 @@ volumes:
   (invalid YAML for compose); merged, and the release stack
   gets the same volume wiring and `config-init`.
 
+## Network without a fixed subnet
+
+- The private network no longer declares a subnet (it was
+  `172.18.0.0/16`, from E2-13), in `compose.yaml` and
+  `compose.release.yaml`: a fixed range collides with any
+  other network on the host that holds it, and the stack
+  then cannot start. Docker picks a free range.
+- `mta` and `dkim` no longer use the test `dns` service as
+  resolver (`dns: 172.18.0.6`). Neither needs it: the signer
+  only signs, and `mta` reaches `main` by its service name.
+  In `compose.release.yaml` the pin pointed production
+  resolution at a test-only server, and the fixed address
+  was on `verify` instead of `dns`.
+- The test-only `verify` service looks up the `dns`
+  service by name at start and makes it its resolver
+  (`verify/use-test-dns`); checked: `dig TXT
+  backup._domainkey.client.test` answers from inside it.
+- Webmail trusted proxy: `proxy_whitelist` is the address of
+  `CONTINGENCY_TRUSTED_PROXY` (default `terminator`), looked
+  up only for a request that carries forwarding headers (the
+  lookup of a name that does not exist took 8 s, and the
+  file runs on every request: the health check timed out).
+  Checked: through the terminator the session cookie is
+  `secure` (about 0.03 s per request); a forged
+  `X-Forwarded-Proto` from another address is not trusted;
+  the health check answers in 0.04 s.
+- Not re-run: the scenario suite (it needs `python3` on the
+  host).
+
 ## Next tickets
 
 - E4-03: password hashing and secret handling — **closed (all three parts done)**; the

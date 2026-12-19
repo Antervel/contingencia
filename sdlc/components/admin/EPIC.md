@@ -1,128 +1,129 @@
-# EPIC 5: Hardening and packaging
+# EPIC 4: Admin service and interface (`admin` container)
 
 **Project:** Contingency Mail Appliance
-**Epic ID:** E5
-**Status:** Blocked until Epic 4 closes with GO (or GO WITH CHANGES)
-**Source documents:** `contingency-appliance-PRD.md` (section 8, IR-1 to IR-8, FR-20 to FR-23), `technical.md` (sections 2, 6, 7, 12), `epic-5-hardening/INPUTS.md` (created at the end of Epic 4), and the findings of Epics 1 to 4
+**Epic ID:** E4
+**Status:** Blocked until Epic 3 closes with GO (or GO WITH CHANGES)
+**Source documents:** `contingency-appliance-PRD.md` (FR-1 to FR-14, FR-18 to FR-23, IR-7), `technical.md` (section 4 and sections 6, 7), `epic-4-admin/INPUTS.md` (created at the end of Epic 3), and the findings of Epics 1 to 3
 
 ---
 
 ## 1. Why this epic exists
 
-After Epic 4, the product **works**: an administrator can run the appliance from a web page, and the mail system does what the PRD says. But "works in the lab" is not "can be installed, trusted and operated by a client for years". Many things that the earlier epics deliberately postponed are still open:
+The first three epics proved, by hand, that the mail system works: copies are made, mailboxes have two names, outgoing mail is signed, webmail is locked down. All of it was configured with **files written by a person**. A product the client's staff can run needs the opposite: an administrator opens a web page, adds a domain and a list of mailboxes, and the system **writes those files, applies them to the running containers, checks that they work, and undoes the change if they do not.**
 
-- The prototype publishes ports, mounts test files, and starts services in whatever order Compose chooses. A **production Compose definition** with a defined start-up order, truthful health checks, restart behavior, resource limits and log limits does not exist yet.
-- Mail on port 25 has **no TLS** configuration. Other mail servers will try to encrypt, and the client will expect them to succeed.
-- The containers run with the default Docker privileges. Some of them (the mail server, the mailbox server) need a few, most need none, and the admin service holds the Docker socket. Nobody has measured the **minimum** each needs.
-- **Backups and restores** have been mentioned in every epic ("back up the keys") and tested in none, except the small restore in the operator guide.
-- There is no **installer kit**: no list of variables to set, no check that a host is ready, no script that proves an installation works, no release bundle for an environment that **cannot reach the registry** (a sealed environment, `technical.md` 12.7).
-- **Upgrades** have not been tried: from one release to the next, with data and keys preserved, and a way back.
-- The documents for the people who keep it running (what to do when `main` goes down, when it returns, when a certificate expires, when a disk fills) do not exist yet.
-- There has been no **security review** of the whole product, only of its parts.
+That is this epic. The `admin` service is the only piece of code we write ourselves, and it is the part of the product that carries the most responsibility:
 
-This epic closes those gaps. It produces what Epic 6 needs to prove the product against a real `main`: **an installable, hardened, documented, upgradeable release**, plus the evidence that it survives the failures a real host will inflict on it.
+- It owns **all configuration state**, in plain text files that a human can read, back up and, in an emergency, edit.
+- It **generates** every file the other containers need. The earlier epics produced a **reference** for each (`reference/generated/`, `FORMAT.md`), and the service's output must match it **character for character**.
+- It holds the **Docker socket** (PRD IR-7), so it can run commands in the other containers, restart them and read their logs. It is therefore the most powerful component in the stack, and its own security matters more than any other.
+- It **verifies every change** in the running system and **rolls back** on failure (PRD FR-13a). A bad change must never leave the backup server half-configured at the moment `main` is down and people depend on it.
+- It holds the **private signing keys' lifecycle**: creating a key once per domain and never recreating it by accident (Epic 2).
 
-One property is checked more carefully than any other, because it is the reason the product exists: **the mail function must not depend on the admin service.** If `admin` stops, crashes or is being upgraded, mail must still be received, copied, queued, delivered to `main`, read in webmail, and signed on sending. (Hypothesis P10.)
+The build order follows `technical.md` and the dependency between the layers. Each layer is tested before the next one is built on it:
+
+1. **Core without Docker:** the state model and validation, password hashing, and the renderers, tested against the reference files with snapshot tests.
+2. **The Docker control layer:** exec, restart, health and logs, behind an interface that tests can replace with a fake.
+3. **The apply pipeline:** planning, execution, verification, rollback, crash recovery.
+4. **The web interface:** login, settings, domains, mailboxes, bulk edit, status.
+5. **Integration:** end-to-end scenarios against the real stack, scale tests, CI, documentation.
 
 ## 2. Prerequisites
 
-- Epic 4 is closed with the tag `e4-complete` and a GO or GO WITH CHANGES decision in `epic-4-admin/docs/FINDINGS-E4.md`.
-- `epic-5-hardening/INPUTS.md` exists. It is the single index of everything this epic needs from earlier work, created by ticket E4-17. If it is missing or incomplete, stop and ask.
-- The scenario suite (01 to 97) passes, and the pipeline builds, tests and publishes `mta`, `imap`, `dkim` and `admin`, and pins `webmail`.
-- A **test host**: a clean virtual machine with a supported operating system and the container tools installed, used for the install, reboot, upgrade and disaster-recovery tests. A **second host** on the same network, used as the "outside" (for port scans and for testing mail from another machine). Both are needed from the first ticket.
+- Epic 3 is closed with the tag `e3-complete` and a GO or GO WITH CHANGES decision in `epic-3-webmail/docs/FINDINGS-E3.md`.
+- `epic-4-admin/INPUTS.md` exists. It is the single index of everything this epic needs from earlier work, created by ticket E3-13. If it is missing or incomplete, stop and ask.
+- The following documents are final and read by everyone working on this epic:
+  - `reference/FORMAT.md` and the folders `reference/state/`, `reference/generated/`, `reference/dns-output/`, `reference/keys-layout/` and `reference/static/`;
+  - the apply sequence tables for `mta`, `imap` and `dkim` (from E1-09, E1-10, E2-09 and E2-11), including the **ordering rules**;
+  - the verification commands recorded in the findings of Epics 1 to 3;
+  - the key rules from Epic 2: a key is created **once**, and re-applying must never recreate it.
+- The whole scenario suite (scenarios 01 to 67) passes, and the pipeline publishes `mta`, `imap` and `dkim`.
+- The stack runs with the files hand-written in `prototype/config/`. Epic 4 replaces the hand-writing, not the files' formats.
 
 ## 3. Scope
 
 ### In scope
 
-- The **install-time configuration**: every variable, its default, its validation, and where secrets live.
-- The **production Compose definition**: start-up order, health checks, restart behavior, stop behavior, resource limits, log limits, volumes, networks, published ports.
-- **Container hardening**: privileges, capabilities, file systems, users, images, and a script that audits them.
-- **Mail TLS** on port 25 and the handling of certificate renewal without losing mail.
-- **Network exposure** and a host firewall template (including the way Docker bypasses ordinary host firewall rules).
-- **Persistence, backup and restore** of every volume, disk-full behavior, and a full restore drill.
-- **Host and operations requirements**: time, reboot, daemon settings, sizing, and monitoring hooks.
-- The **installer kit**: variable template, readiness check, guided install, and an install verification script, all testable.
-- The **release process**: versioning, the release manifest, the **offline bundle** for a sealed environment, upgrade and rollback including state migration.
-- **Runbooks** for the situations the product exists for, and the checklists for `main` and for DNS.
-- A **security review** and threat model of the whole product, with external-style scans.
-- **Failure drills** on a production-like host.
-- The consolidated **installation documentation**, tested by someone who did not write it.
-- CI checks for all of the above.
+- The Rust `admin` service and its container image, built and published by the pipeline like the other images.
+- The **state files** (`settings.toml`, `mail.toml`), their model, validation and safe writing, including hand-edited files.
+- **Password hashing** for mailboxes and for the administrator, and the handling of plaintext passwords in memory.
+- The **renderers** for every generated file and displayed text, byte-identical to the reference files.
+- The **Docker control layer** and its fake for tests.
+- The **apply pipeline**: planning, ordered execution across containers, verification, rollback, mail-data deletion after success, key creation, crash recovery and reconciliation, and serialization of concurrent changes.
+- The **web interface**: first-run setup, login, settings, domains, mailboxes, bulk edit with preview, status page, queue flush, and re-apply.
+- Security of the service itself: authentication, sessions, CSRF protection, login throttling, security headers, secret handling in logs and pages, and strict control of what it may execute through the Docker socket.
+- Automated scenarios (from number 68), scale tests, and the extended CI pipeline.
+- An operator guide for the administrator.
 
 ### Out of scope
 
-- The staging trial with the **real `main`**, real DNS, the real terminator and real mail providers (Epic 6). This epic uses a fake `main` and a private test certificate authority.
-- New product features. If hardening requires a behavior change, it goes through a documented decision.
-- A monitoring system, a log archive or an alerting service. The epic provides **hooks and a check script**, not infrastructure.
-- Configuring `main`, the client's terminator, the client's firewall, or the client's DNS. The epic writes **instructions** for them.
-- High availability of the appliance itself, clustering, or multiple appliances.
-- Disk or backup encryption **implemented by the product**. The epic gives the requirement and the guidance for the host.
-- Spam and virus filtering (excluded from the product).
+- Multiple administrator accounts, roles, and audit logs (PRD non-goals). A small history of the last apply results is kept for recovery and display, but it is not an audit log.
+- HTTPS for the admin interface (it is internal and plain HTTP, decided earlier).
+- Renaming a domain (delete and recreate instead).
+- Importing mailboxes from `main`, and any synchronization with `main`.
+- A **DNS check** button that looks up published records (recommended by Epic 2 as a suggestion). It is **not** built in this epic unless the epic owner decides otherwise (see section 11).
+- Translating the admin interface (English only in v1).
+- Anything that requires changing the formats fixed in Epics 1 to 3. If a format must change, it goes back through a documented change to `reference/FORMAT.md`, and the owner decides.
+- Production hardening and the install procedure (Epic 5), and the staging trial with a real `main` (Epic 6).
 
-## 4. Test fixtures and environment
+## 4. Test fixtures
 
-Reuses the fixtures of Epics 1 to 4, plus:
+Reuses the fixtures of Epics 1 to 3, plus:
 
 | Item | Value |
 |---|---|
-| Test host | A clean VM with the supported operating system, Docker and Compose at the minimum supported versions, and no other software. Snapshots taken before each destructive drill so it can be reset. |
-| Outside host | A second VM or machine on the same network, with a port scanner, a TLS scanner, an SMTP client and a web client. Plays the internet and the client's staff network. |
-| Private test certificate authority | A small CA created for tests, trusted by the test containers and the outside host. Issues certificates for `backup.client.test` (the appliance's host name) and for the test terminator. |
-| Short-lived certificates | Certificates valid for a few minutes, to test renewal and expiry quickly. |
-| Fake `main` | As before, plus a mode where it **accepts connections and then stalls**, to test long deferrals. |
-| Accelerated queue lifetime | A test setting that shortens the 100-day queue lifetime to minutes, used only in drills, never in the release configuration. |
-| Release candidate | A tagged build of everything, used for install, upgrade and offline tests. Two candidates (N and N+1) are needed for upgrade tests. |
-| Large state | The 20-domain, 1000-mailbox state from Epic 4, for backup size and restore time. |
+| Reference state | `reference/state/settings.example.toml` and `reference/state/mail.example.toml` (the fixture domains and mailboxes) |
+| Reference output | `reference/generated/` and `reference/dns-output/` (the files the renderers must reproduce exactly) |
+| Extra state fixtures | `admin/tests/fixtures/`: an **empty** state; a state with **one domain and no mailboxes**; a state with a **disabled** domain; a state with the **catch-all** on and off; a **large** state (generated by a script: 20 domains, 1000 mailboxes); and a set of **invalid** states and invalid inputs (see E4-02) |
+| Fake control layer | an in-memory implementation of the container controls, able to **inject a failure at any named step** |
+| Admin account for tests | created at first run by the test, never a fixed password committed for production use |
+| Third domain | `third.test` (as in E2-09), used for add and remove scenarios |
 
 ## 5. Target layout (additions)
 
 ```
 /
-├── compose.release.yaml               final production definition (pinned images, no prototype-only settings)
-├── install/
-│   ├── .env.example                   every install-time variable, commented
-│   ├── preflight.sh                   readiness check of a host (read-only)
-│   ├── install.sh                     guided installation (idempotent)
-│   ├── verify-install.sh              non-destructive proof that an installation works
-│   ├── check.sh                       status check for the client's monitoring (exit codes)
-│   ├── backup.sh, restore.sh          volume backup and restore
-│   ├── audit-hardening.sh             checks the running containers against the hardening rules
-│   ├── tls/                           certificate hook scripts and examples
-│   ├── firewall/                      host firewall templates
-│   └── bundle/                        offline bundle builder and loader
-├── drills/                            scripted failure drills for a production-like host
-├── docs/
-│   ├── INSTALL.md                     consolidated installation guide
-│   ├── UPGRADE.md                     upgrade and rollback procedure
-│   ├── RUNBOOKS.md                    what to do when ...
-│   ├── DNS-CHECKLIST.md               every DNS item for a domain
-│   ├── MAIN-SERVER-CHECKLIST.md       what to do on the client's main server
-│   ├── SECURITY.md                    threat model, review results, residual risks
-│   ├── HARDENING.md                   the hardening rules and their exceptions
-│   ├── SIZING.md                      requirements and sizing
-│   ├── RELEASE.md                     how releases are made
-│   └── FINDINGS-E5.md                 results and decisions for this epic
-└── .github/workflows/                 extended: installer kit tests, hardening audit, release workflow
+├── compose.yaml                       adds: admin (Docker socket, config volume rw, keys volume rw, port 8080 on an internal interface)
+├── compose.release.yaml               adds: admin
+├── admin/
+│   ├── Cargo.toml, Cargo.lock
+│   ├── Dockerfile                     multi-stage: build, then a small runtime image
+│   ├── src/
+│   │   ├── main.rs                    startup, configuration from environment
+│   │   ├── state/                     model, validation, reading and writing the state files
+│   │   ├── render/                    one renderer per generated file and per displayed text
+│   │   ├── secrets/                   password hashing, handling of plaintext
+│   │   ├── docker/                    control layer: trait, real implementation, fake
+│   │   ├── apply/                     plan, execute, verify, rollback, journal, reconcile
+│   │   ├── web/                       routes, sessions, authentication, security headers
+│   │   └── status/                    health, queue, logs
+│   ├── templates/                     HTML templates
+│   ├── static/                        the one small script file and the stylesheet (no external resources)
+│   └── tests/
+│       ├── fixtures/
+│       └── snapshots/
+├── prototype/tests/scenarios/         new scenarios, numbered from 68
+└── docs/
+    ├── FINDINGS-E4.md                 results and decisions for this epic
+    └── OPERATOR-GUIDE.md              the administrator's guide
 ```
 
 ## 6. Hypotheses to confirm or refute
 
-Each gets a **PASS / FAIL / CHANGED** result in `FINDINGS-E5.md`.
+Each gets a **PASS / FAIL / CHANGED** result in `FINDINGS-E4.md`.
 
 | ID | Hypothesis | Tickets |
 |---|---|---|
-| P1 | From empty volumes, the whole stack reaches the all-healthy state **in a defined order with no manual step**, and after a host reboot it returns to service **by itself**, within the target time. | E5-02, E5-07, E5-12 |
-| P2 | Every health check **reflects the real condition** of its service: it passes when the service works and fails when it is broken, and the start-up order prevents any service from starting with missing configuration. | E5-02 |
-| P3 | The hardening rules (minimum privileges, no new privileges, restricted file systems, resource limits) are applied to **every** container **without breaking any scenario**, and an automated audit confirms them. | E5-03 |
-| P4 | Mail TLS works for inbound and outbound mail, certificate **renewal takes effect without losing or refusing mail**, and the settings do not reject legitimate older senders. | E5-04 |
-| P5 | Only the intended ports are reachable, from the **outside host** and from other machines; every internal port is unreachable; and the host firewall template works **despite** Docker's own firewall rules. | E5-05 |
-| P6 | The backup and restore procedure restores a **working appliance** (state, keys, stored mail, queue) on a clean host within the target time, **without regenerating any key** and without changing DNS. | E5-06 |
-| P7 | Disk-full and resource exhaustion on any volume are **safe**: no silent loss of mail, a clear condition in the status page and the check script, and a full recovery when space returns. | E5-06, E5-12 |
-| P8 | The installer kit installs a working appliance on a clean host from the documents alone, **online and offline**, idempotently, and the readiness check catches the common mistakes. | E5-01, E5-08, E5-09, E5-13 |
-| P9 | An **upgrade** from release N to N+1, including any state migration, preserves data, keys and behavior, and the **rollback** to N works. | E5-09 |
-| P10 | The mail function **does not depend on `admin`**: with the admin service stopped, crashed, restarting or upgrading, mail is received, copied, queued, relayed, read, sent and signed. | E5-12 |
-| P11 | The security review finds **no unaddressed high-risk item**, and every residual risk is documented with its assumption and accepted by the owner. | E5-11 |
+| A1 | The renderers reproduce every file in `reference/generated/` and `reference/dns-output/` **byte for byte** from the reference state, for every fixture state including the empty state, and are fully deterministic. | E4-04 |
+| A2 | Password hashes produced by the chosen library are **accepted by Dovecot**, for all kinds of passwords (long, Unicode, special characters), and plaintext passwords never reach logs or storage. | E4-03 |
+| A3 | The Docker control layer can run commands in the other containers (with arguments and standard input, capturing output and exit codes, with timeouts), restart them and wait for health, and read logs, **using only the Docker API**, and does so only for a fixed set of known commands. | E4-05 |
+| A4 | The apply pipeline is **all or nothing from the user's point of view**: after any change, the system is either fully in the new, verified state or fully back in the previous one. The ordering rules (for example, the signer before mailboxes) always hold. | E4-06, E4-07, E4-08 |
+| A5 | Killing the service at **any step** of an apply leaves a state that the service **repairs by itself** when it starts again, with no manual action. | E4-09 |
+| A6 | Applying is **idempotent**, and keys are never recreated or overwritten for a domain that already has one. | E4-08, E4-15 |
+| A7 | Concurrent requests are **serialized**, and each user action gets a clear, accurate result. | E4-07, E4-12, E4-13 |
+| A8 | The **preview** of a bulk edit shows exactly what will be applied, nothing more and nothing less, and bad input is reported with line numbers before anything changes. | E4-13 |
+| A9 | The interface meets its **security requirements**: only the administrator can use it, login is throttled, state-changing requests are protected against forgery, no secret is shown or logged, and the service can run **only** the commands on its fixed list. | E4-10, E4-15 |
+| A10 | The **status page** is accurate (component health, queue size and age, recent logs), and the **flush queue** and **re-apply** actions work. | E4-14 |
+| A11 | With a large installation (20 domains, 1000 mailboxes) the interface stays usable and an apply, including verification, completes within an agreed time. | E4-07, E4-08, E4-15 |
 
 ## 7. Fallbacks if a hypothesis fails
 
@@ -130,89 +131,85 @@ Decided in advance.
 
 | Fallback ID and failure | Fallback |
 |---|---|
-| F2: P2 fails (a health check cannot tell a broken service from a healthy one) | Make the check test a **real operation** (a lookup, a connection with a protocol exchange) instead of a bare port check, and record the extra cost. |
-| F3: P3 fails (a hardening rule breaks a service) | Relax **only that rule for only that container**, document the exception and the reason in `HARDENING.md`, and make the audit script expect it. Never relax a rule globally. |
-| F4: P4 fails (the TLS settings reject legitimate senders) | Return to opportunistic TLS with the most tolerant protocol settings that are still acceptable (record them), and accept unencrypted delivery for senders that cannot do better, as every public mail server must. |
-| F5: P5 fails (Docker publishes a port the host firewall does not cover) | Bind the published ports to **specific addresses**, and use the Docker-specific firewall chain in the template. |
-| F6: P6 fails (the restore needs manual repair) | Fix the procedure and the scripts. If a part cannot be restored consistently while running, **require a short stop of `mta` and `imap` for the backup window** and document it. |
-| F7: P7 fails (a full volume causes loss or a hang) | Add a **free-space guard** in the check script and the status page (warning at a threshold), and make the affected service refuse mail with a temporary error **before** the volume is completely full, so the sender keeps and retries it. |
-| F8: P8 fails (the kit cannot be made reliable in the sealed environment) | Reduce the guided install to documented manual steps plus the readiness and verification scripts, which are the parts that matter most. |
-| F9: P9 fails (an upgrade loses data or cannot roll back) | Require a **backup before every upgrade** as a hard step of the procedure (the script refuses to continue without it), and mark any upgrade that includes an irreversible migration in the release notes. |
-| F10: P10 fails (mail depends on `admin`) | This is a **design defect**. Find and remove the dependency (a start-up wait, a shared file, a health check). Do not mask it. If it cannot be removed, it is a NO-GO until the owner decides. |
+| F1: A2 fails (the library's hashes are not accepted by Dovecot in some cases) | Produce hashes by running Dovecot's own password tool inside the `imap` container (the plaintext passes through standard input, never through arguments). Slower but certain. Acceptable in this sealed environment. |
+| F2: A3 fails (the Docker library lacks something needed, such as standard input for exec) | Talk to the Docker API directly with a small HTTP client for the few calls needed. The control-layer interface does not change, so nothing above it is affected. |
+| F3: A4 fails (cannot make the change atomic across containers) | Keep **all or previous** by rollback with verification, and provide an explicit **repair** action that re-renders everything from the state files. The user always sees one of two outcomes: applied and verified, or rolled back. |
+| F4: A5 fails (recovery after a kill is unreliable) | Add an explicit **repair on start** step that always re-renders and reapplies from state, and a **repair** button, before anything else is accepted. Accept a short delay at startup. |
+| F5: A11 fails (apply is too slow at scale) | Batch lookups into single commands inside the containers, verify password hashes for the changed mailboxes only up to a limit and verify the rest structurally, and run independent checks in parallel. Record the verification coverage that results. |
+| F6: A9 fails (a protection cannot be met with the chosen approach) | Tighten rather than relax: disable the feature, or require re-entering the administrator's password for sensitive actions. |
+| F7: the interface cannot be built with server-rendered pages and one small script | Add a very small amount of plain browser script for the specific page. No framework, no build step, no external resource. |
 
 ## 8. Tickets
 
-| ID | Title | Size | Depends on |
-|---|---|---|---|
-| E5-01 | Install-time configuration and secrets | M | Epic 4 closed |
-| E5-02 | Production Compose definition: order, health, restart, limits | L | E5-01 |
-| E5-03 | Container hardening and the audit script | L | E5-02 |
-| E5-04 | Mail TLS and port 25 hardening | L | E5-02 |
-| E5-05 | Network exposure and the host firewall template | M | E5-02 |
-| E5-06 | Persistence, backup, restore and disk-full behavior | L | E5-02 |
-| E5-07 | Host requirements, sizing and the monitoring check script | M | E5-02, E5-06 |
-| E5-08 | Installer kit: readiness check, guided install, verification | L | E5-01, E5-02, E5-07 |
-| E5-09 | Release process, offline bundle, upgrade and rollback | L | E5-08 |
-| E5-10 | Runbooks and the checklists for `main` and for DNS | M | E5-04, E5-06 |
-| E5-11 | Security review and threat model | L | E5-03, E5-04, E5-05 |
-| E5-12 | Failure drills on a production-like host | L | E5-06, E5-08 |
-| E5-13 | Installation documentation and the dry-run installs | M | E5-08, E5-09, E5-10 |
-| E5-14 | CI for packaging and the release gates | M | E5-08, E5-09 |
-| E5-15 | Findings report and go/no-go | S | all other tickets |
+| ID | Title | Layer | Size | Depends on |
+|---|---|---|---|---|
+| E4-01 | Project skeleton, container image and CI for the Rust service | Foundation | M | Epic 3 closed |
+| E4-02 | State model, validation and safe file handling | Core | L | E4-01 |
+| E4-03 | Password hashing and secret handling | Core | M | E4-02 |
+| E4-04 | Renderers and snapshot tests against the reference files | Core | L | E4-02 |
+| E4-05 | Docker control layer and its fake | Control | L | E4-01 |
+| E4-06 | Apply planning: the diff and the ordered steps | Apply | M | E4-02, E4-04 |
+| E4-07 | Apply execution: staging, swap, reload and rollback | Apply | L | E4-05, E4-06 |
+| E4-08 | Verification, key creation and mail-data deletion | Apply | L | E4-07 |
+| E4-09 | Crash recovery, drift detection and reconciliation | Apply | L | E4-08 |
+| E4-10 | Web foundation: sessions, login, protections, templates | Interface | L | E4-02, E4-03 |
+| E4-11 | First-run setup and the settings page | Interface | M | E4-10, E4-07 |
+| E4-12 | Domains pages | Interface | L | E4-11, E4-08 |
+| E4-13 | Mailboxes pages and bulk edit with preview | Interface | L | E4-12 |
+| E4-14 | Status page and operations (queue, logs, flush, re-apply) | Interface | M | E4-10, E4-05, E4-09 |
+| E4-15 | End-to-end scenarios, scale test, security tests and CI | Integration | L | E4-13, E4-14 |
+| E4-16 | Operator guide | Integration | S | E4-13, E4-14 |
+| E4-17 | Findings report and go/no-go | Integration | S | all other tickets |
 
-Suggested order: 01, 02, then 03, 04, 05 and 06 in parallel, 07, 08, 09, then 10, 11 and 12 in parallel, 13, 14 (started early and grown), 15.
+Suggested order: 01, then 02, 03 and 05 in parallel, 04, then 06, 07, 08, 09 in sequence, 10 started in parallel with the apply layer, then 11, 12, 13, 14, then 15 (started early and grown), 16, 17.
 
 Sizes are rough: S about half a day, M about one day, L two to four days.
 
 ## 9. Definition of done for the epic
 
-1. On a **clean host**, using only the release bundle and `docs/INSTALL.md`, someone who did not write the documents installs the appliance (online and offline), completes the first-run setup, and passes `verify-install.sh`.
-2. Every hypothesis P1 to P11 has a result with evidence in `docs/FINDINGS-E5.md`.
-3. The production Compose definition contains **no prototype-only setting**: no test ports, no test mounts, no test profile services, no unpinned image.
-4. The hardening audit passes on the running stack, every exception is documented, and the whole scenario suite still passes with the hardening applied.
-5. Mail TLS works, and a certificate renewal takes effect with no lost mail.
-6. A full backup and restore on a clean host brings back a working appliance with the **same keys** and a **working DNS setup unchanged**.
-7. An upgrade from one release to the next, and the rollback, are demonstrated.
-8. With `admin` stopped, the mail function continues (P10).
-9. The security review is complete, and the owner has signed the residual risks.
-10. The runbooks, the DNS checklist and the checklist for `main` exist and were exercised in at least one drill each.
-11. The pipeline builds and checks the installer kit and the documents, and creates a release (manifest, bundle, checksums) from a tag.
-12. `technical.md` is updated: every **(verify)** marker for these topics is resolved.
-13. A go/no-go decision for Epic 6 is recorded.
+1. `docker compose up` brings up the whole appliance including `admin`, from an empty state, with the administrator completing first-run setup in the browser, and no file written by hand.
+2. Every hypothesis A1 to A11 has a result with evidence in `docs/FINDINGS-E4.md`.
+3. Through the interface, an administrator can: add a domain, add mailboxes one by one and in bulk, change a password, delete a mailbox, turn the catch-all on and off, delete a domain, change settings, and see the status. After each action, mail flows as the PRD says, with no other manual step, and the change has been verified automatically.
+4. A deliberately failing change is **rolled back**, the previous behavior is intact, and the interface says what happened (PRD AC-5 to AC-11a).
+5. Killing the service at any step of an apply is repaired on the next start.
+6. The state files are plain text, readable and editable by hand, and the interface can re-apply after a hand edit.
+7. The generated files match the reference byte for byte, and the build fails if they do not.
+8. The scenario suite, extended with scenarios 68 and up, passes three times in a row, and the pipeline runs it with `admin` included.
+9. The `admin` image is built, tested and published by the pipeline on every push to `main`.
+10. `docs/OPERATOR-GUIDE.md` was followed by someone who did not write it.
+11. `technical.md` is updated: every **(verify)** marker for the admin service is resolved, and any change to the design is reflected.
+12. A go/no-go decision for Epic 5 is recorded.
 
 ## 10. Risks specific to this epic
 
-- **Hardening that breaks a service only at runtime.** A dropped capability can fail only when a rare event happens (a log rotation, a queue cleanup, a first start). Every hardening rule is therefore tested with the **full scenario suite and the drills**, not only with a start-up check.
-- **Docker and the host firewall.** Docker's published ports can bypass ordinary host firewall rules. A firewall that appears to block a port and does not is a classic hole. The outside-host port scan, not the rule file, is the proof.
-- **Restores that were never tried.** A backup nobody has restored is a hope. The restore drill, on a clean host, with the large state, is mandatory, and is repeated at the end of the epic.
-- **Keys in backups.** The signing keys are in the backups. Backup storage becomes a place where an attacker could sign mail as the client's domains. The guidance on protecting backups is part of the product, not an afterthought.
-- **The sealed environment.** Everything that depends on the internet (pulling images, fetching packages, checking certificate revocation, time synchronization) must be examined, because the target environment may have none of it.
-- **Time.** DKIM signatures, certificates, queue lifetimes and log timestamps all depend on correct time. A host with a wrong clock produces failures that look unrelated.
-- **Documents that describe the lab.** The installation guide must be followed by someone **unfamiliar with the project**, on **new** machines, or it will be wrong in the first real installation.
-- **Scope creep.** No new features, no extra tooling for its own sake. Each script or document exists because a person will need it at a specific moment, named in its ticket.
+- **The service is the most powerful component and the one we wrote ourselves.** It holds the Docker socket. A flaw in its input handling is not just a web vulnerability, it is control of the host. The defense is layered: strict, typed validation of every input; **no shell, ever** (commands are fixed lists of arguments, with user values passed as separate arguments or standard input); a **fixed set of known commands**; authentication and request protection; and no exposure beyond the internal interface.
+- **Drift between the reference and the renderer.** If the renderer and the reference files disagree, either the reference is wrong (a decision recorded in `FORMAT.md`) or the renderer is. The snapshot tests exist so the disagreement is found **at build time**, never in production.
+- **Half-applied state.** Writing files in several containers' views, reloading several services, and restarting a signer is a sequence that can fail in the middle. The pipeline's rules (staging, snapshot, ordered reload, verification, rollback, journal) exist for this reason, and the crash tests (E4-09) are the proof. They are not optional.
+- **Regenerating a key by accident.** Documented in Epic 2 as the most dangerous mistake. A test must prove it cannot happen through any path: a re-apply, an edit, a restart, a crash recovery, or a bulk edit.
+- **Plaintext passwords.** They pass through the browser, memory and, possibly, a command's standard input. They must never reach a log, a state file, an error page, a command-line argument, a journal or a snapshot. A test searches for them.
+- **Verification that gives false confidence.** A check that passes because it tested the wrong thing is worse than no check. Every verification must be shown, by a deliberate break, to be able to fail.
+- **Scale.** One command per address in a bulk change would make an apply slow. The batching design is part of the work, not an optimization for later.
+- **Scope creep.** The interface is plain: forms, tables and messages. No dashboards, charts, themes or extra features.
 
 ## 11. Open decisions for the epic owner
 
-None block the start; each must be settled before the epic ends.
+None of these block the start, but each must be settled before the epic ends.
 
-- **Supported host**: the operating systems and the minimum Docker and Compose versions the product supports.
-- **Backup responsibility**: who runs backups, where they are stored, how they are encrypted, and the retention. (The epic provides scripts and guidance; the client chooses.)
-- **Restore time target** (proposed: under one hour for the large state on the supported host) and **cold start time target** (proposed: under five minutes to all-healthy).
-- **Image signing and the release signature**: whether to sign the release bundle and the images (the epic can implement it once the owner chooses a method), or only publish checksums.
-- **Vulnerability scanning of images** (`technical.md` 12.7 said "not in v1"): whether to add a scan to the pipeline, and whether it blocks a release or only reports.
-- **Guided installer or documents only**: whether `install.sh` is part of the product (recommended), or only the documents and the readiness and verification scripts.
-- **Log retention**: how much log history stays on the host (the container logging limits), and whether the client collects logs elsewhere.
-- **Monitoring**: which signals the client's monitoring should watch, and how (the check script's exit codes, plain port and page checks, or both).
-- **Security review sign-off**: who signs the residual risks for the client.
+- **Password rules** for mailboxes: a minimum length, and whether the interface offers a generated password. (Default proposed: minimum length of 10, with a generate button.)
+- **Maximum sizes:** the largest number of domains and mailboxes the interface must handle (proposed target: 20 domains and 1000 mailboxes) and the apply time considered acceptable (proposed: under 30 seconds including verification).
+- **DNS check button** (Epic 2 recommendation): in or out of v1. Default: out.
+- **Apply history:** how many recent results are kept and shown (proposed: the last 20, in a plain text file).
+- **Download of the state:** whether the interface offers a download of `settings.toml` and `mail.toml` for backup. (If yes, the password hashes in `mail.toml` are sensitive, and the download needs the administrator's password again.)
+- **Session lifetime** of the administrator (proposed: 8 hours of inactivity limit of 30 minutes).
 
 ## 12. Conventions
 
-The conventions of the earlier epics apply: one branch per ticket, comments in every configuration file and script, evidence stored in `docs/evidence/E5-xx/`, every test command recorded in the ticket, every failure's log lines saved before anything is changed, and results in `docs/FINDINGS-E5.md` even when everything passes.
+The conventions of the earlier epics apply: one branch per ticket, comments in configuration files, evidence stored in `docs/evidence/E4-xx/`, every test command recorded in the ticket, and every failure's log lines saved before anything is changed. Results go to `docs/FINDINGS-E4.md`, even when everything passes.
 
-Additional rules for this epic, because it produces scripts and operational documents:
+Additional rules for this epic, because it is application code:
 
-- **Scripts are small, readable and safe.** Each script states what it does in its first lines, fails on any error, never deletes anything without an explicit option, prints what it is about to do, and has a **dry-run** mode where it changes anything. Every script is checked with a script linter in CI.
-- **Every script and document is tested on a clean machine.** "It works on my laptop" is not evidence.
-- **Documents contain commands that were run.** Every command in a document was copied from a terminal where it worked, and the document ends with the version and date it was checked against.
-- **No secret in any script, document, example file, log or output.** Examples use obviously fake values.
-- **Everything the client's staff must do is written for a tired person at 3 a.m.:** short steps, the expected result after each step, and what to do if it is not what was expected.
+- **Tests first for the core.** The state, render and plan layers are pure functions and are written with their tests. No code in those layers may talk to the network, the Docker socket or the clock without going through an interface.
+- **Formatting and lints are enforced** in CI. The build fails on formatting differences, on warnings, and on test failures.
+- **No unsafe code**, and no new dependency without a written reason in the ticket that adds it (what it does, why not do without, its maintenance state and license).
+- **Errors are values with meaning.** Every failure shown to the administrator has a stable, readable message, and the full technical detail goes to the log, never to the page.
+- **Every command run in a container is listed in one place** (the control layer's list of known commands), and each is covered by a test.

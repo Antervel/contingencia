@@ -1790,6 +1790,54 @@ volumes:
 - Not yet done: the setup from a truly empty volume on the real stack and
   the live check with `postconf` after a settings change.
 
+## E4-12: Domains pages
+
+### 1. What was built
+
+- `admin/src/web/domains.rs`: the list (state, mailboxes, catch-all, key
+  status, "MISSING" in words), a domain's page (status, DNS records, actions),
+  add, enable and disable, catch-all on, off and password, delete, and a new
+  key for a domain whose key is missing.
+- Changes with more than a trivial effect (add, enable or disable, the
+  catch-all) show a confirmation with what happens in plain language and the
+  plan summary. The pending change (the new state and any password) is kept
+  on the server, by session, never in the page; the confirmation is refused
+  if the state changed meanwhile.
+- Delete and the new key need the domain name typed; the delete page lists
+  the mailboxes, the catch-all, the stored mail and the key that will be
+  destroyed.
+- After a change the browser is sent to `/result`, which reads the last
+  result from the journal: a refresh, or a restart, shows it again. A
+  failure says nothing was changed (rolled back) or, when the rollback
+  failed, points to the status page for a repair; busy and unreachable
+  containers are said plainly.
+- The DNS section shows the renderer's `dns-output/<domain>.txt` (the
+  record name, type and value, with the split for publication) in a
+  selectable read-only box, the selector in use with the rule about
+  `main`'s selector, the SPF instruction (add to the record, never replace),
+  the DMARC instruction (leave an existing record), and the reverse DNS and
+  MX notes; it says the appliance cannot know whether the records are
+  published.
+- A new key (`Work::ReplaceKey`): the explicit, confirmed replace of E4-08
+  step 8, then a reconcile so the signer tables list the key; the page warns
+  that the published record must be replaced.
+
+### 2. Tests (`web::tests`)
+
+- An add creates the key and the domain, the result survives a refresh, and
+  the DNS section shows the rendered record byte for byte.
+- A failed add (the key generator fails) leaves no key folder and no domain.
+- Injection attempts in the name (`;`, `$()`, newline, `../`, 300
+  characters, a Cyrillic look-alike, L, `.invalid`) are refused and the fake
+  control layer records no call.
+- Delete refuses a wrong typed name and removes the domain and its key with
+  the right one; disable and the catch-all are applied through their
+  confirmation; a missing key is shown and the new key needs the typed name.
+- Not yet done: the same on the real stack (with mail flowing for a mailbox
+  of the added domain), progress polling while an apply runs (the page waits
+  for the result instead), and the domain names in addresses are plain
+  (validated names only, every value HTML-escaped).
+
 ## Next tickets
 
 - E4-03: password hashing and secret handling — **closed (all three parts done)**; the

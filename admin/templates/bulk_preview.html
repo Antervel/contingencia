@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Preview of the bulk edit{% endblock %}
+{% block content %}
+<h1>Preview of the bulk edit of {{ domain }}</h1>
+<table class="data">
+<tr><th>To create</th><td>{{ created.len() }}</td></tr>
+<tr><th>Password to change</th><td>{{ changed.len() }}</td></tr>
+<tr><th>To delete</th><td><strong>{{ deleted.len() }}</strong></td></tr>
+<tr><th>Unchanged</th><td>{{ unchanged }}</td></tr>
+</table>
+<p class="hint">{{ summary }} Estimated time: about {{ seconds }} seconds.</p>
+{% if !deleted.is_empty() %}
+<div class="confirm">
+<p><strong>These mailboxes and all their stored mail will be destroyed:</strong></p>
+<ul>{% for name in deleted %}<li>{{ name }}@{{ domain }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+{% if !created.is_empty() %}
+<h2>To create (password will be set)</h2>
+<ul>{% for name in created %}<li>{{ name }}@{{ domain }}</li>{% endfor %}</ul>
+{% endif %}
+{% if !changed.is_empty() %}
+<h2>Password will be changed</h2>
+<ul>{% for name in changed %}<li>{{ name }}@{{ domain }}</li>{% endfor %}</ul>
+{% endif %}
+<form class="panel" method="post" action="/mailboxes/bulk/confirm">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="token" value="{{ token }}">
+{% if !deleted.is_empty() %}
+<div class="field">
+<label for="deletions">Type the number of mailboxes that will be deleted ({{ deleted.len() }})</label>
+<input id="deletions" name="deletions" type="text" autocomplete="off" required>
+</div>
+{% endif %}
+<button type="submit">Apply</button>
+</form>
+<p><a href="/mailboxes/bulk?domain={{ domain }}">Change the list</a></p>
+{% endblock %}

@@ -28,9 +28,11 @@ pub struct Pending {
     what: String,
     /// The state version the change was built from.
     version: String,
+    /// A password the service generated, shown once after success.
+    reveal: Option<(String, Secret)>,
 }
 
-fn current(state: &AppState) -> Result<(StateSet, String), String> {
+pub(super) fn current(state: &AppState) -> Result<(StateSet, String), String> {
     let settings =
         Settings::read(&state.data_dir.join("settings.toml")).map_err(|e| e.to_string())?;
     let mail = Mail::read(&state.data_dir.join("mail.toml")).map_err(|e| e.to_string())?;
@@ -242,7 +244,8 @@ fn explain(error: &str, name: &str, l_name: &str) -> String {
 }
 
 /// Keep a change and show its confirmation page with the plan summary.
-fn confirm(
+#[allow(clippy::too_many_arguments)]
+pub(super) fn confirm_with(
     state: &AppState,
     session: &SessionInfo,
     old: StateSet,
@@ -250,6 +253,7 @@ fn confirm(
     logins: Vec<Login>,
     what: String,
     version: String,
+    reveal: Option<(String, Secret)>,
 ) -> Response {
     let summary = crate::apply::plan::compute_change_set(&old, &new)
         .map(|c| crate::apply::plan::summarize(&crate::apply::plan::build_plan(&c), &c).human)
@@ -267,6 +271,7 @@ fn confirm(
                 logins,
                 what,
                 version,
+                reveal,
             },
         );
     page(
@@ -280,6 +285,18 @@ fn confirm(
             summary,
         },
     )
+}
+
+fn confirm(
+    state: &AppState,
+    session: &SessionInfo,
+    old: StateSet,
+    new: StateSet,
+    logins: Vec<Login>,
+    what: String,
+    version: String,
+) -> Response {
+    confirm_with(state, session, old, new, logins, what, version, None)
 }
 
 /// Apply the change the session confirmed.
@@ -303,6 +320,14 @@ pub async fn confirmed(
         );
     }
     let _ = pending.what;
+    if let Some(reveal) = pending.reveal {
+        // Shown once on the result page, if the change is applied.
+        state
+            .reveal
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(session.id.clone(), reveal);
+    }
     run(
         &state,
         Work::Apply {
@@ -316,7 +341,7 @@ pub async fn confirmed(
 
 /// Run work, then show the result page (Post/Redirect/Get: the result is
 /// read back from the journal, so a refresh shows it again).
-async fn run(state: &AppState, work: Work) -> Response {
+pub(super) async fn run(state: &AppState, work: Work) -> Response {
     if state.pipeline_busy() {
         return Redirect::to("/result?busy=1").into_response();
     }
@@ -326,7 +351,7 @@ async fn run(state: &AppState, work: Work) -> Response {
     }
 }
 
-fn result_message(session: &SessionInfo, text: &str) -> Response {
+pub(super) fn result_message(session: &SessionInfo, text: &str) -> Response {
     page(
         StatusCode::CONFLICT,
         ResultPage {
@@ -337,6 +362,7 @@ fn result_message(session: &SessionInfo, text: &str) -> Response {
             result: String::new(),
             ok: false,
             repair: false,
+            reveal: None,
         },
     )
 }
@@ -374,6 +400,14 @@ pub async fn result(
     let result = last.unwrap_or_else(|| "No change was applied yet.".to_string());
     let ok = result.starts_with("Applied and verified") || result.starts_with("Nothing to do");
     let repair = result.contains("rollback failed");
+    // A generated password, once, and only after a success.
+    let reveal = state
+        .reveal
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&session.id)
+        .filter(|_| ok)
+        .map(|(user, password)| (user, password.as_password().to_string()));
     page(
         StatusCode::OK,
         ResultPage {
@@ -384,6 +418,7 @@ pub async fn result(
             result,
             ok,
             repair,
+            reveal,
         },
     )
 }

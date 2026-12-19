@@ -10,7 +10,9 @@
 // security headers; every request is limited in size, time and number, and
 // logged without its body, cookies, tokens or query values.
 
+pub mod bulk;
 pub mod domains;
+pub mod mailboxes;
 pub mod pages;
 pub mod runner;
 pub mod session;
@@ -40,6 +42,9 @@ use tracing::{error, info, warn};
 /// are posted before a session exists (double submit: the form field must
 /// equal the cookie).
 pub const PRE_COOKIE: &str = "contingency_pre";
+
+/// The largest body of the bulk edit route (the list, urlencoded).
+pub const BULK_BODY_LIMIT: usize = 3 * bulk::MAX_BYTES;
 
 /// The header that carries the session token in a script-driven request.
 pub const TOKEN_HEADER: &str = "x-csrf-token";
@@ -101,6 +106,11 @@ pub struct AppState {
     /// Changes waiting for their confirmation, by session (ticket E4-12): the
     /// new state and the passwords stay on the server, never in a page.
     pub pending: std::sync::Mutex<std::collections::HashMap<String, domains::Pending>>,
+    /// A generated password to show once on the next result page, by session.
+    pub reveal:
+        std::sync::Mutex<std::collections::HashMap<String, (String, crate::secrets::Secret)>>,
+    /// Bulk previews waiting for their confirmation, by one-time token.
+    pub previews: std::sync::Mutex<std::collections::HashMap<String, mailboxes::Preview>>,
     /// The name of the internal domain L (set at install time).
     pub internal_domain: String,
     /// Runs the apply pipeline (the real containers, or the fake in tests).
@@ -146,6 +156,8 @@ impl AppState {
             data_dir,
             keys_dir,
             pending: std::sync::Mutex::new(std::collections::HashMap::new()),
+            reveal: std::sync::Mutex::new(std::collections::HashMap::new()),
+            previews: std::sync::Mutex::new(std::collections::HashMap::new()),
             internal_domain,
             runner,
             setup: std::sync::Mutex::new(setup),
@@ -238,6 +250,13 @@ pub const ROUTES: &[RouteSpec] = &[
     route("POST", "/domains/new-key", Group::Protected),
     route("POST", "/confirm", Group::Protected),
     route("GET", "/result", Group::Protected),
+    route("GET", "/mailboxes", Group::Protected),
+    route("POST", "/mailboxes/add", Group::Protected),
+    route("POST", "/mailboxes/password", Group::Protected),
+    route("POST", "/mailboxes/delete", Group::Protected),
+    route("GET", "/mailboxes/bulk", Group::Protected),
+    route("POST", "/mailboxes/bulk", Group::Protected),
+    route("POST", "/mailboxes/bulk/confirm", Group::Protected),
 ];
 
 /// The handler of a route of the table.
@@ -271,6 +290,16 @@ fn handler(spec: &RouteSpec) -> MethodRouter<Shared> {
         ("POST", "/domains/new-key") => on(filter, domains::new_key),
         ("POST", "/confirm") => on(filter, domains::confirmed),
         ("GET", "/result") => on(filter, domains::result),
+        ("GET", "/mailboxes") => on(filter, mailboxes::list),
+        ("POST", "/mailboxes/add") => on(filter, mailboxes::add),
+        ("POST", "/mailboxes/password") => on(filter, mailboxes::change_password),
+        ("POST", "/mailboxes/delete") => on(filter, mailboxes::delete),
+        ("GET", "/mailboxes/bulk") => on(filter, mailboxes::bulk_page),
+        // The bulk list asks for a larger body (ticket E4-13), explicitly.
+        ("POST", "/mailboxes/bulk") => {
+            on(filter, mailboxes::bulk_preview).layer(DefaultBodyLimit::max(BULK_BODY_LIMIT))
+        }
+        ("POST", "/mailboxes/bulk/confirm") => on(filter, mailboxes::bulk_confirm),
         #[cfg(test)]
         ("GET", "/test/fail") => on(filter, tests::fail),
         #[cfg(test)]
@@ -597,7 +626,12 @@ async fn guard(State(state): State<Shared>, request: Request, next: Next) -> Res
             .and_then(|v| v.to_str().ok())
             .map(str::to_string);
         let (parts, body) = request.into_parts();
-        let Ok(bytes) = axum::body::to_bytes(body, state.config.body_limit).await else {
+        let limit = if parts.uri.path() == "/mailboxes/bulk" {
+            BULK_BODY_LIMIT
+        } else {
+            state.config.body_limit
+        };
+        let Ok(bytes) = axum::body::to_bytes(body, limit).await else {
             return page(StatusCode::PAYLOAD_TOO_LARGE, ErrorPage::too_many());
         };
         let form_token = form_field(&bytes, "csrf");

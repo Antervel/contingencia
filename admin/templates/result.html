@@ -13,5 +13,12 @@ needs a repair: see the <a href="/status">Status page</a>.</div>
 was changed.</div>
 {% endif %}
 {% endif %}
+{% if let Some((user, password)) = reveal %}
+<div class="confirm" role="alert">
+<p>The generated password of <span class="code">{{ user }}</span>:</p>
+<p><input class="code" type="text" readonly value="{{ password }}" aria-label="Generated password"></p>
+<p><strong>Copy it now: it will not be shown again.</strong></p>
+</div>
+{% endif %}
 <p><a href="/domains">Back to the domains</a></p>
 {% endblock %}

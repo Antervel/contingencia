@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Mailboxes of {{ domain }}{% endblock %}
+{% block content %}
+<h1>Mailboxes of {{ domain }}</h1>
+<p><a href="/domains/view?name={{ domain }}">Back to the domain</a> ·
+<a href="/mailboxes/bulk?domain={{ domain }}&amp;prefill=1">Bulk edit</a></p>
+{% if catch_all %}
+<p>Catch-all: <strong>on</strong> (managed on the domain page).</p>
+{% endif %}
+<form method="get" action="/mailboxes">
+<input type="hidden" name="domain" value="{{ domain }}">
+<div class="field">
+<label for="q">Search</label>
+<input id="q" name="q" type="search" value="{{ q }}">
+</div>
+<button type="submit" class="secondary">Search</button>
+</form>
+<p>{{ total }} mailbox(es){% if pages > 1 %}, page {{ page + 1 }} of {{ pages }}{% endif %}.</p>
+<table class="data">
+<thead><tr><th>Address</th><th>Change the password</th><th>Delete</th></tr></thead>
+<tbody>
+{% for name in names %}
+<tr>
+<td>{{ name }}@{{ domain }}</td>
+<td>
+<form method="post" action="/mailboxes/password">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="domain" value="{{ domain }}">
+<input type="hidden" name="local_part" value="{{ name }}">
+<label>New password <input name="password" type="password" autocomplete="new-password"></label>
+<label>Again <input name="password2" type="password" autocomplete="new-password"></label>
+<label><input type="checkbox" name="generate" value="on"> Generate one</label>
+<button type="submit" class="secondary">Change</button>
+</form>
+</td>
+<td>
+<form method="post" action="/mailboxes/delete">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="domain" value="{{ domain }}">
+<input type="hidden" name="local_part" value="{{ name }}">
+<label><input type="checkbox" name="confirm" value="on"> Destroy its stored mail; from then
+on its mail is only relayed to the main server (or goes to the catch-all if on)</label>
+<button type="submit" class="danger">Delete</button>
+</form>
+</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% if pages > 1 %}
+<p>{% if page > 0 %}<a href="/mailboxes?domain={{ domain }}&amp;q={{ q }}&amp;page={{ page - 1 }}">Previous page</a>{% endif %}
+{% if page + 1 < pages %}<a href="/mailboxes?domain={{ domain }}&amp;q={{ q }}&amp;page={{ page + 1 }}">Next page</a>{% endif %}</p>
+{% endif %}
+<h2>Add a mailbox</h2>
+<form class="panel" method="post" action="/mailboxes/add">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="domain" value="{{ domain }}">
+<div class="field"><label for="local_part">Mailbox name (the part before @{{ domain }})</label>
+<input id="local_part" name="local_part" type="text" required></div>
+<div class="field"><label for="new-password">Password</label>
+<input id="new-password" name="password" type="password" autocomplete="new-password"></div>
+<div class="field"><label for="new-password2">Password again</label>
+<input id="new-password2" name="password2" type="password" autocomplete="new-password"></div>
+<div class="field"><label><input type="checkbox" name="generate" value="on"> Generate a password
+(shown once after the mailbox is created)</label>
+<div class="hint">At least {{ min_password }} characters.</div></div>
+<button type="submit">Continue</button>
+</form>
+{% endblock %}

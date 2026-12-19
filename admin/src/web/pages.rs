@@ -253,4 +253,56 @@ pub struct ResultPage {
     pub ok: bool,
     /// The rollback failed: the system needs a repair.
     pub repair: bool,
+    /// A generated password shown once: the address and the password.
+    pub reveal: Option<(String, String)>,
+}
+
+#[derive(Template)]
+#[template(path = "mailboxes.html")]
+pub struct MailboxesPage {
+    pub signed_in: bool,
+    pub csrf: String,
+    pub messages: Vec<Message>,
+    pub version: &'static str,
+    pub domain: String,
+    pub catch_all: bool,
+    /// The local parts shown on this page.
+    pub names: Vec<String>,
+    pub total: usize,
+    pub q: String,
+    pub page: usize,
+    pub pages: usize,
+    pub min_password: usize,
+}
+
+#[derive(Template)]
+#[template(path = "bulk.html")]
+pub struct BulkPage {
+    pub signed_in: bool,
+    pub csrf: String,
+    pub messages: Vec<Message>,
+    pub version: &'static str,
+    pub domain: String,
+    /// The text area (the administrator's own text, shown back with the
+    /// errors).
+    pub text: String,
+    pub max_lines: usize,
+}
+
+#[derive(Template)]
+#[template(path = "bulk_preview.html")]
+pub struct BulkPreviewPage {
+    pub signed_in: bool,
+    pub csrf: String,
+    pub messages: Vec<Message>,
+    pub version: &'static str,
+    pub domain: String,
+    /// The one-time preview token (the passwords stay on the server).
+    pub token: String,
+    pub created: Vec<String>,
+    pub changed: Vec<String>,
+    pub deleted: Vec<String>,
+    pub unchanged: usize,
+    pub summary: String,
+    pub seconds: usize,
 }

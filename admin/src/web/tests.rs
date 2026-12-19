@@ -1186,3 +1186,344 @@ async fn a_missing_key_is_shown_and_a_new_one_needs_the_typed_name() {
         "third.test"
     ));
 }
+
+// ---- the mailboxes pages (ticket E4-13) -------------------------------------
+
+/// A configured appliance with the domain third.test.
+async fn with_domain(name: &str) -> (Router, Shared, FakeHandle, String, String) {
+    let (app, state, control, cookies, token) = configured(name).await;
+    script_key_generator(&control).await;
+    let result = add_domain(&app, &cookies, &token, "third.test").await;
+    assert!(result.contains("Applied and verified"), "{result}");
+    (app, state, control, cookies, token)
+}
+
+fn local_parts(state: &AppState) -> Vec<String> {
+    let mut names: Vec<String> = mail_of(state)
+        .domains
+        .iter()
+        .find(|d| d.domain == "third.test")
+        .unwrap()
+        .mailboxes
+        .iter()
+        .map(|m| m.local_part.clone())
+        .collect();
+    names.sort();
+    names
+}
+
+/// Confirm the pending change and return the result page.
+async fn confirm_and_result(app: &Router, cookies: &str, token: &str) -> String {
+    send(app, post("/confirm", cookies, &format!("csrf={token}"))).await;
+    text(send(app, get("/result", cookies)).await).await
+}
+
+#[tokio::test]
+async fn a_generated_password_is_shown_once_after_success() {
+    let (app, state, _, cookies, token) = with_domain("mbx-generate").await;
+    let confirm = send(
+        &app,
+        post(
+            "/mailboxes/add",
+            &cookies,
+            &format!("csrf={token}&domain=third.test&local_part=anna&generate=on"),
+        ),
+    )
+    .await;
+    let confirm_page = text(confirm).await;
+    assert!(confirm_page.contains("anna@third.test will be created"));
+    let result = confirm_and_result(&app, &cookies, &token).await;
+    assert!(result.contains("Applied and verified"), "{result}");
+    assert!(
+        result.contains("verified 1 of 1 changed passwords by login"),
+        "{result}"
+    );
+    assert!(result.contains("Copy it now"));
+    let again = text(send(&app, get("/result", &cookies)).await).await;
+    assert!(
+        !again.contains("Copy it now"),
+        "the password was shown a second time"
+    );
+    assert!(local_parts(&state).contains(&"anna".to_string()));
+    let journal = std::fs::read_to_string(state.data_dir.join("journal")).unwrap();
+    let shown = result
+        .split("value=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    crate::secrets::assert_no_sentinel(&[&journal], shown);
+}
+
+#[tokio::test]
+async fn change_a_password_and_delete_a_mailbox() {
+    let (app, state, _, cookies, token) = with_domain("mbx-change").await;
+    send(
+        &app,
+        post(
+            "/mailboxes/add",
+            &cookies,
+            &format!("csrf={token}&domain=third.test&local_part=anna&password=anna-password-1&password2=anna-password-1"),
+        ),
+    )
+    .await;
+    confirm_and_result(&app, &cookies, &token).await;
+    send(
+        &app,
+        post(
+            "/mailboxes/password",
+            &cookies,
+            &format!("csrf={token}&domain=third.test&local_part=anna&password=anna-password-2&password2=anna-password-2"),
+        ),
+    )
+    .await;
+    let result = confirm_and_result(&app, &cookies, &token).await;
+    assert!(result.contains("Applied and verified"), "{result}");
+    // Without the confirmation box, nothing is deleted.
+    let refused = send(
+        &app,
+        post(
+            "/mailboxes/delete",
+            &cookies,
+            &format!("csrf={token}&domain=third.test&local_part=anna"),
+        ),
+    )
+    .await;
+    assert_eq!(refused.status(), StatusCode::CONFLICT);
+    assert!(local_parts(&state).contains(&"anna".to_string()));
+    send(
+        &app,
+        post(
+            "/mailboxes/delete",
+            &cookies,
+            &format!("csrf={token}&domain=third.test&local_part=anna&confirm=on"),
+        ),
+    )
+    .await;
+    assert!(!local_parts(&state).contains(&"anna".to_string()));
+}
+
+fn bulk_post(token: &str, text: &str) -> String {
+    let encoded: String = text
+        .bytes()
+        .map(|b| match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect();
+    format!("csrf={token}&domain=third.test&text={encoded}")
+}
+
+fn preview_token(page: &str) -> String {
+    let at = page.find("name=\"token\" value=\"").unwrap() + 20;
+    page[at..at + 64].to_string()
+}
+
+/// A8: bad input is reported with line numbers before anything changes;
+/// the preview shows exactly the difference and no password; the store
+/// keeps the passwords only until the confirmation.
+#[tokio::test]
+async fn bulk_preview_and_confirm() {
+    let (app, state, _, cookies, token) = with_domain("mbx-bulk").await;
+    seed_mailboxes(&app, &cookies, &token).await;
+    let bad = send(
+        &app,
+        post(
+            "/mailboxes/bulk",
+            &cookies,
+            &bulk_post(
+                &token,
+                "anna,anna-password-1\nzoe@other.test,zoe-password-12\nbob\n",
+            ),
+        ),
+    )
+    .await;
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+    let bad_page = text(bad).await;
+    assert!(
+        bad_page.contains("Line 2:") && bad_page.contains("Line 3:"),
+        "{bad_page}"
+    );
+    assert!(state.previews.lock().unwrap().is_empty());
+
+    // dora and ed exist (from the domain fixture): keep dora, delete ed,
+    // create anna with a password containing a comma and quotes.
+    let list = "dora\nanna,\"secret, \"\"pass\"\" 1\"\n";
+    let preview = send(
+        &app,
+        post("/mailboxes/bulk", &cookies, &bulk_post(&token, list)),
+    )
+    .await;
+    let page = text(preview).await;
+    assert!(
+        page.contains("ed@third.test"),
+        "the deletion is listed: {page}"
+    );
+    assert!(page.contains("will be destroyed"));
+    assert!(
+        !page.contains("secret") && !page.contains("pass&quot;"),
+        "a password is in the preview"
+    );
+    let ptoken = preview_token(&page);
+    assert_eq!(state.previews.lock().unwrap().len(), 1);
+
+    // A deletion needs the typed count.
+    let untyped = send(
+        &app,
+        post(
+            "/mailboxes/bulk/confirm",
+            &cookies,
+            &format!("csrf={token}&token={ptoken}&deletions=2"),
+        ),
+    )
+    .await;
+    assert_eq!(untyped.status(), StatusCode::CONFLICT);
+    assert!(
+        state.previews.lock().unwrap().is_empty(),
+        "a used preview is erased"
+    );
+
+    let preview = send(
+        &app,
+        post("/mailboxes/bulk", &cookies, &bulk_post(&token, list)),
+    )
+    .await;
+    let ptoken = preview_token(&text(preview).await);
+    send(
+        &app,
+        post(
+            "/mailboxes/bulk/confirm",
+            &cookies,
+            &format!("csrf={token}&token={ptoken}&deletions=1"),
+        ),
+    )
+    .await;
+    let result = text(send(&app, get("/result", &cookies)).await).await;
+    assert!(result.contains("Applied and verified"), "{result}");
+    assert_eq!(local_parts(&state), vec!["anna", "dora"]);
+    assert!(state.previews.lock().unwrap().is_empty());
+    // The quoted password works (the fake checks logins against the hash).
+    let hash = mail_of(&state)
+        .domains
+        .iter()
+        .find(|d| d.domain == "third.test")
+        .unwrap()
+        .mailboxes
+        .iter()
+        .find(|m| m.local_part == "anna")
+        .unwrap()
+        .password_hash
+        .clone();
+    assert!(crate::secrets::verify_mailbox_password(
+        "secret, \"pass\" 1",
+        &hash
+    ));
+}
+
+/// A preview of another session, or one made before another change, is
+/// refused; nothing is applied.
+#[tokio::test]
+async fn a_foreign_or_stale_preview_is_refused() {
+    let (app, state, _, cookies, token) = with_domain("mbx-stale").await;
+    seed_mailboxes(&app, &cookies, &token).await;
+    let preview = send(
+        &app,
+        post(
+            "/mailboxes/bulk",
+            &cookies,
+            &bulk_post(&token, "dora\ned\nanna,anna-password-1\n"),
+        ),
+    )
+    .await;
+    let ptoken = preview_token(&text(preview).await);
+    // Another change lands first (a mailbox added directly).
+    send(
+        &app,
+        post(
+            "/mailboxes/add",
+            &cookies,
+            &format!("csrf={token}&domain=third.test&local_part=bert&password=bert-password-1&password2=bert-password-1"),
+        ),
+    )
+    .await;
+    confirm_and_result(&app, &cookies, &token).await;
+    let stale = send(
+        &app,
+        post(
+            "/mailboxes/bulk/confirm",
+            &cookies,
+            &format!("csrf={token}&token={ptoken}"),
+        ),
+    )
+    .await;
+    assert_eq!(stale.status(), StatusCode::CONFLICT);
+    assert!(text(stale).await.contains("changed since the preview"));
+    assert!(!local_parts(&state).contains(&"anna".to_string()));
+
+    // A token of another session.
+    let preview = send(
+        &app,
+        post(
+            "/mailboxes/bulk",
+            &cookies,
+            &bulk_post(&token, "dora\ned\nbert\nanna,anna-password-1\n"),
+        ),
+    )
+    .await;
+    let ptoken = preview_token(&text(preview).await);
+    let other = log_in_with(&app, "setup-password-1").await;
+    let other_token = token_of(&state, &other);
+    let foreign = send(
+        &app,
+        post(
+            "/mailboxes/bulk/confirm",
+            &format!("{SESSION_COOKIE}={other}"),
+            &format!("csrf={other_token}&token={ptoken}"),
+        ),
+    )
+    .await;
+    assert_eq!(foreign.status(), StatusCode::CONFLICT);
+    assert!(!local_parts(&state).contains(&"anna".to_string()));
+}
+
+/// Log in with a password; returns the session identifier.
+async fn log_in_with(app: &Router, password: &str) -> String {
+    let form = send(app, get("/login", "")).await;
+    let pre = set_cookie(&form, PRE_COOKIE).unwrap();
+    let response = send(
+        app,
+        post(
+            "/login",
+            &format!("{PRE_COOKIE}={pre}"),
+            &format!("csrf={pre}&password={password}"),
+        ),
+    )
+    .await;
+    set_cookie(&response, SESSION_COOKIE).unwrap()
+}
+
+/// Create dora and ed in third.test through the bulk edit.
+async fn seed_mailboxes(app: &Router, cookies: &str, token: &str) {
+    let list = "dora,dora-password-1\ned,ed-password-12\n";
+    let preview = send(
+        app,
+        post("/mailboxes/bulk", cookies, &bulk_post(token, list)),
+    )
+    .await;
+    let ptoken = preview_token(&text(preview).await);
+    send(
+        app,
+        post(
+            "/mailboxes/bulk/confirm",
+            cookies,
+            &format!("csrf={token}&token={ptoken}"),
+        ),
+    )
+    .await;
+    let result = text(send(app, get("/result", cookies)).await).await;
+    assert!(
+        result.contains("verified 2 of 2 changed passwords"),
+        "{result}"
+    );
+}

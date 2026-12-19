@@ -136,6 +136,15 @@ pub fn render_transport(settings: &Settings, mail: &Mail) -> String {
     render_with_header(header, &data)
 }
 
+/// The internal delivery name of a mailbox (technical.md section 3.1):
+/// `<mailbox>^<domain>@<L>`. The domain is part of the name, so the same local
+/// part in two domains gets two names (and two catch-all domains two
+/// `_catchall` names); `^` is refused in local parts and domains, so the name
+/// is unique. Dovecot accepts the `^` through `auth_username_chars`.
+pub fn delivery_name(local_part: &str, domain: &str, l_name: &str) -> String {
+    format!("{local_part}^{domain}@{l_name}")
+}
+
 /// Postfix virtual mailbox map (ticket E4-04, step 2): one `<internal> <original>` per
 /// mailbox, sorted by internal address.
 pub fn render_virtual_mailboxes(settings: &Settings, mail: &Mail) -> String {
@@ -149,7 +158,7 @@ pub fn render_virtual_mailboxes(settings: &Settings, mail: &Mail) -> String {
     for domain in sorted_enabled_domains(mail) {
         for mailbox in sorted_mailboxes(domain) {
             entries.push((
-                format!("{}@{}", mailbox.local_part, settings.l_name),
+                delivery_name(&mailbox.local_part, &domain.domain, &settings.l_name),
                 format!("{}@{}", mailbox.local_part, domain.domain),
             ));
         }
@@ -183,14 +192,18 @@ pub fn render_recipient_bcc(settings: &Settings, mail: &Mail) -> String {
                 continue;
             }
             let original = format!("{}@{}", mailbox.local_part, domain.domain);
-            let internal = format!("{}@{}", mailbox.local_part, settings.l_name);
+            let internal = delivery_name(&mailbox.local_part, &domain.domain, &settings.l_name);
             exact.push(format!("{} {}", original, internal));
         }
     }
     let mut catch_all: Vec<String> = Vec::new();
     for domain in sorted_enabled_domains(mail) {
         if domain.catch_all {
-            catch_all.push(format!("@{} _catchall@{}", domain.domain, settings.l_name));
+            catch_all.push(format!(
+                "@{} {}",
+                domain.domain,
+                delivery_name("_catchall", &domain.domain, &settings.l_name)
+            ));
         }
     }
     catch_all.sort();
@@ -267,9 +280,9 @@ pub fn render_dovecot_users(settings: &Settings, mail: &Mail) -> String {
                 DOVECOT_GID,
                 &home,
             ));
-            // Delivery name: `<mailbox>@<L>`, without password, same home.
+            // Delivery name: `<mailbox>^<domain>@<L>`, without password, same home.
             lines.push(passwd_line(
-                &format!("{}@{}", mailbox.local_part, settings.l_name),
+                &delivery_name(&mailbox.local_part, &domain.domain, &settings.l_name),
                 "",
                 DOVECOT_UID,
                 DOVECOT_GID,
@@ -287,7 +300,7 @@ pub fn render_dovecot_users(settings: &Settings, mail: &Mail) -> String {
         "#",
         "# Format: user:password:uid:gid:(gecos):home:(shell):extra_fields",
         "#   - login name:       alice@client.test        -> password set, this is the mailbox user",
-        "#   - delivery name:    alice@copies.invalid    -> no password, login disabled, same home",
+        "#   - delivery name:    alice^client.test@copies.invalid -> no password, login disabled, same home",
         "#",
         "# Internal mailbox domain \"L\" is copies.invalid; the delivery names live in that",
         "# internal domain and share the Maildir of the matching login mailbox.",
@@ -599,8 +612,48 @@ mod tests {
     #[test]
     fn recipient_bcc_renders_exact_entries_then_catch_all() {
         let rendered = render_recipient_bcc(&settings(), &mail());
-        assert!(rendered.contains("alice@client.test alice@copies.invalid\n"));
-        assert!(rendered.contains("@client.test _catchall@copies.invalid\n"));
+        assert!(rendered.contains("alice@client.test alice^client.test@copies.invalid\n"));
+        assert!(rendered.contains("@client.test _catchall^client.test@copies.invalid\n"));
+    }
+
+    /// The same local part in two domains, and two catch-all domains, get
+    /// two different delivery names: a copy for one never lands in the other's
+    /// mailbox.
+    #[test]
+    fn delivery_names_keep_the_domain() {
+        let mut mail = mail();
+        let mut other = mail.domains[0].clone();
+        other.domain = "other.test".to_string();
+        mail.domains.push(other);
+        let bcc = render_recipient_bcc(&settings(), &mail);
+        assert!(bcc.contains(
+            "alice@client.test alice^client.test@copies.invalid
+"
+        ));
+        assert!(bcc.contains(
+            "alice@other.test alice^other.test@copies.invalid
+"
+        ));
+        assert!(bcc.contains(
+            "@client.test _catchall^client.test@copies.invalid
+"
+        ));
+        assert!(bcc.contains(
+            "@other.test _catchall^other.test@copies.invalid
+"
+        ));
+        let mailboxes = render_virtual_mailboxes(&settings(), &mail);
+        let names: Vec<&str> = mailboxes
+            .lines()
+            .filter(|l| !l.starts_with('#') && !l.is_empty())
+            .filter_map(|l| l.split(' ').next())
+            .collect();
+        let unique: std::collections::BTreeSet<&str> = names.iter().copied().collect();
+        assert_eq!(
+            names.len(),
+            unique.len(),
+            "delivery names repeat: {names:?}"
+        );
     }
 
     #[test]
@@ -616,18 +669,18 @@ mod tests {
 #
 # Format: user:password:uid:gid:(gecos):home:(shell):extra_fields
 #   - login name:       alice@client.test        -> password set, this is the mailbox user
-#   - delivery name:    alice@copies.invalid    -> no password, login disabled, same home
+#   - delivery name:    alice^client.test@copies.invalid -> no password, login disabled, same home
 #
 # Internal mailbox domain "L" is copies.invalid; the delivery names live in that
 # internal domain and share the Maildir of the matching login mailbox.
 
 _catchall@client.test:$6$catchall:5000:5001::/var/mail/vhosts/client.test/_catchall::$
 
-_catchall@copies.invalid::5000:5001::/var/mail/vhosts/client.test/_catchall::
+_catchall^client.test@copies.invalid::5000:5001::/var/mail/vhosts/client.test/_catchall::
 
 alice@client.test:$6$alice:5000:5001::/var/mail/vhosts/client.test/alice::$
 
-alice@copies.invalid::5000:5001::/var/mail/vhosts/client.test/alice::
+alice^client.test@copies.invalid::5000:5001::/var/mail/vhosts/client.test/alice::
 "#;
         assert_eq!(rendered, expected);
     }
@@ -833,6 +886,9 @@ v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3soFaWSFc2yZ1brXfP
         let dir = reference_dir().expect("reference dir");
         let keys = reference_keys(&dir, &mail);
         let set = render_set(&settings, &mail, &keys);
+        if update_requested() {
+            write_rendered(&dir, &set);
+        }
         // Every rendered file must exist in the reference and be byte equal.
         for file in &set.files {
             let path = dir.join(&file.path);
@@ -855,6 +911,23 @@ v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3soFaWSFc2yZ1brXfP
                 found,
                 "reference file {path} is missing from the rendered set"
             );
+        }
+    }
+
+    /// Whether the run should rewrite the reference files and the snapshots
+    /// from the renderers instead of comparing (`CONTINGENCY_UPDATE_SNAPSHOTS=1`),
+    /// after a format change agreed in `reference/FORMAT.md`. The diff of the
+    /// rewritten files is then reviewed and committed.
+    fn update_requested() -> bool {
+        std::env::var("CONTINGENCY_UPDATE_SNAPSHOTS").as_deref() == Ok("1")
+    }
+
+    /// Write every file of a rendered set under `base`.
+    fn write_rendered(base: &std::path::Path, set: &RenderedSet) {
+        for file in &set.files {
+            let path = base.join(&file.path);
+            std::fs::create_dir_all(path.parent().expect("parent")).expect("create dir");
+            std::fs::write(&path, &file.content).expect("write rendered file");
         }
     }
 
@@ -992,6 +1065,23 @@ v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3soFaWSFc2yZ1brXfP
             }
         }
 
+        // Every delivery name is unique: two mailboxes never share one, so a
+        // copy never lands in another mailbox.
+        let mailboxes = set
+            .files
+            .iter()
+            .find(|f| f.path == "generated/postfix/virtual_mailboxes")
+            .map(|f| f.content.as_str())
+            .unwrap_or("");
+        let mut names = std::collections::BTreeSet::new();
+        for line in mailboxes.lines() {
+            if line.starts_with('#') || line.is_empty() {
+                continue;
+            }
+            let name = line.split(' ').next().unwrap_or("");
+            assert!(names.insert(name), "delivery name repeats: {name:?}");
+        }
+
         // The dovecot/users entry count is twice the number of mailboxes.
         let users = set
             .files
@@ -1018,6 +1108,9 @@ v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3soFaWSFc2yZ1brXfP
             let base =
                 std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/snapshots"))
                     .join(&name);
+            if update_requested() {
+                write_rendered(&base, &set);
+            }
             // Every rendered file must have a snapshot and match byte for byte.
             for file in &set.files {
                 let path = base.join(&file.path);

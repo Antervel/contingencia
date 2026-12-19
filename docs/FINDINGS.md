@@ -190,6 +190,9 @@ sections here.
 - H3 (`^` delivery separator): **CHANGED** — `^`-based internal delivery names were unresolvable
   through the Dovecot userdb; the design now uses `<mailbox>@<L>` names
   (e.g. `alice@copies.invalid`, `_catchall@copies.invalid`) as implemented in E1-10.
+  (Reverted in Epic 4: the names without the domain collided across domains; the `^`
+  names are back, with `^` added to Dovecot's `auth_username_chars`. See
+  `docs/FINDINGS-E4.md`, "Delivery names carry the domain again".)
 - H4 (catch-all precedence): **PASS** — exact BCC entries take precedence over the `@domain`
   catch-all (scenario E1-06 `08` green).
 - H5 (texthash tables): **PASS** — `texthash:` readable via lookups; the reload *mechanism*

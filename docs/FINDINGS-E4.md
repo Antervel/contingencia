@@ -1361,3 +1361,33 @@ volumes:
   1000 generated states, drift guard, README). The round-trip with the real
   containers is left to the apply pipeline (E4-06 to E4-09).
 
+## Delivery names carry the domain again (owner decision)
+
+- Defect: the copy rule delivered every copy to `<mailbox>@<L>`,
+  with no domain (E1 hypothesis H3, CHANGED). The same local
+  part in two domains (`alice@client.test`, `alice@other.test`)
+  therefore shared one delivery name, and one mailbox received
+  the other's copies; two catch-all domains shared
+  `_catchall@<L>` the same way. Validation refuses duplicates
+  only within a domain, so the state allowed it.
+- Cause of the E1 change: Dovecot refuses `^` in user names by
+  default (`auth_username_chars` does not include it), so the
+  `^` names of technical.md section 3.1 were not found.
+- Decision (epic owner): restore `<mailbox>^<domain>@<L>`.
+  Changes: `render::delivery_name` (virtual mailbox map, BCC
+  map, user file), `auth_username_chars` with `^` in the imap
+  `dovecot.conf`, `reference/FORMAT.md`, the reference files
+  and snapshots (rewritten by the renderers with
+  `CONTINGENCY_UPDATE_SNAPSHOTS=1`, a switch added to the two
+  comparison tests), the prototype generated files, the
+  `recipient_access` examples, scenarios 07 and 19.
+- Tests: `render::tests::delivery_names_keep_the_domain`; a
+  render invariant (every delivery name is unique) checked for
+  every fixture state and the 1000 generated states; the
+  whole-stack test
+  `stack_same_local_part_in_two_domains_keeps_copies_apart`.
+- Checked by hand: `doveadm user` finds
+  `alice^client.test@copies.invalid` and
+  `carol^other.test@copies.invalid` with the right homes, and
+  the delivery name still cannot log in.
+

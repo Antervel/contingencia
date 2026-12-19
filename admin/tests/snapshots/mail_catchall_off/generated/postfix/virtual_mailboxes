@@ -3,4 +3,4 @@
 # One internal delivery address per fixture mailbox, delivered over LMTP to
 # the imap container (virtual_transport = lmtp:inet:imap:24).
 
-alice@copies.invalid alice@client.test
+alice^client.test@copies.invalid alice@client.test

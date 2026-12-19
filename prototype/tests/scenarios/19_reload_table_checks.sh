@@ -9,7 +9,7 @@ TESTS_LIB_DIR="$(cd "$(dirname "$0")/../lib" && pwd)"
 $COMPOSE restart mta >/dev/null 2>&1
 
 out=$($COMPOSE exec -T mta postmap -q alice@client.test texthash:/config/generated/postfix/recipient_bcc 2>/dev/null)
-if [ "$out" = "alice@copies.invalid" ]; then
+if [ "$out" = "alice^client.test@copies.invalid" ]; then
     pass "19 (E1-09): recipient_bcc lookup after reload returns internal address"
 else
     fail "19 (E1-09): recipient_bcc lookup after reload unexpected: $out"

@@ -15,7 +15,7 @@ $COMPOSE exec -T mta postconf -e 'smtpd_recipient_restrictions = check_recipient
 $COMPOSE restart mta >/dev/null 2>&1
 sleep 45
 
-send_msg sender@sender.test alice@copies.invalid "E1-11 internal inject" "hello internal"
+send_msg sender@sender.test "alice^client.test@copies.invalid" "E1-11 internal inject" "hello internal"
 
 status=0
 if imap_wait_ready alice@client.test alice-pass 0 15; then

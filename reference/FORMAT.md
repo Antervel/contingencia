@@ -85,9 +85,10 @@ line, then its data lines (if any). The header comment blocks are exactly:
 #
 # Format: user:password:uid:gid:(gecos):home:(shell):extra_fields
 #   - login name:       alice@client.test        -> password set, this is the mailbox user
-#   - delivery name:    alice@copies.invalid    -> no password, login disabled, same home
+#   - delivery name:    alice^client.test@copies.invalid -> no password, login disabled, same home
 #
-# Internal mailbox domain "L" is copies.invalid; the separator is "^" (EPIC section 3.2/H3).
+# Internal mailbox domain "L" is copies.invalid; the delivery names live in that
+# internal domain and share the Maildir of the matching login mailbox.
 ```
 
 ### `generated/dkim/dkimpy-milter.conf`
@@ -162,8 +163,13 @@ SigningTable /config/generated/dkim/signingtable
 - Header comment: as specified in the "Header comments (exact text)" section.
 - Line format: `<internal> <original>`, single space separator.
 - Internal name: from mailbox `<mailbox>@<domain>` the delivery name is built as
-  `<mailbox>@<L>` (for example `alice@client.test` → `alice@copies.invalid`); the
-  catch-all `_catchall@<domain>` maps to `_catchall@<L>`. Both the local part and
+  `<mailbox>^<domain>@<L>` (for example `alice@client.test` →
+  `alice^client.test@copies.invalid`); the catch-all `_catchall@<domain>` maps to
+  `_catchall^<domain>@<L>`. The domain is part of the name, so the same local part
+  in two domains (and two catch-all domains) never share a delivery name. Dovecot
+  accepts the `^` because `auth_username_chars` includes it (`imap` image,
+  `dovecot.conf`). (Changed in Epic 4: Epic 1 had dropped the domain, `<mailbox>@<L>`,
+  because Dovecot refused `^` by default; that made such names collide.) Both the local part and
   the domain are lowercased (uppercase is rejected at validation and lowercased at
   render time).
 - Ordering: by internal address, byte-wise ascending.

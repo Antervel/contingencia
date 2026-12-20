@@ -7,7 +7,7 @@ TESTS_LIB_DIR="$(cd "$(dirname "$0")/../lib" && pwd)"
 
 reset_state
 
-postconf_p=$(docker compose -f "$COMPOSE_FILE" exec -T mta postconf -P 2>/dev/null)
+postconf_p=$($COMPOSE exec -T mta postconf -P 2>/dev/null)
 
 if echo "$postconf_p" | grep -q "^submission/inet/smtpd_milters = inet:dkim:8892"; then
     pass "28 (E2-05): effective settings: submission/inet/smtpd_milters = inet:dkim:8892"
@@ -33,7 +33,7 @@ else
     pass "28 (E2-05): effective settings: port 25 (smtp/inet) has no milter"
 fi
 
-if docker compose -f "$COMPOSE_FILE" exec -T mta postconf -n 2>/dev/null | grep -qi milter; then
+if $COMPOSE exec -T mta postconf -n 2>/dev/null | grep -qi milter; then
     fail "28 (E2-05): effective settings: global milter setting present in main.cf (must not)"
 else
     pass "28 (E2-05): effective settings: no global milter in main.cf"

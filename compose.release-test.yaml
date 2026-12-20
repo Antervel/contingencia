@@ -1,0 +1,89 @@
+# Test overlay for the release stack (ticket E5-01): everything the pipeline and
+# the scenario suite need on top of compose.release.yaml, and nothing a
+# production installation may use. Never install with this file.
+#
+#   COMPOSE_FILE=compose.release.yaml:compose.release-test.yaml
+#   (values: install/test.env)
+#
+# It adds: the seed of the prototype fixture state (config-init), the fake main
+# mail server (a Mailpit sink), the test DNS and verifier (profile "test"), and
+# the extra test ports on the loopback (submission and IMAP).
+
+services:
+  # config-init (Epic 4, ticket E4-08): one-shot seed of the empty shared
+  # volumes with the prototype fixture state (prototype/init/seed.sh).
+  config-init:
+    image: ghcr.io/antervel/contingencia/dkim:${CONTINGENCY_TAG}
+    entrypoint: ["/bin/sh", "/seed/seed.sh"]
+    networks:
+      - appliance
+    volumes:
+      - ./prototype/init/seed.sh:/seed/seed.sh:ro
+      - ./prototype/config/generated:/seed/generated:ro
+      - ./prototype/keys:/seed/keys:ro
+      - ./prototype/config/state:/seed/state:ro
+      - config:/data/config
+      - dkim-keys:/data/dkim-keys
+    healthcheck:
+      disable: true
+    restart: "no"
+
+  admin:
+    depends_on:
+      config-init:
+        condition: service_completed_successfully
+
+  mta:
+    ports:
+      - "127.0.0.1:5587:587"
+
+  imap:
+    ports:
+      - "127.0.0.1:1143:143"
+
+  # The fake main mail server: accepts everything and shows it in its API.
+  main:
+    image: axllent/mailpit:v1.21.8
+    networks:
+      - appliance
+    ports:
+      - "127.0.0.1:2526:1025"
+      - "127.0.0.1:8025:8025"
+    volumes:
+      - mailpit:/data
+    environment:
+      MP_DATABASE: /data/mailpit.db
+
+  # Test-only services (Epic 2, tickets E2-04/E2-12), compose profile "test".
+  dns:
+    build:
+      context: .
+      dockerfile: dns/Dockerfile
+    profiles:
+      - test
+    networks:
+      - appliance
+    volumes:
+      - ./prototype/dns/dkim.conf:/etc/dnsmasq.d/dkim.conf:ro
+    healthcheck:
+      disable: true
+    restart: "no"
+
+  verify:
+    build:
+      context: .
+      dockerfile: verify/Dockerfile
+    profiles:
+      - test
+    depends_on:
+      - dns
+    networks:
+      - appliance
+    volumes:
+      - ./prototype/keys:/keys:ro
+    healthcheck:
+      disable: true
+    restart: "no"
+
+volumes:
+  mailpit:

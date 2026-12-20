@@ -16,4 +16,6 @@
 
 // Maximum message size in bytes (10 MB). The mta (Postfix) enforces the same
 // value (message_size_limit = 10240000) as the final limit of the chain.
-$config['max_message_size'] = '10240000';
+// The value comes from the install-time variable CONTINGENCY_MESSAGE_SIZE_LIMIT
+// (ticket E5-01), the same one the mta uses; 10240000 when it is not set.
+$config['max_message_size'] = getenv('CONTINGENCY_MESSAGE_SIZE_LIMIT') ?: '10240000';

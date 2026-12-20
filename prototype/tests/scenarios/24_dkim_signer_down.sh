@@ -5,7 +5,7 @@ TESTS_LIB_DIR="$(cd "$(dirname "$0")/../lib" && pwd)"
 
 mkdir -p "$REPO_ROOT/docs/evidence/E2-08"
 reset_state
-docker compose -f "$COMPOSE_FILE" --profile test up -d dns verify >/dev/null 2>&1 || true
+$COMPOSE --profile test up -d dns verify >/dev/null 2>&1 || true
 
 echo "--- 24 (E2-08): signer down -> submission fails cleanly, nothing sent unsigned"
 
@@ -38,7 +38,7 @@ sh "$SCRIPT_DIR/sink.sh" clear >/dev/null 2>&1
 $COMPOSE --profile test start dkim >/dev/null 2>&1 || true
 i=0
 while [ "$i" -lt 30 ]; do
-    if docker compose -f "$COMPOSE_FILE" --profile test ps --format json dkim 2>/dev/null | grep -q '"Health":"healthy"'; then
+    if $COMPOSE --profile test ps --format json dkim 2>/dev/null | grep -q '"Health":"healthy"'; then
         break
     fi
     sleep 2

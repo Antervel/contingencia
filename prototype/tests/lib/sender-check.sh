@@ -31,7 +31,7 @@ DKIM_D=$(python3 "$SCRIPT_DIR/dkim_siginfo.py" "$FILE" 2>/dev/null | grep -i -m1
 
 POSTFIX_FROM=""
 if [ -n "$QUEUE_ID" ]; then
-    POSTFIX_FROM=$(docker compose -f "$COMPOSE_FILE" logs mta 2>/dev/null \
+    POSTFIX_FROM=$($COMPOSE logs mta 2>/dev/null \
         | grep -i "${QUEUE_ID}" 2>/dev/null \
         | grep -oiE 'from=<[^>]*>' | head -n1 | sed -e 's/from=<//' -e 's/>//')
 fi

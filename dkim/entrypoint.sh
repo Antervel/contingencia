@@ -41,4 +41,14 @@ if ! cp "${keytable:-/config/generated/dkim/keytable}" /run/dkimpy-milter/loaded
     : > /run/dkimpy-milter/loaded/keytable
 fi
 
+# No signing domain yet (a new installation before its first domain, ticket
+# E5-01): the milter cannot read an empty key table and stops. It then starts
+# without the key and signing tables, and signs nothing, which is what the
+# empty state asks for.
+if ! grep -q '[^[:space:]]' /run/dkimpy-milter/loaded/keytable; then
+    grep -v -e '^KeyTable[[:space:]]' -e '^SigningTable[[:space:]]' "$conf" \
+        > /run/dkimpy-milter/no-keys.conf
+    conf=/run/dkimpy-milter/no-keys.conf
+fi
+
 exec /usr/bin/dkimpy-milter "$conf" -P /run/dkimpy-milter/dkimpy-milter.pid

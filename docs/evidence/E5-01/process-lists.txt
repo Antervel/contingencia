@@ -1,0 +1,34 @@
+### admin
+/usr/local/bin/admin 
+sh -c for p in /proc/[0-9]*; do tr "\0" " " < $p/cmdline 2>/dev/null; echo; done 
+### mta
+/usr/lib/postfix/sbin/master -i 
+pickup -l -t unix -u -c 
+qmgr -l -t unix -u 
+postlogd -l -n postlog -t unix-dgram -u 
+smtpd -n smtp -t inet -u -c -o stress= 
+proxymap -t unix -u 
+sh -c for p in /proc/[0-9]*; do tr "\0" " " < $p/cmdline 2>/dev/null; echo; done 
+### imap
+/usr/sbin/dovecot -F -c /etc/dovecot/contingency/dovecot.conf 
+sh -c for p in /proc/[0-9]*; do tr "\0" " " < $p/cmdline 2>/dev/null; echo; done 
+dovecot/stats 
+dovecot/auth 
+dovecot/anvil 
+dovecot/log 
+dovecot/config 
+### dkim
+/usr/bin/python3 /usr/bin/dkimpy-milter /config/generated/dkim/dkimpy-milter.conf -P /run/dkimpy-milter/dkimpy-milter.pid 
+sh -c for p in /proc/[0-9]*; do tr "\0" " " < $p/cmdline 2>/dev/null; echo; done 
+rsyslogd -n -f /etc/rsyslog.conf 
+### webmail
+apache2 -DFOREGROUND 
+sh -c for p in /proc/[0-9]*; do tr "\0" " " < $p/cmdline 2>/dev/null; echo; done 
+apache2 -DFOREGROUND 
+apache2 -DFOREGROUND 
+apache2 -DFOREGROUND 
+apache2 -DFOREGROUND 
+apache2 -DFOREGROUND 
+### main
+/mailpit 
+sh -c for p in /proc/[0-9]*; do tr "\0" " " < $p/cmdline 2>/dev/null; echo; done 

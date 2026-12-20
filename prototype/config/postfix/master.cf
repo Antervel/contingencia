@@ -82,6 +82,11 @@ proxywrite unix -       -       n       -       1       proxymap
 smtp      unix  -       -       y       -       -       smtp
 relay     unix  -       -       y       -       -       smtp
         -o syslog_name=${multi_instance_name?{$multi_instance_name}:{postfix}}/$service_name
+#   -o soft_bounce=yes (ticket E5-01, owner decision): the relay to main never
+#      returns mail to its sender. A name that does not resolve (main stopped,
+#      a DNS failure) or a permanent refusal by main is retried until main
+#      accepts it or the queue lifetime ends; it stays visible in the queue.
+        -o soft_bounce=yes
 #       -o smtp_helo_timeout=5 -o smtp_connect_timeout=5
 showq     unix  n       -       y       -       -       showq
 error     unix  -       -       y       -       -       error

@@ -18,3 +18,9 @@ prototype/terminator/certs/
 /admin/target/
 /admin/.cargo/
 **/*.rs.bk
+
+# Install-time settings and secrets (ticket E5-01): never committed.
+/.env
+/secrets/
+/prototype/secrets/*
+!/prototype/secrets/.gitkeep

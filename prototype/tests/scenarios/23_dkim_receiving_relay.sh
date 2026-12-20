@@ -5,7 +5,7 @@ TESTS_LIB_DIR="$(cd "$(dirname "$0")/../lib" && pwd)"
 
 mkdir -p "$REPO_ROOT/docs/evidence/E2-07"
 reset_state
-docker compose -f "$COMPOSE_FILE" --profile test up -d dns verify >/dev/null 2>&1 || true
+$COMPOSE --profile test up -d dns verify >/dev/null 2>&1 || true
 
 echo "--- 23 (E2-07): port 25 plain relay -> no signature added by us"
 
@@ -29,9 +29,9 @@ echo "--- 23 (E2-07): port 25 relay of sender-signed message -> signature verifi
 
 printf 'From: alice@client.test\r\nTo: friend@outside.test\r\nSubject: E2-07 sender-signed\r\nDate: Fri, 27 Nov 2026 09:00:00 +0000\r\nMessage-ID: <scenario-E2-07-sender-signed@client.test>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nhello sender-signed\r\n' > $TESTS_TMP/E2-07-plain.eml
 
-E2_07_VERIFY_CID=$(docker compose -f "$COMPOSE_FILE" --profile test ps -q verify)
+E2_07_VERIFY_CID=$($COMPOSE --profile test ps -q verify)
 docker cp $TESTS_TMP/E2-07-plain.eml "$E2_07_VERIFY_CID":/tmp/E2-07-plain.eml
-docker compose -f "$COMPOSE_FILE" --profile test exec -T verify python3 /verify/sign_msg.py /tmp/E2-07-plain.eml /tmp/E2-07-signed-by-sender.eml --domain client.test --selector backup --key /keys/client.test/client.test.key
+$COMPOSE --profile test exec -T verify python3 /verify/sign_msg.py /tmp/E2-07-plain.eml /tmp/E2-07-signed-by-sender.eml --domain client.test --selector backup --key /keys/client.test/client.test.key
 docker cp "$E2_07_VERIFY_CID":/tmp/E2-07-signed-by-sender.eml $TESTS_TMP/E2-07-signed-by-sender.eml
 
 sh "$SCRIPT_DIR/sink.sh" clear >/dev/null 2>&1

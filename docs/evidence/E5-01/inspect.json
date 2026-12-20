@@ -1,0 +1,1949 @@
+[
+    {
+        "Id": "9e801038f282d3cbb4d2a96c5f451bcdc1be2f1caf8b1da9de4a4705e13b2111",
+        "Created": "2026-12-20T16:43:17.060287935Z",
+        "Path": "/usr/local/bin/admin",
+        "Args": [],
+        "State": {
+            "Status": "running",
+            "Running": true,
+            "Paused": false,
+            "Restarting": false,
+            "OOMKilled": false,
+            "Dead": false,
+            "Pid": 1167443,
+            "ExitCode": 0,
+            "Error": "",
+            "StartedAt": "2026-12-20T16:43:19.577866819Z",
+            "FinishedAt": "0001-01-01T00:00:00Z",
+            "Health": {
+                "Status": "healthy",
+                "FailingStreak": 0,
+                "Log": [
+                    {
+                        "Start": "2026-12-20T20:15:14.37808605Z",
+                        "End": "2026-12-20T20:15:14.469439Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    },
+                    {
+                        "Start": "2026-12-20T20:15:24.479361336Z",
+                        "End": "2026-12-20T20:15:24.554615102Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    },
+                    {
+                        "Start": "2026-12-20T20:15:34.555814428Z",
+                        "End": "2026-12-20T20:15:34.623313938Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    },
+                    {
+                        "Start": "2026-12-20T20:15:43.573313789Z",
+                        "End": "2026-12-20T20:15:43.653655596Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    },
+                    {
+                        "Start": "2026-12-20T20:15:53.678282851Z",
+                        "End": "2026-12-20T20:15:53.761617625Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    }
+                ]
+            }
+        },
+        "Image": "sha256:b78572811590bad8c54e97fd4420901e98fcaf87bdeea06215ca2649876337b5",
+        "ResolvConfPath": "/var/lib/docker/containers/9e801038f282d3cbb4d2a96c5f451bcdc1be2f1caf8b1da9de4a4705e13b2111/resolv.conf",
+        "HostnamePath": "/var/lib/docker/containers/9e801038f282d3cbb4d2a96c5f451bcdc1be2f1caf8b1da9de4a4705e13b2111/hostname",
+        "HostsPath": "/var/lib/docker/containers/9e801038f282d3cbb4d2a96c5f451bcdc1be2f1caf8b1da9de4a4705e13b2111/hosts",
+        "LogPath": "/var/lib/docker/containers/9e801038f282d3cbb4d2a96c5f451bcdc1be2f1caf8b1da9de4a4705e13b2111/9e801038f282d3cbb4d2a96c5f451bcdc1be2f1caf8b1da9de4a4705e13b2111-json.log",
+        "Name": "/contingencia-release-admin-1",
+        "RestartCount": 0,
+        "Driver": "overlayfs",
+        "Platform": "linux",
+        "MountLabel": "",
+        "ProcessLabel": "",
+        "AppArmorProfile": "",
+        "ExecIDs": null,
+        "HostConfig": {
+            "Binds": [
+                "contingencia-release_dkim-keys:/data/dkim-keys:rw",
+                "/run/host-services/docker.proxy.sock:/var/run/docker.sock:rw",
+                "contingencia-release_config:/data/config:rw"
+            ],
+            "ContainerIDFile": "",
+            "LogConfig": {
+                "Type": "json-file",
+                "Config": {}
+            },
+            "NetworkMode": "contingencia-release_appliance",
+            "PortBindings": {
+                "8080/tcp": [
+                    {
+                        "HostIp": "127.0.0.1",
+                        "HostPort": "8080"
+                    }
+                ]
+            },
+            "RestartPolicy": {
+                "Name": "no",
+                "MaximumRetryCount": 0
+            },
+            "AutoRemove": false,
+            "VolumeDriver": "",
+            "VolumesFrom": null,
+            "ConsoleSize": [
+                0,
+                0
+            ],
+            "CapAdd": null,
+            "CapDrop": null,
+            "CgroupnsMode": "private",
+            "Dns": null,
+            "DnsOptions": null,
+            "DnsSearch": null,
+            "ExtraHosts": [],
+            "GroupAdd": [
+                "0"
+            ],
+            "IpcMode": "private",
+            "Cgroup": "",
+            "Links": null,
+            "OomScoreAdj": 0,
+            "PidMode": "",
+            "Privileged": false,
+            "PublishAllPorts": false,
+            "ReadonlyRootfs": false,
+            "SecurityOpt": null,
+            "UTSMode": "",
+            "UsernsMode": "",
+            "ShmSize": 67108864,
+            "Runtime": "runc",
+            "Isolation": "",
+            "CpuShares": 0,
+            "Memory": 0,
+            "NanoCpus": 0,
+            "CgroupParent": "",
+            "BlkioWeight": 0,
+            "BlkioWeightDevice": null,
+            "BlkioDeviceReadBps": null,
+            "BlkioDeviceWriteBps": null,
+            "BlkioDeviceReadIOps": null,
+            "BlkioDeviceWriteIOps": null,
+            "CpuPeriod": 0,
+            "CpuQuota": 0,
+            "CpuRealtimePeriod": 0,
+            "CpuRealtimeRuntime": 0,
+            "CpusetCpus": "",
+            "CpusetMems": "",
+            "Devices": null,
+            "DeviceCgroupRules": null,
+            "DeviceRequests": null,
+            "MemoryReservation": 0,
+            "MemorySwap": 0,
+            "MemorySwappiness": null,
+            "OomKillDisable": null,
+            "PidsLimit": null,
+            "Ulimits": null,
+            "CpuCount": 0,
+            "CpuPercent": 0,
+            "IOMaximumIOps": 0,
+            "IOMaximumBandwidth": 0,
+            "Mounts": [
+                {
+                    "Type": "bind",
+                    "Source": "C:\\Users\\HP\\diego\\contingencia\\prototype\\secrets",
+                    "Target": "/run/secrets/contingency",
+                    "ReadOnly": true,
+                    "BindOptions": {}
+                }
+            ],
+            "MaskedPaths": [
+                "/proc/asound",
+                "/proc/acpi",
+                "/proc/interrupts",
+                "/proc/kcore",
+                "/proc/keys",
+                "/proc/latency_stats",
+                "/proc/timer_list",
+                "/proc/timer_stats",
+                "/proc/sched_debug",
+                "/proc/scsi",
+                "/sys/firmware",
+                "/sys/devices/virtual/powercap"
+            ],
+            "ReadonlyPaths": [
+                "/proc/bus",
+                "/proc/fs",
+                "/proc/irq",
+                "/proc/sys",
+                "/proc/sysrq-trigger"
+            ]
+        },
+        "GraphDriver": {
+            "Data": null,
+            "Name": "overlayfs"
+        },
+        "Mounts": [
+            {
+                "Type": "volume",
+                "Name": "contingencia-release_dkim-keys",
+                "Source": "/var/lib/docker/volumes/contingencia-release_dkim-keys/_data",
+                "Destination": "/data/dkim-keys",
+                "Driver": "local",
+                "Mode": "rw",
+                "RW": true,
+                "Propagation": ""
+            },
+            {
+                "Type": "bind",
+                "Source": "/run/host-services/docker.proxy.sock",
+                "Destination": "/var/run/docker.sock",
+                "Mode": "rw",
+                "RW": true,
+                "Propagation": "rprivate"
+            },
+            {
+                "Type": "volume",
+                "Name": "contingencia-release_config",
+                "Source": "/var/lib/docker/volumes/contingencia-release_config/_data",
+                "Destination": "/data/config",
+                "Driver": "local",
+                "Mode": "rw",
+                "RW": true,
+                "Propagation": ""
+            },
+            {
+                "Type": "bind",
+                "Source": "C:\\Users\\HP\\diego\\contingencia\\prototype\\secrets",
+                "Destination": "/run/secrets/contingency",
+                "Mode": "",
+                "RW": false,
+                "Propagation": "rprivate"
+            }
+        ],
+        "Config": {
+            "Hostname": "9e801038f282",
+            "Domainname": "",
+            "User": "9999:9999",
+            "AttachStdin": false,
+            "AttachStdout": true,
+            "AttachStderr": true,
+            "ExposedPorts": {
+                "8080/tcp": {}
+            },
+            "Tty": false,
+            "OpenStdin": false,
+            "StdinOnce": false,
+            "Env": [
+                "CONTINGENCY_KEYS_DIR=/data/dkim-keys",
+                "CONTINGENCY_BIND=0.0.0.0:8080",
+                "CONTINGENCY_PROJECT=contingencia-release",
+                "TZ=UTC",
+                "CONTINGENCY_PUBLIC_HOSTNAME=backup.client.test",
+                "CONTINGENCY_INTERNAL_DOMAIN=copies.invalid",
+                "CONTINGENCY_DOCKER_SOCKET=/var/run/docker.sock",
+                "CONTINGENCY_DATA_DIR=/data/config",
+                "CONTINGENCY_LOG_LEVEL=info",
+                "CONTINGENCY_ADMIN_PASSWORD_FILE=/run/secrets/contingency/admin-password",
+                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            ],
+            "Cmd": null,
+            "Healthcheck": {
+                "Test": [
+                    "CMD-SHELL",
+                    "bash -c 'exec 3\u003c\u003e/dev/tcp/127.0.0.1/8080'"
+                ],
+                "Interval": 10000000000,
+                "Timeout": 5000000000,
+                "StartPeriod": 10000000000,
+                "Retries": 3
+            },
+            "Image": "ghcr.io/antervel/contingencia/admin:0.0.0-local",
+            "Volumes": null,
+            "WorkingDir": "",
+            "Entrypoint": [
+                "/usr/local/bin/admin"
+            ],
+            "OnBuild": null,
+            "Labels": {
+                "com.docker.compose.config-hash": "826e2e9c1ce5d90435d47525204a0158a2dbefb9b4bcbb1ea444d1aaeda3b9c1",
+                "com.docker.compose.container-number": "1",
+                "com.docker.compose.depends_on": "config-init:service_completed_successfully:false",
+                "com.docker.compose.image": "sha256:b78572811590bad8c54e97fd4420901e98fcaf87bdeea06215ca2649876337b5",
+                "com.docker.compose.oneoff": "False",
+                "com.docker.compose.project": "contingencia-release",
+                "com.docker.compose.project.config_files": "C:\\Users\\HP\\diego\\contingencia\\compose.release.yaml,C:\\Users\\HP\\diego\\contingencia\\compose.release-test.yaml",
+                "com.docker.compose.project.environment_file": "C:\\Users\\HP\\diego\\contingencia\\install\\test.env",
+                "com.docker.compose.project.working_dir": "C:\\Users\\HP\\diego\\contingencia",
+                "com.docker.compose.service": "admin",
+                "com.docker.compose.version": "2.39.2"
+            },
+            "StopTimeout": 30
+        },
+        "NetworkSettings": {
+            "Bridge": "",
+            "SandboxID": "fc3c0366c2ec3805c7e7957c2c309a555b78514cb2cc0ab9fcc42169945445d5",
+            "SandboxKey": "/var/run/docker/netns/fc3c0366c2ec",
+            "Ports": {
+                "8080/tcp": [
+                    {
+                        "HostIp": "127.0.0.1",
+                        "HostPort": "8080"
+                    }
+                ]
+            },
+            "HairpinMode": false,
+            "LinkLocalIPv6Address": "",
+            "LinkLocalIPv6PrefixLen": 0,
+            "SecondaryIPAddresses": null,
+            "SecondaryIPv6Addresses": null,
+            "EndpointID": "",
+            "Gateway": "",
+            "GlobalIPv6Address": "",
+            "GlobalIPv6PrefixLen": 0,
+            "IPAddress": "",
+            "IPPrefixLen": 0,
+            "IPv6Gateway": "",
+            "MacAddress": "",
+            "Networks": {
+                "contingencia-release_appliance": {
+                    "IPAMConfig": null,
+                    "Links": null,
+                    "Aliases": [
+                        "contingencia-release-admin-1",
+                        "admin"
+                    ],
+                    "MacAddress": "8a:d0:bd:c1:33:64",
+                    "DriverOpts": null,
+                    "GwPriority": 0,
+                    "NetworkID": "55a668cadb945f4884e7aa2d79f6223c8c29792b343084bb13087a4d97caf679",
+                    "EndpointID": "f2ef1bd9a9cf8a3536f94b6ad004216657899fd0f3348e9bdc5258dbe63865e3",
+                    "Gateway": "172.20.0.1",
+                    "IPAddress": "172.20.0.4",
+                    "IPPrefixLen": 16,
+                    "IPv6Gateway": "",
+                    "GlobalIPv6Address": "",
+                    "GlobalIPv6PrefixLen": 0,
+                    "DNSNames": [
+                        "contingencia-release-admin-1",
+                        "admin",
+                        "9e801038f282"
+                    ]
+                }
+            }
+        },
+        "ImageManifestDescriptor": {
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "digest": "sha256:335ed95ad4a4667bf3696bb763e5d6f91739216fbe3ad27b671c69b239309c7a",
+            "size": 1434,
+            "platform": {
+                "architecture": "amd64",
+                "os": "linux"
+            }
+        }
+    },
+    {
+        "Id": "5171be2fc2014d025bd6bd4a1376a26eeb425c9d0f8c1b3b9cb03cf3c82da3c3",
+        "Created": "2026-12-20T20:15:36.008208945Z",
+        "Path": "/bin/sh",
+        "Args": [
+            "-c",
+            "/usr/local/bin/apply-settings \u0026\u0026 exec /usr/sbin/postfix start-fg"
+        ],
+        "State": {
+            "Status": "running",
+            "Running": true,
+            "Paused": false,
+            "Restarting": false,
+            "OOMKilled": false,
+            "Dead": false,
+            "Pid": 1322481,
+            "ExitCode": 0,
+            "Error": "",
+            "StartedAt": "2026-12-20T20:15:37.597726864Z",
+            "FinishedAt": "0001-01-01T00:00:00Z",
+            "Health": {
+                "Status": "healthy",
+                "FailingStreak": 0,
+                "Log": [
+                    {
+                        "Start": "2026-12-20T20:15:42.841711281Z",
+                        "End": "2026-12-20T20:15:42.912196132Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    },
+                    {
+                        "Start": "2026-12-20T20:15:52.919059128Z",
+                        "End": "2026-12-20T20:15:52.995585363Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    }
+                ]
+            }
+        },
+        "Image": "sha256:fffef3b799db0ef50951ccd8f49874202f56eaf0f4def0781605507409d73707",
+        "ResolvConfPath": "/var/lib/docker/containers/5171be2fc2014d025bd6bd4a1376a26eeb425c9d0f8c1b3b9cb03cf3c82da3c3/resolv.conf",
+        "HostnamePath": "/var/lib/docker/containers/5171be2fc2014d025bd6bd4a1376a26eeb425c9d0f8c1b3b9cb03cf3c82da3c3/hostname",
+        "HostsPath": "/var/lib/docker/containers/5171be2fc2014d025bd6bd4a1376a26eeb425c9d0f8c1b3b9cb03cf3c82da3c3/hosts",
+        "LogPath": "/var/lib/docker/containers/5171be2fc2014d025bd6bd4a1376a26eeb425c9d0f8c1b3b9cb03cf3c82da3c3/5171be2fc2014d025bd6bd4a1376a26eeb425c9d0f8c1b3b9cb03cf3c82da3c3-json.log",
+        "Name": "/contingencia-release-mta-1",
+        "RestartCount": 0,
+        "Driver": "overlayfs",
+        "Platform": "linux",
+        "MountLabel": "",
+        "ProcessLabel": "",
+        "AppArmorProfile": "",
+        "ExecIDs": null,
+        "HostConfig": {
+            "Binds": [
+                "contingencia-release_config:/config:ro",
+                "contingencia-release_queue:/var/spool/postfix:rw"
+            ],
+            "ContainerIDFile": "",
+            "LogConfig": {
+                "Type": "json-file",
+                "Config": {}
+            },
+            "NetworkMode": "contingencia-release_appliance",
+            "PortBindings": {
+                "25/tcp": [
+                    {
+                        "HostIp": "127.0.0.1",
+                        "HostPort": "2525"
+                    }
+                ],
+                "587/tcp": [
+                    {
+                        "HostIp": "127.0.0.1",
+                        "HostPort": "5587"
+                    }
+                ]
+            },
+            "RestartPolicy": {
+                "Name": "no",
+                "MaximumRetryCount": 0
+            },
+            "AutoRemove": false,
+            "VolumeDriver": "",
+            "VolumesFrom": null,
+            "ConsoleSize": [
+                0,
+                0
+            ],
+            "CapAdd": null,
+            "CapDrop": null,
+            "CgroupnsMode": "private",
+            "Dns": null,
+            "DnsOptions": null,
+            "DnsSearch": null,
+            "ExtraHosts": [],
+            "GroupAdd": null,
+            "IpcMode": "private",
+            "Cgroup": "",
+            "Links": null,
+            "OomScoreAdj": 0,
+            "PidMode": "",
+            "Privileged": false,
+            "PublishAllPorts": false,
+            "ReadonlyRootfs": false,
+            "SecurityOpt": null,
+            "UTSMode": "",
+            "UsernsMode": "",
+            "ShmSize": 67108864,
+            "Runtime": "runc",
+            "Isolation": "",
+            "CpuShares": 0,
+            "Memory": 0,
+            "NanoCpus": 0,
+            "CgroupParent": "",
+            "BlkioWeight": 0,
+            "BlkioWeightDevice": null,
+            "BlkioDeviceReadBps": null,
+            "BlkioDeviceWriteBps": null,
+            "BlkioDeviceReadIOps": null,
+            "BlkioDeviceWriteIOps": null,
+            "CpuPeriod": 0,
+            "CpuQuota": 0,
+            "CpuRealtimePeriod": 0,
+            "CpuRealtimeRuntime": 0,
+            "CpusetCpus": "",
+            "CpusetMems": "",
+            "Devices": null,
+            "DeviceCgroupRules": null,
+            "DeviceRequests": null,
+            "MemoryReservation": 0,
+            "MemorySwap": 0,
+            "MemorySwappiness": null,
+            "OomKillDisable": null,
+            "PidsLimit": null,
+            "Ulimits": null,
+            "CpuCount": 0,
+            "CpuPercent": 0,
+            "IOMaximumIOps": 0,
+            "IOMaximumBandwidth": 0,
+            "Mounts": [
+                {
+                    "Type": "bind",
+                    "Source": "C:\\Users\\HP\\diego\\contingencia\\prototype\\tls\\test-fullchain.pem",
+                    "Target": "/etc/contingency/tls/fullchain.pem",
+                    "ReadOnly": true,
+                    "BindOptions": {}
+                },
+                {
+                    "Type": "bind",
+                    "Source": "C:\\Users\\HP\\diego\\contingencia\\prototype\\tls\\test-privkey.pem",
+                    "Target": "/etc/contingency/tls/privkey.pem",
+                    "ReadOnly": true,
+                    "BindOptions": {}
+                }
+            ],
+            "MaskedPaths": [
+                "/proc/asound",
+                "/proc/acpi",
+                "/proc/interrupts",
+                "/proc/kcore",
+                "/proc/keys",
+                "/proc/latency_stats",
+                "/proc/timer_list",
+                "/proc/timer_stats",
+                "/proc/sched_debug",
+                "/proc/scsi",
+                "/sys/firmware",
+                "/sys/devices/virtual/powercap"
+            ],
+            "ReadonlyPaths": [
+                "/proc/bus",
+                "/proc/fs",
+                "/proc/irq",
+                "/proc/sys",
+                "/proc/sysrq-trigger"
+            ]
+        },
+        "GraphDriver": {
+            "Data": null,
+            "Name": "overlayfs"
+        },
+        "Mounts": [
+            {
+                "Type": "volume",
+                "Name": "contingencia-release_config",
+                "Source": "/var/lib/docker/volumes/contingencia-release_config/_data",
+                "Destination": "/config",
+                "Driver": "local",
+                "Mode": "ro",
+                "RW": false,
+                "Propagation": ""
+            },
+            {
+                "Type": "volume",
+                "Name": "contingencia-release_queue",
+                "Source": "/var/lib/docker/volumes/contingencia-release_queue/_data",
+                "Destination": "/var/spool/postfix",
+                "Driver": "local",
+                "Mode": "rw",
+                "RW": true,
+                "Propagation": ""
+            },
+            {
+                "Type": "bind",
+                "Source": "C:\\Users\\HP\\diego\\contingencia\\prototype\\tls\\test-fullchain.pem",
+                "Destination": "/etc/contingency/tls/fullchain.pem",
+                "Mode": "",
+                "RW": false,
+                "Propagation": "rprivate"
+            },
+            {
+                "Type": "bind",
+                "Source": "C:\\Users\\HP\\diego\\contingencia\\prototype\\tls\\test-privkey.pem",
+                "Destination": "/etc/contingency/tls/privkey.pem",
+                "Mode": "",
+                "RW": false,
+                "Propagation": "rprivate"
+            }
+        ],
+        "Config": {
+            "Hostname": "5171be2fc201",
+            "Domainname": "",
+            "User": "",
+            "AttachStdin": false,
+            "AttachStdout": true,
+            "AttachStderr": true,
+            "ExposedPorts": {
+                "25/tcp": {},
+                "587/tcp": {}
+            },
+            "Tty": false,
+            "OpenStdin": false,
+            "StdinOnce": false,
+            "Env": [
+                "CONTINGENCY_MESSAGE_SIZE_LIMIT=10240000",
+                "TZ=UTC",
+                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            ],
+            "Cmd": [
+                "/bin/sh",
+                "-c",
+                "/usr/local/bin/apply-settings \u0026\u0026 exec /usr/sbin/postfix start-fg"
+            ],
+            "Healthcheck": {
+                "Test": [
+                    "CMD-SHELL",
+                    "bash -c 'exec 3\u003c\u003e/dev/tcp/127.0.0.1/25'"
+                ],
+                "Interval": 10000000000,
+                "Timeout": 5000000000,
+                "StartPeriod": 10000000000,
+                "Retries": 3
+            },
+            "Image": "ghcr.io/antervel/contingencia/mta:0.0.0-local",
+            "Volumes": null,
+            "WorkingDir": "",
+            "Entrypoint": null,
+            "OnBuild": null,
+            "Labels": {
+                "com.docker.compose.config-hash": "30319a205c7c7c8a7ca5287003b79109764e49e725de0da9ffd7dd6d681608f5",
+                "com.docker.compose.container-number": "1",
+                "com.docker.compose.depends_on": "imap:service_started:false,admin:service_healthy:false",
+                "com.docker.compose.image": "sha256:fffef3b799db0ef50951ccd8f49874202f56eaf0f4def0781605507409d73707",
+                "com.docker.compose.oneoff": "False",
+                "com.docker.compose.project": "contingencia-release",
+                "com.docker.compose.project.config_files": "C:\\Users\\HP\\diego\\contingencia\\compose.release.yaml,C:\\Users\\HP\\diego\\contingencia\\compose.release-test.yaml",
+                "com.docker.compose.project.environment_file": "C:\\Users\\HP\\diego\\contingencia\\install\\test.env",
+                "com.docker.compose.project.working_dir": "C:\\Users\\HP\\diego\\contingencia",
+                "com.docker.compose.replace": "mta-1",
+                "com.docker.compose.service": "mta",
+                "com.docker.compose.version": "2.39.2"
+            }
+        },
+        "NetworkSettings": {
+            "Bridge": "",
+            "SandboxID": "45c48a0de1531c6eaf817f71cb8be140fb2e45ff781bc89825bb7c364c68960f",
+            "SandboxKey": "/var/run/docker/netns/45c48a0de153",
+            "Ports": {
+                "25/tcp": [
+                    {
+                        "HostIp": "127.0.0.1",
+                        "HostPort": "2525"
+                    }
+                ],
+                "587/tcp": [
+                    {
+                        "HostIp": "127.0.0.1",
+                        "HostPort": "5587"
+                    }
+                ]
+            },
+            "HairpinMode": false,
+            "LinkLocalIPv6Address": "",
+            "LinkLocalIPv6PrefixLen": 0,
+            "SecondaryIPAddresses": null,
+            "SecondaryIPv6Addresses": null,
+            "EndpointID": "",
+            "Gateway": "",
+            "GlobalIPv6Address": "",
+            "GlobalIPv6PrefixLen": 0,
+            "IPAddress": "",
+            "IPPrefixLen": 0,
+            "IPv6Gateway": "",
+            "MacAddress": "",
+            "Networks": {
+                "contingencia-release_appliance": {
+                    "IPAMConfig": null,
+                    "Links": null,
+                    "Aliases": [
+                        "contingencia-release-mta-1",
+                        "mta"
+                    ],
+                    "MacAddress": "a2:33:58:11:62:98",
+                    "DriverOpts": null,
+                    "GwPriority": 0,
+                    "NetworkID": "55a668cadb945f4884e7aa2d79f6223c8c29792b343084bb13087a4d97caf679",
+                    "EndpointID": "82901eb217159f4cd6c3f54e0ce3095940a69a33edfa5299cf990f49882769e9",
+                    "Gateway": "172.20.0.1",
+                    "IPAddress": "172.20.0.2",
+                    "IPPrefixLen": 16,
+                    "IPv6Gateway": "",
+                    "GlobalIPv6Address": "",
+                    "GlobalIPv6PrefixLen": 0,
+                    "DNSNames": [
+                        "contingencia-release-mta-1",
+                        "mta",
+                        "5171be2fc201"
+                    ]
+                }
+            }
+        },
+        "ImageManifestDescriptor": {
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "digest": "sha256:0a3d387bc51d08de3d0953543db90065501e0695d3f5dc9ffcbb2b822b91c5c9",
+            "size": 1805,
+            "platform": {
+                "architecture": "amd64",
+                "os": "linux"
+            }
+        }
+    },
+    {
+        "Id": "54c1a654400cf483754becea93abae122037e0ed1e629fb340cd7d90a94549ef",
+        "Created": "2026-12-20T16:43:17.29009848Z",
+        "Path": "dovecot",
+        "Args": [
+            "-F",
+            "-c",
+            "/etc/dovecot/contingency/dovecot.conf"
+        ],
+        "State": {
+            "Status": "running",
+            "Running": true,
+            "Paused": false,
+            "Restarting": false,
+            "OOMKilled": false,
+            "Dead": false,
+            "Pid": 1167573,
+            "ExitCode": 0,
+            "Error": "",
+            "StartedAt": "2026-12-20T16:43:25.658931432Z",
+            "FinishedAt": "0001-01-01T00:00:00Z",
+            "Health": {
+                "Status": "healthy",
+                "FailingStreak": 0,
+                "Log": [
+                    {
+                        "Start": "2026-12-20T20:15:13.286415597Z",
+                        "End": "2026-12-20T20:15:13.370288814Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    },
+                    {
+                        "Start": "2026-12-20T20:15:23.37875885Z",
+                        "End": "2026-12-20T20:15:23.456664316Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    },
+                    {
+                        "Start": "2026-12-20T20:15:33.461062077Z",
+                        "End": "2026-12-20T20:15:33.541335041Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    },
+                    {
+                        "Start": "2026-12-20T20:15:42.494585393Z",
+                        "End": "2026-12-20T20:15:42.590543103Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    },
+                    {
+                        "Start": "2026-12-20T20:15:52.613219416Z",
+                        "End": "2026-12-20T20:15:52.706792458Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    }
+                ]
+            }
+        },
+        "Image": "sha256:744200eed1540e6693e4d89e33a5442d6a47ed1b337fbf8a1e14483bbecf898d",
+        "ResolvConfPath": "/var/lib/docker/containers/54c1a654400cf483754becea93abae122037e0ed1e629fb340cd7d90a94549ef/resolv.conf",
+        "HostnamePath": "/var/lib/docker/containers/54c1a654400cf483754becea93abae122037e0ed1e629fb340cd7d90a94549ef/hostname",
+        "HostsPath": "/var/lib/docker/containers/54c1a654400cf483754becea93abae122037e0ed1e629fb340cd7d90a94549ef/hosts",
+        "LogPath": "/var/lib/docker/containers/54c1a654400cf483754becea93abae122037e0ed1e629fb340cd7d90a94549ef/54c1a654400cf483754becea93abae122037e0ed1e629fb340cd7d90a94549ef-json.log",
+        "Name": "/contingencia-release-imap-1",
+        "RestartCount": 0,
+        "Driver": "overlayfs",
+        "Platform": "linux",
+        "MountLabel": "",
+        "ProcessLabel": "",
+        "AppArmorProfile": "",
+        "ExecIDs": null,
+        "HostConfig": {
+            "Binds": [
+                "contingencia-release_config:/config:ro",
+                "contingencia-release_mail:/var/mail/vhosts:rw"
+            ],
+            "ContainerIDFile": "",
+            "LogConfig": {
+                "Type": "json-file",
+                "Config": {}
+            },
+            "NetworkMode": "contingencia-release_appliance",
+            "PortBindings": {
+                "143/tcp": [
+                    {
+                        "HostIp": "127.0.0.1",
+                        "HostPort": "1143"
+                    }
+                ]
+            },
+            "RestartPolicy": {
+                "Name": "no",
+                "MaximumRetryCount": 0
+            },
+            "AutoRemove": false,
+            "VolumeDriver": "",
+            "VolumesFrom": null,
+            "ConsoleSize": [
+                0,
+                0
+            ],
+            "CapAdd": null,
+            "CapDrop": null,
+            "CgroupnsMode": "private",
+            "Dns": null,
+            "DnsOptions": null,
+            "DnsSearch": null,
+            "ExtraHosts": [],
+            "GroupAdd": null,
+            "IpcMode": "private",
+            "Cgroup": "",
+            "Links": null,
+            "OomScoreAdj": 0,
+            "PidMode": "",
+            "Privileged": false,
+            "PublishAllPorts": false,
+            "ReadonlyRootfs": false,
+            "SecurityOpt": null,
+            "UTSMode": "",
+            "UsernsMode": "",
+            "ShmSize": 67108864,
+            "Runtime": "runc",
+            "Isolation": "",
+            "CpuShares": 0,
+            "Memory": 0,
+            "NanoCpus": 0,
+            "CgroupParent": "",
+            "BlkioWeight": 0,
+            "BlkioWeightDevice": null,
+            "BlkioDeviceReadBps": null,
+            "BlkioDeviceWriteBps": null,
+            "BlkioDeviceReadIOps": null,
+            "BlkioDeviceWriteIOps": null,
+            "CpuPeriod": 0,
+            "CpuQuota": 0,
+            "CpuRealtimePeriod": 0,
+            "CpuRealtimeRuntime": 0,
+            "CpusetCpus": "",
+            "CpusetMems": "",
+            "Devices": null,
+            "DeviceCgroupRules": null,
+            "DeviceRequests": null,
+            "MemoryReservation": 0,
+            "MemorySwap": 0,
+            "MemorySwappiness": null,
+            "OomKillDisable": null,
+            "PidsLimit": null,
+            "Ulimits": null,
+            "CpuCount": 0,
+            "CpuPercent": 0,
+            "IOMaximumIOps": 0,
+            "IOMaximumBandwidth": 0,
+            "MaskedPaths": [
+                "/proc/asound",
+                "/proc/acpi",
+                "/proc/interrupts",
+                "/proc/kcore",
+                "/proc/keys",
+                "/proc/latency_stats",
+                "/proc/timer_list",
+                "/proc/timer_stats",
+                "/proc/sched_debug",
+                "/proc/scsi",
+                "/sys/firmware",
+                "/sys/devices/virtual/powercap"
+            ],
+            "ReadonlyPaths": [
+                "/proc/bus",
+                "/proc/fs",
+                "/proc/irq",
+                "/proc/sys",
+                "/proc/sysrq-trigger"
+            ]
+        },
+        "GraphDriver": {
+            "Data": null,
+            "Name": "overlayfs"
+        },
+        "Mounts": [
+            {
+                "Type": "volume",
+                "Name": "contingencia-release_config",
+                "Source": "/var/lib/docker/volumes/contingencia-release_config/_data",
+                "Destination": "/config",
+                "Driver": "local",
+                "Mode": "ro",
+                "RW": false,
+                "Propagation": ""
+            },
+            {
+                "Type": "volume",
+                "Name": "contingencia-release_mail",
+                "Source": "/var/lib/docker/volumes/contingencia-release_mail/_data",
+                "Destination": "/var/mail/vhosts",
+                "Driver": "local",
+                "Mode": "rw",
+                "RW": true,
+                "Propagation": ""
+            }
+        ],
+        "Config": {
+            "Hostname": "54c1a654400c",
+            "Domainname": "",
+            "User": "",
+            "AttachStdin": false,
+            "AttachStdout": true,
+            "AttachStderr": true,
+            "ExposedPorts": {
+                "143/tcp": {}
+            },
+            "Tty": false,
+            "OpenStdin": false,
+            "StdinOnce": false,
+            "Env": [
+                "TZ=UTC",
+                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            ],
+            "Cmd": [
+                "dovecot",
+                "-F",
+                "-c",
+                "/etc/dovecot/contingency/dovecot.conf"
+            ],
+            "Healthcheck": {
+                "Test": [
+                    "CMD-SHELL",
+                    "bash -c 'exec 3\u003c\u003e/dev/tcp/127.0.0.1/143'"
+                ],
+                "Interval": 10000000000,
+                "Timeout": 5000000000,
+                "StartPeriod": 10000000000,
+                "Retries": 3
+            },
+            "Image": "ghcr.io/antervel/contingencia/imap:0.0.0-local",
+            "Volumes": null,
+            "WorkingDir": "",
+            "Entrypoint": null,
+            "OnBuild": null,
+            "Labels": {
+                "com.docker.compose.config-hash": "4f04a445968a1a135790fd907b242254051fd7d8d70caf64490f246be9156c1b",
+                "com.docker.compose.container-number": "1",
+                "com.docker.compose.depends_on": "admin:service_healthy:false",
+                "com.docker.compose.image": "sha256:744200eed1540e6693e4d89e33a5442d6a47ed1b337fbf8a1e14483bbecf898d",
+                "com.docker.compose.oneoff": "False",
+                "com.docker.compose.project": "contingencia-release",
+                "com.docker.compose.project.config_files": "C:\\Users\\HP\\diego\\contingencia\\compose.release.yaml,C:\\Users\\HP\\diego\\contingencia\\compose.release-test.yaml",
+                "com.docker.compose.project.environment_file": "C:\\Users\\HP\\diego\\contingencia\\install\\test.env",
+                "com.docker.compose.project.working_dir": "C:\\Users\\HP\\diego\\contingencia",
+                "com.docker.compose.service": "imap",
+                "com.docker.compose.version": "2.39.2"
+            }
+        },
+        "NetworkSettings": {
+            "Bridge": "",
+            "SandboxID": "971f3484a2741e84f9b451098bd76c9d6e4854d7d92fd29b08a2eea9ae7a30df",
+            "SandboxKey": "/var/run/docker/netns/971f3484a274",
+            "Ports": {
+                "143/tcp": [
+                    {
+                        "HostIp": "127.0.0.1",
+                        "HostPort": "1143"
+                    }
+                ]
+            },
+            "HairpinMode": false,
+            "LinkLocalIPv6Address": "",
+            "LinkLocalIPv6PrefixLen": 0,
+            "SecondaryIPAddresses": null,
+            "SecondaryIPv6Addresses": null,
+            "EndpointID": "",
+            "Gateway": "",
+            "GlobalIPv6Address": "",
+            "GlobalIPv6PrefixLen": 0,
+            "IPAddress": "",
+            "IPPrefixLen": 0,
+            "IPv6Gateway": "",
+            "MacAddress": "",
+            "Networks": {
+                "contingencia-release_appliance": {
+                    "IPAMConfig": null,
+                    "Links": null,
+                    "Aliases": [
+                        "contingencia-release-imap-1",
+                        "imap"
+                    ],
+                    "MacAddress": "72:e5:ac:2d:4e:0b",
+                    "DriverOpts": null,
+                    "GwPriority": 0,
+                    "NetworkID": "55a668cadb945f4884e7aa2d79f6223c8c29792b343084bb13087a4d97caf679",
+                    "EndpointID": "b2d54bdbd04f7ffea386999243554f6cc19f4c581f450ebcb4d4a9f1b79da24a",
+                    "Gateway": "172.20.0.1",
+                    "IPAddress": "172.20.0.6",
+                    "IPPrefixLen": 16,
+                    "IPv6Gateway": "",
+                    "GlobalIPv6Address": "",
+                    "GlobalIPv6PrefixLen": 0,
+                    "DNSNames": [
+                        "contingencia-release-imap-1",
+                        "imap",
+                        "54c1a654400c"
+                    ]
+                }
+            }
+        },
+        "ImageManifestDescriptor": {
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "digest": "sha256:b6ce0048b6b52f4a86d377726928196c4e1cc3a58f9b5c0e9c6e38e7be54aa1a",
+            "size": 1804,
+            "platform": {
+                "architecture": "amd64",
+                "os": "linux"
+            }
+        }
+    },
+    {
+        "Id": "fe9b483aa23ef1090f3249d0c570af689f8b8b735fffff818998cfb014995862",
+        "Created": "2026-12-20T16:43:17.302151078Z",
+        "Path": "/usr/local/bin/dkim-entrypoint",
+        "Args": [],
+        "State": {
+            "Status": "running",
+            "Running": true,
+            "Paused": false,
+            "Restarting": false,
+            "OOMKilled": false,
+            "Dead": false,
+            "Pid": 1210525,
+            "ExitCode": 0,
+            "Error": "",
+            "StartedAt": "2026-12-20T17:13:57.271434075Z",
+            "FinishedAt": "2026-12-20T17:13:56.997916702Z",
+            "Health": {
+                "Status": "healthy",
+                "FailingStreak": 0,
+                "Log": [
+                    {
+                        "Start": "2026-12-20T20:15:13.286322489Z",
+                        "End": "2026-12-20T20:15:13.370334109Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    },
+                    {
+                        "Start": "2026-12-20T20:15:23.378620489Z",
+                        "End": "2026-12-20T20:15:23.456636019Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    },
+                    {
+                        "Start": "2026-12-20T20:15:33.461055259Z",
+                        "End": "2026-12-20T20:15:33.54121594Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    },
+                    {
+                        "Start": "2026-12-20T20:15:42.494860756Z",
+                        "End": "2026-12-20T20:15:42.590534038Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    },
+                    {
+                        "Start": "2026-12-20T20:15:52.613316856Z",
+                        "End": "2026-12-20T20:15:52.706104123Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    }
+                ]
+            }
+        },
+        "Image": "sha256:a2638edb8a4eaa543f52f4d9e526348fc0cbc0b564f42812a223324e5b113ccc",
+        "ResolvConfPath": "/var/lib/docker/containers/fe9b483aa23ef1090f3249d0c570af689f8b8b735fffff818998cfb014995862/resolv.conf",
+        "HostnamePath": "/var/lib/docker/containers/fe9b483aa23ef1090f3249d0c570af689f8b8b735fffff818998cfb014995862/hostname",
+        "HostsPath": "/var/lib/docker/containers/fe9b483aa23ef1090f3249d0c570af689f8b8b735fffff818998cfb014995862/hosts",
+        "LogPath": "/var/lib/docker/containers/fe9b483aa23ef1090f3249d0c570af689f8b8b735fffff818998cfb014995862/fe9b483aa23ef1090f3249d0c570af689f8b8b735fffff818998cfb014995862-json.log",
+        "Name": "/contingencia-release-dkim-1",
+        "RestartCount": 0,
+        "Driver": "overlayfs",
+        "Platform": "linux",
+        "MountLabel": "",
+        "ProcessLabel": "",
+        "AppArmorProfile": "",
+        "ExecIDs": null,
+        "HostConfig": {
+            "Binds": [
+                "contingencia-release_config:/config:ro",
+                "contingencia-release_dkim-keys:/keys:ro"
+            ],
+            "ContainerIDFile": "",
+            "LogConfig": {
+                "Type": "json-file",
+                "Config": {}
+            },
+            "NetworkMode": "contingencia-release_appliance",
+            "PortBindings": {},
+            "RestartPolicy": {
+                "Name": "no",
+                "MaximumRetryCount": 0
+            },
+            "AutoRemove": false,
+            "VolumeDriver": "",
+            "VolumesFrom": null,
+            "ConsoleSize": [
+                0,
+                0
+            ],
+            "CapAdd": null,
+            "CapDrop": null,
+            "CgroupnsMode": "private",
+            "Dns": null,
+            "DnsOptions": null,
+            "DnsSearch": null,
+            "ExtraHosts": [],
+            "GroupAdd": null,
+            "IpcMode": "private",
+            "Cgroup": "",
+            "Links": null,
+            "OomScoreAdj": 0,
+            "PidMode": "",
+            "Privileged": false,
+            "PublishAllPorts": false,
+            "ReadonlyRootfs": false,
+            "SecurityOpt": null,
+            "UTSMode": "",
+            "UsernsMode": "",
+            "ShmSize": 67108864,
+            "Runtime": "runc",
+            "Isolation": "",
+            "CpuShares": 0,
+            "Memory": 0,
+            "NanoCpus": 0,
+            "CgroupParent": "",
+            "BlkioWeight": 0,
+            "BlkioWeightDevice": null,
+            "BlkioDeviceReadBps": null,
+            "BlkioDeviceWriteBps": null,
+            "BlkioDeviceReadIOps": null,
+            "BlkioDeviceWriteIOps": null,
+            "CpuPeriod": 0,
+            "CpuQuota": 0,
+            "CpuRealtimePeriod": 0,
+            "CpuRealtimeRuntime": 0,
+            "CpusetCpus": "",
+            "CpusetMems": "",
+            "Devices": null,
+            "DeviceCgroupRules": null,
+            "DeviceRequests": null,
+            "MemoryReservation": 0,
+            "MemorySwap": 0,
+            "MemorySwappiness": null,
+            "OomKillDisable": null,
+            "PidsLimit": null,
+            "Ulimits": null,
+            "CpuCount": 0,
+            "CpuPercent": 0,
+            "IOMaximumIOps": 0,
+            "IOMaximumBandwidth": 0,
+            "MaskedPaths": [
+                "/proc/asound",
+                "/proc/acpi",
+                "/proc/interrupts",
+                "/proc/kcore",
+                "/proc/keys",
+                "/proc/latency_stats",
+                "/proc/timer_list",
+                "/proc/timer_stats",
+                "/proc/sched_debug",
+                "/proc/scsi",
+                "/sys/firmware",
+                "/sys/devices/virtual/powercap"
+            ],
+            "ReadonlyPaths": [
+                "/proc/bus",
+                "/proc/fs",
+                "/proc/irq",
+                "/proc/sys",
+                "/proc/sysrq-trigger"
+            ]
+        },
+        "GraphDriver": {
+            "Data": null,
+            "Name": "overlayfs"
+        },
+        "Mounts": [
+            {
+                "Type": "volume",
+                "Name": "contingencia-release_config",
+                "Source": "/var/lib/docker/volumes/contingencia-release_config/_data",
+                "Destination": "/config",
+                "Driver": "local",
+                "Mode": "ro",
+                "RW": false,
+                "Propagation": ""
+            },
+            {
+                "Type": "volume",
+                "Name": "contingencia-release_dkim-keys",
+                "Source": "/var/lib/docker/volumes/contingencia-release_dkim-keys/_data",
+                "Destination": "/keys",
+                "Driver": "local",
+                "Mode": "ro",
+                "RW": false,
+                "Propagation": ""
+            }
+        ],
+        "Config": {
+            "Hostname": "fe9b483aa23e",
+            "Domainname": "",
+            "User": "",
+            "AttachStdin": false,
+            "AttachStdout": true,
+            "AttachStderr": true,
+            "ExposedPorts": {
+                "8892/tcp": {}
+            },
+            "Tty": false,
+            "OpenStdin": false,
+            "StdinOnce": false,
+            "Env": [
+                "TZ=UTC",
+                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            ],
+            "Cmd": null,
+            "Healthcheck": {
+                "Test": [
+                    "CMD-SHELL",
+                    "bash -c 'exec 3\u003c\u003e/dev/tcp/127.0.0.1/8892'"
+                ],
+                "Interval": 10000000000,
+                "Timeout": 5000000000,
+                "StartPeriod": 10000000000,
+                "Retries": 3
+            },
+            "Image": "ghcr.io/antervel/contingencia/dkim:0.0.0-local",
+            "Volumes": null,
+            "WorkingDir": "",
+            "Entrypoint": [
+                "/usr/local/bin/dkim-entrypoint"
+            ],
+            "OnBuild": null,
+            "Labels": {
+                "com.docker.compose.config-hash": "3901a00ca7f89eb15f7d1c301d020f89252f45755d19ad2ad58fd48a80564b20",
+                "com.docker.compose.container-number": "1",
+                "com.docker.compose.depends_on": "admin:service_healthy:false",
+                "com.docker.compose.image": "sha256:a2638edb8a4eaa543f52f4d9e526348fc0cbc0b564f42812a223324e5b113ccc",
+                "com.docker.compose.oneoff": "False",
+                "com.docker.compose.project": "contingencia-release",
+                "com.docker.compose.project.config_files": "C:\\Users\\HP\\diego\\contingencia\\compose.release.yaml,C:\\Users\\HP\\diego\\contingencia\\compose.release-test.yaml",
+                "com.docker.compose.project.environment_file": "C:\\Users\\HP\\diego\\contingencia\\install\\test.env",
+                "com.docker.compose.project.working_dir": "C:\\Users\\HP\\diego\\contingencia",
+                "com.docker.compose.service": "dkim",
+                "com.docker.compose.version": "2.39.2"
+            }
+        },
+        "NetworkSettings": {
+            "Bridge": "",
+            "SandboxID": "bf01f75ba0846a47c1567f1e60d8cee2d95a5b5e8ef6ce5f35c14e3710b04288",
+            "SandboxKey": "/var/run/docker/netns/bf01f75ba084",
+            "Ports": {
+                "8892/tcp": null
+            },
+            "HairpinMode": false,
+            "LinkLocalIPv6Address": "",
+            "LinkLocalIPv6PrefixLen": 0,
+            "SecondaryIPAddresses": null,
+            "SecondaryIPv6Addresses": null,
+            "EndpointID": "",
+            "Gateway": "",
+            "GlobalIPv6Address": "",
+            "GlobalIPv6PrefixLen": 0,
+            "IPAddress": "",
+            "IPPrefixLen": 0,
+            "IPv6Gateway": "",
+            "MacAddress": "",
+            "Networks": {
+                "contingencia-release_appliance": {
+                    "IPAMConfig": null,
+                    "Links": null,
+                    "Aliases": [
+                        "contingencia-release-dkim-1",
+                        "dkim"
+                    ],
+                    "MacAddress": "9a:01:02:7a:69:76",
+                    "DriverOpts": null,
+                    "GwPriority": 0,
+                    "NetworkID": "55a668cadb945f4884e7aa2d79f6223c8c29792b343084bb13087a4d97caf679",
+                    "EndpointID": "654ce16df3a89c27ab4640b84f4913ca33d82f867e31ab634f94f60a2dceb79d",
+                    "Gateway": "172.20.0.1",
+                    "IPAddress": "172.20.0.7",
+                    "IPPrefixLen": 16,
+                    "IPv6Gateway": "",
+                    "GlobalIPv6Address": "",
+                    "GlobalIPv6PrefixLen": 0,
+                    "DNSNames": [
+                        "contingencia-release-dkim-1",
+                        "dkim",
+                        "fe9b483aa23e"
+                    ]
+                }
+            }
+        },
+        "ImageManifestDescriptor": {
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "digest": "sha256:6b15c2cc610a1e61cf9e295fea65c28b77fe69154a0d9b88534b095b2b9c954e",
+            "size": 1991,
+            "platform": {
+                "architecture": "amd64",
+                "os": "linux"
+            }
+        }
+    },
+    {
+        "Id": "15867cc4c9fe31cae58bac3688f2b248637fad3f8ea01a6268b8c2e6cec0fa88",
+        "Created": "2026-12-20T20:15:02.322983314Z",
+        "Path": "/docker-entrypoint.sh",
+        "Args": [
+            "apache2-foreground"
+        ],
+        "State": {
+            "Status": "running",
+            "Running": true,
+            "Paused": false,
+            "Restarting": false,
+            "OOMKilled": false,
+            "Dead": false,
+            "Pid": 1321418,
+            "ExitCode": 0,
+            "Error": "",
+            "StartedAt": "2026-12-20T20:15:10.444634822Z",
+            "FinishedAt": "0001-01-01T00:00:00Z",
+            "Health": {
+                "Status": "healthy",
+                "FailingStreak": 0,
+                "Log": [
+                    {
+                        "Start": "2026-12-20T20:15:15.690793478Z",
+                        "End": "2026-12-20T20:15:15.859440109Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    },
+                    {
+                        "Start": "2026-12-20T20:15:25.864341821Z",
+                        "End": "2026-12-20T20:15:25.984691311Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    },
+                    {
+                        "Start": "2026-12-20T20:15:35.986181079Z",
+                        "End": "2026-12-20T20:15:36.104265902Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    },
+                    {
+                        "Start": "2026-12-20T20:15:45.064377673Z",
+                        "End": "2026-12-20T20:15:45.16163131Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    },
+                    {
+                        "Start": "2026-12-20T20:15:55.164112714Z",
+                        "End": "2026-12-20T20:15:55.270738145Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    }
+                ]
+            }
+        },
+        "Image": "sha256:65a1481cbf7517c35c1eb8e3ff533839fcce05dfb0c88de27bc6b1d1d09b1894",
+        "ResolvConfPath": "/var/lib/docker/containers/15867cc4c9fe31cae58bac3688f2b248637fad3f8ea01a6268b8c2e6cec0fa88/resolv.conf",
+        "HostnamePath": "/var/lib/docker/containers/15867cc4c9fe31cae58bac3688f2b248637fad3f8ea01a6268b8c2e6cec0fa88/hostname",
+        "HostsPath": "/var/lib/docker/containers/15867cc4c9fe31cae58bac3688f2b248637fad3f8ea01a6268b8c2e6cec0fa88/hosts",
+        "LogPath": "/var/lib/docker/containers/15867cc4c9fe31cae58bac3688f2b248637fad3f8ea01a6268b8c2e6cec0fa88/15867cc4c9fe31cae58bac3688f2b248637fad3f8ea01a6268b8c2e6cec0fa88-json.log",
+        "Name": "/contingencia-release-webmail-1",
+        "RestartCount": 0,
+        "Driver": "overlayfs",
+        "Platform": "linux",
+        "MountLabel": "",
+        "ProcessLabel": "",
+        "AppArmorProfile": "",
+        "ExecIDs": null,
+        "HostConfig": {
+            "Binds": [
+                "contingencia-release_webmail-db:/var/roundcube/db:rw",
+                "/run/desktop/mnt/host/c/Users/HP/diego/contingencia/webmail/config:/var/roundcube/config:ro",
+                "/run/desktop/mnt/host/c/Users/HP/diego/contingencia/webmail/php-contingency.ini:/usr/local/etc/php/conf.d/zz-contingency.ini:ro"
+            ],
+            "ContainerIDFile": "",
+            "LogConfig": {
+                "Type": "json-file",
+                "Config": {}
+            },
+            "NetworkMode": "contingencia-release_appliance",
+            "PortBindings": {
+                "80/tcp": [
+                    {
+                        "HostIp": "127.0.0.1",
+                        "HostPort": "8081"
+                    }
+                ]
+            },
+            "RestartPolicy": {
+                "Name": "no",
+                "MaximumRetryCount": 0
+            },
+            "AutoRemove": false,
+            "VolumeDriver": "",
+            "VolumesFrom": null,
+            "ConsoleSize": [
+                0,
+                0
+            ],
+            "CapAdd": null,
+            "CapDrop": null,
+            "CgroupnsMode": "private",
+            "Dns": null,
+            "DnsOptions": null,
+            "DnsSearch": null,
+            "ExtraHosts": [],
+            "GroupAdd": null,
+            "IpcMode": "private",
+            "Cgroup": "",
+            "Links": null,
+            "OomScoreAdj": 0,
+            "PidMode": "",
+            "Privileged": false,
+            "PublishAllPorts": false,
+            "ReadonlyRootfs": false,
+            "SecurityOpt": null,
+            "UTSMode": "",
+            "UsernsMode": "",
+            "ShmSize": 67108864,
+            "Runtime": "runc",
+            "Isolation": "",
+            "CpuShares": 0,
+            "Memory": 0,
+            "NanoCpus": 0,
+            "CgroupParent": "",
+            "BlkioWeight": 0,
+            "BlkioWeightDevice": null,
+            "BlkioDeviceReadBps": null,
+            "BlkioDeviceWriteBps": null,
+            "BlkioDeviceReadIOps": null,
+            "BlkioDeviceWriteIOps": null,
+            "CpuPeriod": 0,
+            "CpuQuota": 0,
+            "CpuRealtimePeriod": 0,
+            "CpuRealtimeRuntime": 0,
+            "CpusetCpus": "",
+            "CpusetMems": "",
+            "Devices": null,
+            "DeviceCgroupRules": null,
+            "DeviceRequests": null,
+            "MemoryReservation": 0,
+            "MemorySwap": 0,
+            "MemorySwappiness": null,
+            "OomKillDisable": null,
+            "PidsLimit": null,
+            "Ulimits": null,
+            "CpuCount": 0,
+            "CpuPercent": 0,
+            "IOMaximumIOps": 0,
+            "IOMaximumBandwidth": 0,
+            "MaskedPaths": [
+                "/proc/asound",
+                "/proc/acpi",
+                "/proc/interrupts",
+                "/proc/kcore",
+                "/proc/keys",
+                "/proc/latency_stats",
+                "/proc/timer_list",
+                "/proc/timer_stats",
+                "/proc/sched_debug",
+                "/proc/scsi",
+                "/sys/firmware",
+                "/sys/devices/virtual/powercap"
+            ],
+            "ReadonlyPaths": [
+                "/proc/bus",
+                "/proc/fs",
+                "/proc/irq",
+                "/proc/sys",
+                "/proc/sysrq-trigger"
+            ]
+        },
+        "GraphDriver": {
+            "Data": null,
+            "Name": "overlayfs"
+        },
+        "Mounts": [
+            {
+                "Type": "volume",
+                "Name": "contingencia-release_webmail-db",
+                "Source": "/var/lib/docker/volumes/contingencia-release_webmail-db/_data",
+                "Destination": "/var/roundcube/db",
+                "Driver": "local",
+                "Mode": "rw",
+                "RW": true,
+                "Propagation": ""
+            },
+            {
+                "Type": "bind",
+                "Source": "/run/desktop/mnt/host/c/Users/HP/diego/contingencia/webmail/config",
+                "Destination": "/var/roundcube/config",
+                "Mode": "ro",
+                "RW": false,
+                "Propagation": "rprivate"
+            },
+            {
+                "Type": "bind",
+                "Source": "/run/desktop/mnt/host/c/Users/HP/diego/contingencia/webmail/php-contingency.ini",
+                "Destination": "/usr/local/etc/php/conf.d/zz-contingency.ini",
+                "Mode": "ro",
+                "RW": false,
+                "Propagation": "rprivate"
+            }
+        ],
+        "Config": {
+            "Hostname": "15867cc4c9fe",
+            "Domainname": "",
+            "User": "",
+            "AttachStdin": false,
+            "AttachStdout": true,
+            "AttachStderr": true,
+            "ExposedPorts": {
+                "80/tcp": {}
+            },
+            "Tty": false,
+            "OpenStdin": false,
+            "StdinOnce": false,
+            "Env": [
+                "CONTINGENCY_TRUSTED_PROXY=192.0.2.20",
+                "CONTINGENCY_MESSAGE_SIZE_LIMIT=10240000",
+                "CONTINGENCY_LANGUAGE=",
+                "TZ=UTC",
+                "ROUNDCUBEMAIL_DB_TYPE=sqlite",
+                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                "PHPIZE_DEPS=autoconf \t\tdpkg-dev \t\tfile \t\tg++ \t\tgcc \t\tlibc-dev \t\tmake \t\tpkg-config \t\tre2c",
+                "PHP_INI_DIR=/usr/local/etc/php",
+                "APACHE_CONFDIR=/etc/apache2",
+                "APACHE_ENVVARS=/etc/apache2/envvars",
+                "PHP_CFLAGS=-fstack-protector-strong -fpic -fpie -O2 -D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64",
+                "PHP_CPPFLAGS=-fstack-protector-strong -fpic -fpie -O2 -D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64",
+                "PHP_LDFLAGS=-Wl,-O1 -pie",
+                "GPG_KEYS=AFD8691FDAEDF03BDF6E460563F15A9B715376CA 9D7F99A0CB8F05C8A6958D6256A97AF7600A39A6 0616E93D95AF471243E26761770426E17EBBB3DD",
+                "PHP_VERSION=8.4.28",
+                "PHP_URL=https://www.php.net/distributions/php-8.4.28.tar.xz",
+                "PHP_ASC_URL=https://www.php.net/distributions/php-8.4.28.tar.xz.asc",
+                "PHP_SHA256=0c8ec360e5dd8154f270b2fd50cd44ecc824e6ee39c85f911312b80d4daecd72"
+            ],
+            "Cmd": [
+                "apache2-foreground"
+            ],
+            "Healthcheck": {
+                "Test": [
+                    "CMD-SHELL",
+                    "curl -fsS -o /dev/null http://127.0.0.1/ || exit 1"
+                ],
+                "Interval": 10000000000,
+                "Timeout": 5000000000,
+                "StartPeriod": 10000000000,
+                "Retries": 3
+            },
+            "Image": "roundcube/roundcubemail@sha256:65a1481cbf7517c35c1eb8e3ff533839fcce05dfb0c88de27bc6b1d1d09b1894",
+            "Volumes": null,
+            "WorkingDir": "/var/www/html",
+            "Entrypoint": [
+                "/docker-entrypoint.sh"
+            ],
+            "OnBuild": null,
+            "Labels": {
+                "com.docker.compose.config-hash": "3651c5f9f8b08964ad82dbec1a5f69107bc9178b712ffd95c404410df5203b4c",
+                "com.docker.compose.container-number": "1",
+                "com.docker.compose.depends_on": "imap:service_healthy:false,mta:service_healthy:false",
+                "com.docker.compose.image": "sha256:65a1481cbf7517c35c1eb8e3ff533839fcce05dfb0c88de27bc6b1d1d09b1894",
+                "com.docker.compose.oneoff": "False",
+                "com.docker.compose.project": "contingencia-release",
+                "com.docker.compose.project.config_files": "C:\\Users\\HP\\diego\\contingencia\\compose.release.yaml,C:\\Users\\HP\\diego\\contingencia\\compose.release-test.yaml",
+                "com.docker.compose.project.environment_file": "C:\\Users\\HP\\diego\\contingencia\\install\\test.env",
+                "com.docker.compose.project.working_dir": "C:\\Users\\HP\\diego\\contingencia",
+                "com.docker.compose.replace": "webmail-1",
+                "com.docker.compose.service": "webmail",
+                "com.docker.compose.version": "2.39.2",
+                "maintainer": "Thomas Bruederli \u003cthomas@roundcube.net\u003e",
+                "org.opencontainers.image.source": "https://github.com/roundcube/roundcubemail-docker",
+                "org.opencontainers.image.version": "1.7.7"
+            },
+            "StopSignal": "SIGWINCH"
+        },
+        "NetworkSettings": {
+            "Bridge": "",
+            "SandboxID": "7e31cfbb8369f9cc9e585ef6e4644663da8429bd4105c63ce1a8472a73950638",
+            "SandboxKey": "/var/run/docker/netns/7e31cfbb8369",
+            "Ports": {
+                "80/tcp": [
+                    {
+                        "HostIp": "127.0.0.1",
+                        "HostPort": "8081"
+                    }
+                ]
+            },
+            "HairpinMode": false,
+            "LinkLocalIPv6Address": "",
+            "LinkLocalIPv6PrefixLen": 0,
+            "SecondaryIPAddresses": null,
+            "SecondaryIPv6Addresses": null,
+            "EndpointID": "",
+            "Gateway": "",
+            "GlobalIPv6Address": "",
+            "GlobalIPv6PrefixLen": 0,
+            "IPAddress": "",
+            "IPPrefixLen": 0,
+            "IPv6Gateway": "",
+            "MacAddress": "",
+            "Networks": {
+                "contingencia-release_appliance": {
+                    "IPAMConfig": null,
+                    "Links": null,
+                    "Aliases": [
+                        "contingencia-release-webmail-1",
+                        "webmail"
+                    ],
+                    "MacAddress": "02:9b:75:3d:c2:b9",
+                    "DriverOpts": null,
+                    "GwPriority": 0,
+                    "NetworkID": "55a668cadb945f4884e7aa2d79f6223c8c29792b343084bb13087a4d97caf679",
+                    "EndpointID": "a166c4eca42528580487d5ce3ead0e2386d497dd5ec1456b33eda75741887a6c",
+                    "Gateway": "172.20.0.1",
+                    "IPAddress": "172.20.0.9",
+                    "IPPrefixLen": 16,
+                    "IPv6Gateway": "",
+                    "GlobalIPv6Address": "",
+                    "GlobalIPv6PrefixLen": 0,
+                    "DNSNames": [
+                        "contingencia-release-webmail-1",
+                        "webmail",
+                        "15867cc4c9fe"
+                    ]
+                }
+            }
+        },
+        "ImageManifestDescriptor": {
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "digest": "sha256:0b5f9c9a3e4dcdf50602644e28831bda512fc08bacd3101a2b320234259b6cbc",
+            "size": 4471,
+            "platform": {
+                "architecture": "amd64",
+                "os": "linux"
+            }
+        }
+    },
+    {
+        "Id": "203beeb7be2d611b342451fdce9f7ec17e54f28c3789c464b8ff7d9293889b50",
+        "Created": "2026-12-20T16:43:16.746347148Z",
+        "Path": "/mailpit",
+        "Args": [],
+        "State": {
+            "Status": "running",
+            "Running": true,
+            "Paused": false,
+            "Restarting": false,
+            "OOMKilled": false,
+            "Dead": false,
+            "Pid": 1317751,
+            "ExitCode": 0,
+            "Error": "",
+            "StartedAt": "2026-12-20T20:13:45.474167427Z",
+            "FinishedAt": "2026-12-20T20:13:39.532646003Z",
+            "Health": {
+                "Status": "healthy",
+                "FailingStreak": 0,
+                "Log": [
+                    {
+                        "Start": "2026-12-20T20:14:59.002988786Z",
+                        "End": "2026-12-20T20:14:59.069573126Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    },
+                    {
+                        "Start": "2026-12-20T20:15:13.013330218Z",
+                        "End": "2026-12-20T20:15:13.087629591Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    },
+                    {
+                        "Start": "2026-12-20T20:15:28.091115817Z",
+                        "End": "2026-12-20T20:15:28.153715499Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    },
+                    {
+                        "Start": "2026-12-20T20:15:42.102577193Z",
+                        "End": "2026-12-20T20:15:42.179065864Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    },
+                    {
+                        "Start": "2026-12-20T20:15:57.180124121Z",
+                        "End": "2026-12-20T20:15:57.248049601Z",
+                        "ExitCode": 0,
+                        "Output": ""
+                    }
+                ]
+            }
+        },
+        "Image": "sha256:81370195cd4a0eab9604d17c2617a7525b0486f9365555253b6c5376c6350f1a",
+        "ResolvConfPath": "/var/lib/docker/containers/203beeb7be2d611b342451fdce9f7ec17e54f28c3789c464b8ff7d9293889b50/resolv.conf",
+        "HostnamePath": "/var/lib/docker/containers/203beeb7be2d611b342451fdce9f7ec17e54f28c3789c464b8ff7d9293889b50/hostname",
+        "HostsPath": "/var/lib/docker/containers/203beeb7be2d611b342451fdce9f7ec17e54f28c3789c464b8ff7d9293889b50/hosts",
+        "LogPath": "/var/lib/docker/containers/203beeb7be2d611b342451fdce9f7ec17e54f28c3789c464b8ff7d9293889b50/203beeb7be2d611b342451fdce9f7ec17e54f28c3789c464b8ff7d9293889b50-json.log",
+        "Name": "/contingencia-release-main-1",
+        "RestartCount": 0,
+        "Driver": "overlayfs",
+        "Platform": "linux",
+        "MountLabel": "",
+        "ProcessLabel": "",
+        "AppArmorProfile": "",
+        "ExecIDs": null,
+        "HostConfig": {
+            "Binds": [
+                "contingencia-release_mailpit:/data:rw"
+            ],
+            "ContainerIDFile": "",
+            "LogConfig": {
+                "Type": "json-file",
+                "Config": {}
+            },
+            "NetworkMode": "contingencia-release_appliance",
+            "PortBindings": {
+                "1025/tcp": [
+                    {
+                        "HostIp": "127.0.0.1",
+                        "HostPort": "2526"
+                    }
+                ],
+                "8025/tcp": [
+                    {
+                        "HostIp": "127.0.0.1",
+                        "HostPort": "8025"
+                    }
+                ]
+            },
+            "RestartPolicy": {
+                "Name": "no",
+                "MaximumRetryCount": 0
+            },
+            "AutoRemove": false,
+            "VolumeDriver": "",
+            "VolumesFrom": null,
+            "ConsoleSize": [
+                0,
+                0
+            ],
+            "CapAdd": null,
+            "CapDrop": null,
+            "CgroupnsMode": "private",
+            "Dns": null,
+            "DnsOptions": null,
+            "DnsSearch": null,
+            "ExtraHosts": [],
+            "GroupAdd": null,
+            "IpcMode": "private",
+            "Cgroup": "",
+            "Links": null,
+            "OomScoreAdj": 0,
+            "PidMode": "",
+            "Privileged": false,
+            "PublishAllPorts": false,
+            "ReadonlyRootfs": false,
+            "SecurityOpt": null,
+            "UTSMode": "",
+            "UsernsMode": "",
+            "ShmSize": 67108864,
+            "Runtime": "runc",
+            "Isolation": "",
+            "CpuShares": 0,
+            "Memory": 0,
+            "NanoCpus": 0,
+            "CgroupParent": "",
+            "BlkioWeight": 0,
+            "BlkioWeightDevice": null,
+            "BlkioDeviceReadBps": null,
+            "BlkioDeviceWriteBps": null,
+            "BlkioDeviceReadIOps": null,
+            "BlkioDeviceWriteIOps": null,
+            "CpuPeriod": 0,
+            "CpuQuota": 0,
+            "CpuRealtimePeriod": 0,
+            "CpuRealtimeRuntime": 0,
+            "CpusetCpus": "",
+            "CpusetMems": "",
+            "Devices": null,
+            "DeviceCgroupRules": null,
+            "DeviceRequests": null,
+            "MemoryReservation": 0,
+            "MemorySwap": 0,
+            "MemorySwappiness": null,
+            "OomKillDisable": null,
+            "PidsLimit": null,
+            "Ulimits": null,
+            "CpuCount": 0,
+            "CpuPercent": 0,
+            "IOMaximumIOps": 0,
+            "IOMaximumBandwidth": 0,
+            "MaskedPaths": [
+                "/proc/asound",
+                "/proc/acpi",
+                "/proc/interrupts",
+                "/proc/kcore",
+                "/proc/keys",
+                "/proc/latency_stats",
+                "/proc/timer_list",
+                "/proc/timer_stats",
+                "/proc/sched_debug",
+                "/proc/scsi",
+                "/sys/firmware",
+                "/sys/devices/virtual/powercap"
+            ],
+            "ReadonlyPaths": [
+                "/proc/bus",
+                "/proc/fs",
+                "/proc/irq",
+                "/proc/sys",
+                "/proc/sysrq-trigger"
+            ]
+        },
+        "GraphDriver": {
+            "Data": null,
+            "Name": "overlayfs"
+        },
+        "Mounts": [
+            {
+                "Type": "volume",
+                "Name": "contingencia-release_mailpit",
+                "Source": "/var/lib/docker/volumes/contingencia-release_mailpit/_data",
+                "Destination": "/data",
+                "Driver": "local",
+                "Mode": "rw",
+                "RW": true,
+                "Propagation": ""
+            }
+        ],
+        "Config": {
+            "Hostname": "203beeb7be2d",
+            "Domainname": "",
+            "User": "",
+            "AttachStdin": false,
+            "AttachStdout": true,
+            "AttachStderr": true,
+            "ExposedPorts": {
+                "1025/tcp": {},
+                "1110/tcp": {},
+                "8025/tcp": {}
+            },
+            "Tty": false,
+            "OpenStdin": false,
+            "StdinOnce": false,
+            "Env": [
+                "MP_DATABASE=/data/mailpit.db",
+                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            ],
+            "Cmd": null,
+            "Healthcheck": {
+                "Test": [
+                    "CMD-SHELL",
+                    "/mailpit readyz"
+                ],
+                "Interval": 15000000000
+            },
+            "Image": "axllent/mailpit:v1.21.8",
+            "Volumes": null,
+            "WorkingDir": "/",
+            "Entrypoint": [
+                "/mailpit"
+            ],
+            "OnBuild": null,
+            "Labels": {
+                "com.docker.compose.config-hash": "11e4525791a5170d84d1f32d6d0f36cdff5dedad9b52dbc0f0087d433a01f7f1",
+                "com.docker.compose.container-number": "1",
+                "com.docker.compose.depends_on": "",
+                "com.docker.compose.image": "sha256:81370195cd4a0eab9604d17c2617a7525b0486f9365555253b6c5376c6350f1a",
+                "com.docker.compose.oneoff": "False",
+                "com.docker.compose.project": "contingencia-release",
+                "com.docker.compose.project.config_files": "C:\\Users\\HP\\diego\\contingencia\\compose.release.yaml,C:\\Users\\HP\\diego\\contingencia\\compose.release-test.yaml",
+                "com.docker.compose.project.environment_file": "C:\\Users\\HP\\diego\\contingencia\\install\\test.env",
+                "com.docker.compose.project.working_dir": "C:\\Users\\HP\\diego\\contingencia",
+                "com.docker.compose.service": "main",
+                "com.docker.compose.version": "2.39.2",
+                "org.opencontainers.image.description": "An email and SMTP testing tool with API for developers",
+                "org.opencontainers.image.documentation": "https://mailpit.axllent.org/docs/",
+                "org.opencontainers.image.licenses": "MIT",
+                "org.opencontainers.image.source": "https://github.com/axllent/mailpit",
+                "org.opencontainers.image.title": "Mailpit",
+                "org.opencontainers.image.url": "https://mailpit.axllent.org"
+            }
+        },
+        "NetworkSettings": {
+            "Bridge": "",
+            "SandboxID": "af53a5cb0ca70c5271184496dd04716099ad2ce7afd5b24e836a1aa33d587421",
+            "SandboxKey": "/var/run/docker/netns/af53a5cb0ca7",
+            "Ports": {
+                "1025/tcp": [
+                    {
+                        "HostIp": "127.0.0.1",
+                        "HostPort": "2526"
+                    }
+                ],
+                "8025/tcp": [
+                    {
+                        "HostIp": "127.0.0.1",
+                        "HostPort": "8025"
+                    }
+                ]
+            },
+            "HairpinMode": false,
+            "LinkLocalIPv6Address": "",
+            "LinkLocalIPv6PrefixLen": 0,
+            "SecondaryIPAddresses": null,
+            "SecondaryIPv6Addresses": null,
+            "EndpointID": "",
+            "Gateway": "",
+            "GlobalIPv6Address": "",
+            "GlobalIPv6PrefixLen": 0,
+            "IPAddress": "",
+            "IPPrefixLen": 0,
+            "IPv6Gateway": "",
+            "MacAddress": "",
+            "Networks": {
+                "contingencia-release_appliance": {
+                    "IPAMConfig": null,
+                    "Links": null,
+                    "Aliases": [
+                        "contingencia-release-main-1",
+                        "main"
+                    ],
+                    "MacAddress": "32:1a:0a:df:b4:ea",
+                    "DriverOpts": null,
+                    "GwPriority": 0,
+                    "NetworkID": "55a668cadb945f4884e7aa2d79f6223c8c29792b343084bb13087a4d97caf679",
+                    "EndpointID": "595d4e04efa2f2c282ade85f7e2f33f29907111827b9863e1756e3f3512acf93",
+                    "Gateway": "172.20.0.1",
+                    "IPAddress": "172.20.0.8",
+                    "IPPrefixLen": 16,
+                    "IPv6Gateway": "",
+                    "GlobalIPv6Address": "",
+                    "GlobalIPv6PrefixLen": 0,
+                    "DNSNames": [
+                        "contingencia-release-main-1",
+                        "main",
+                        "203beeb7be2d"
+                    ]
+                }
+            }
+        },
+        "ImageManifestDescriptor": {
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "digest": "sha256:b68fac5c01d90c31cd2dcabed60bec3ca0c9680dadac87c527c6a43c85e5b814",
+            "size": 864,
+            "platform": {
+                "architecture": "amd64",
+                "os": "linux"
+            }
+        }
+    }
+]

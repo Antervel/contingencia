@@ -1,0 +1,24 @@
+Before:
+  proxy:   192.0.2.20
+  limit:   10240000 / php 10240000 / roundcube 10240000
+Change: certificate path, terminator address, message limit; then up -d
+  Container contingencia-release-config-init-1  Started
+  Container contingencia-release-mta-1  Recreate
+  Container contingencia-release-mta-1  Recreated
+  Container contingencia-release-mta-1  Started
+  Container contingencia-release-webmail-1  Recreate
+  Container contingencia-release-webmail-1  Recreated
+  Container contingencia-release-webmail-1  Started
+After:
+  proxy:   192.0.2.21
+  limit:   20480000 / php 20480000 / roundcube 20480000
+Restore the original settings; up -d
+  proxy:   192.0.2.20
+  limit:   10240000 / php 10240000 / roundcube 10240000
+
+Certificate (sha256 of the mounted file, first 16 hex):
+  test cert on disk:  72cf134fe72ae898
+  new cert on disk:   64594292edc3986c
+  mounted before:     72cf134fe72ae898
+  mounted after:      64594292edc3986c
+  mounted restored:   72cf134fe72ae898

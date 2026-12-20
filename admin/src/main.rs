@@ -238,8 +238,13 @@ async fn main() -> Result<()> {
     );
 
     // The initial administrator from a secret file (ticket E4-11): the
-    // setup page is then never offered.
-    if let Ok(file) = env::var("CONTINGENCY_ADMIN_PASSWORD_FILE") {
+    // setup page is then never offered. The release stack always names the
+    // file (E5-01); it is deleted after the first start, and a missing file
+    // means the setup code.
+    if let Some(file) = env::var("CONTINGENCY_ADMIN_PASSWORD_FILE")
+        .ok()
+        .filter(|f| std::path::Path::new(f).exists())
+    {
         let hostname = env::var("CONTINGENCY_PUBLIC_HOSTNAME")
             .unwrap_or_else(|_| "backup.example.invalid".to_string());
         match web::setup::create_admin_from_file(

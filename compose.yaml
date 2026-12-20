@@ -22,6 +22,7 @@ services:
       - ./prototype/init/seed.sh:/seed/seed.sh:ro
       - ./prototype/config/generated:/seed/generated:ro
       - ./prototype/keys:/seed/keys:ro
+      - ./prototype/config/state:/seed/state:ro
       - config:/data/config
       - dkim-keys:/data/dkim-keys
     healthcheck:
@@ -280,6 +281,8 @@ services:
       - ./webmail/php-contingency.ini:/usr/local/etc/php/conf.d/zz-contingency.ini:ro
     environment:
       - ROUNDCUBEMAIL_DB_TYPE=sqlite
+      # The product message size limit (ticket E5-01; the PHP limits follow it).
+      - CONTINGENCY_MESSAGE_SIZE_LIMIT=10240000
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1/ || exit 1"]
       interval: 10s

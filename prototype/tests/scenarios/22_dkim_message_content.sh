@@ -7,7 +7,7 @@ TESTS_LIB_DIR="$(cd "$(dirname "$0")/../lib" && pwd)"
 
 mkdir -p "$REPO_ROOT/docs/evidence/E2-06"
 reset_state
-docker compose -f "$COMPOSE_FILE" --profile test up -d dns verify >/dev/null 2>&1 || true
+$COMPOSE --profile test up -d dns verify >/dev/null 2>&1 || true
 
 echo "--- 22 (E2-06): HTML body end-to-end signing"
 

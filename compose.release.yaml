@@ -1,52 +1,45 @@
-# Release stack for the published container images (technical.md section 12.5, ticket E1-13).
+# Release stack: the production definition of the appliance (technical.md section
+# 12.5; tickets E1-13, E5-01).
 #
-# Unlike compose.yaml (prototype, local builds), this file starts the appliance from
-# registry images referenced through `image:`. The tag is set by a single variable so an
-# install can pin to a specific commit hash:
+# Every install-time value comes from the settings file `.env` next to this file
+# (template: install/.env.example; check it with install/preflight.sh). A missing
+# required value stops Compose with a message naming it. Nothing here is a
+# prototype or test setting: those are in compose.release-test.yaml, an overlay
+# used by the pipeline and the scenario suite only:
 #
-#   CONTINGENCY_TAG=<full-commit-hash> docker compose -f compose.release.yaml up -d
+#   docker compose -f compose.release.yaml up -d                      (production)
+#   COMPOSE_FILE=compose.release.yaml:compose.release-test.yaml ...   (tests)
 #
-# The CI/CD pipeline (ticket E1-13) uses this file for its test gate, with
-# CONTINGENCY_TAG set to the temporary build tag used for the test run.
+# Each container gets only the variables it uses. Secrets are files, never
+# variables: the initial administrator password is read from the secrets folder
+# (admin only), the TLS private key is mounted into mta only.
+#
+# Not yet here (ticket E5-02): resource and log limits, restart policies, the
+# health checks that test a real operation, and the start from empty volumes.
 
 services:
-  # config-init (Epic 4, ticket E4-08): one-shot seed of the empty shared volumes
-  # (prototype/init/seed.sh), from the published dkim image (it has openssl).
-  config-init:
-    image: ghcr.io/antervel/contingencia/dkim:${CONTINGENCY_TAG:-latest}
-    entrypoint: ["/bin/sh", "/seed/seed.sh"]
-    networks:
-      - appliance
-    volumes:
-      - ./prototype/init/seed.sh:/seed/seed.sh:ro
-      - ./prototype/config/generated:/seed/generated:ro
-      - ./prototype/keys:/seed/keys:ro
-      - config:/data/config
-      - dkim-keys:/data/dkim-keys
-    healthcheck:
-      disable: true
-    restart: "no"
-
   admin:
-    image: ghcr.io/antervel/contingencia/admin:${CONTINGENCY_TAG:-latest}
-    depends_on:
-      config-init:
-        condition: service_completed_successfully
+    image: ghcr.io/antervel/contingencia/admin:${CONTINGENCY_TAG:?CONTINGENCY_TAG is required (a pinned release version, see install/.env.example)}
     networks:
       - appliance
     environment:
-      - CONTINGENCY_DATA_DIR=/data/config
-      - CONTINGENCY_KEYS_DIR=/data/dkim-keys
-      - CONTINGENCY_INTERNAL_DOMAIN=${CONTINGENCY_INTERNAL_DOMAIN:-copies.invalid}
-      - CONTINGENCY_BIND=0.0.0.0:8080
-      - CONTINGENCY_PROJECT=${COMPOSE_PROJECT_NAME:-contingencia}
-      - CONTINGENCY_LOG_LEVEL=info
-      - CONTINGENCY_DOCKER_SOCKET=/var/run/docker.sock
+      CONTINGENCY_DATA_DIR: /data/config
+      CONTINGENCY_KEYS_DIR: /data/dkim-keys
+      CONTINGENCY_INTERNAL_DOMAIN: ${CONTINGENCY_INTERNAL_DOMAIN:?CONTINGENCY_INTERNAL_DOMAIN is required (fixed after install, see install/.env.example)}
+      CONTINGENCY_PUBLIC_HOSTNAME: ${CONTINGENCY_PUBLIC_HOSTNAME:?CONTINGENCY_PUBLIC_HOSTNAME is required (see install/.env.example)}
+      CONTINGENCY_BIND: 0.0.0.0:8080
+      CONTINGENCY_PROJECT: ${COMPOSE_PROJECT_NAME:?COMPOSE_PROJECT_NAME is required (fixed after install, see install/.env.example)}
+      CONTINGENCY_LOG_LEVEL: ${CONTINGENCY_LOG_LEVEL:-info}
+      CONTINGENCY_DOCKER_SOCKET: /var/run/docker.sock
+      # The initial administrator password: used at the first start only if the
+      # file exists; otherwise a one-time setup code is printed to the log.
+      CONTINGENCY_ADMIN_PASSWORD_FILE: /run/secrets/contingency/admin-password
+      TZ: ${TZ:-UTC}
     user: "9999:9999"
     group_add:
-      - "${DOCKER_GID:-978}"
+      - "${DOCKER_GID:?DOCKER_GID is required (the Docker socket group: stat -c %g /var/run/docker.sock)}"
     ports:
-      - "127.0.0.1:8080:8080"
+      - "${CONTINGENCY_ADMIN_BIND:-127.0.0.1:8080}:8080"
     stop_grace_period: 30s
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080'"]
@@ -58,9 +51,15 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - config:/data/config
       - dkim-keys:/data/dkim-keys
+      - type: bind
+        source: ${CONTINGENCY_SECRETS_DIR:-./secrets}
+        target: /run/secrets/contingency
+        read_only: true
+        bind:
+          create_host_path: false
 
   mta:
-    image: ghcr.io/antervel/contingencia/mta:${CONTINGENCY_TAG:-latest}
+    image: ghcr.io/antervel/contingencia/mta:${CONTINGENCY_TAG:?CONTINGENCY_TAG is required (a pinned release version, see install/.env.example)}
     depends_on:
       imap:
         condition: service_started
@@ -68,12 +67,29 @@ services:
         condition: service_healthy
     networks:
       - appliance
+    environment:
+      CONTINGENCY_MESSAGE_SIZE_LIMIT: ${CONTINGENCY_MESSAGE_SIZE_LIMIT:-10240000}
+      TZ: ${TZ:-UTC}
     ports:
-      - "127.0.0.1:2525:25"
-      - "127.0.0.1:5587:587"
+      # Port 25 only: submission (587) is used by the webmail inside the network.
+      - "${CONTINGENCY_SMTP_BIND:?CONTINGENCY_SMTP_BIND is required (address:port that receives mail, see install/.env.example)}:25"
     volumes:
       - config:/config:ro
       - queue:/var/spool/postfix
+      # The mail TLS certificate and key (used by ticket E5-04). A missing file
+      # stops the start instead of creating an empty folder in its place.
+      - type: bind
+        source: ${CONTINGENCY_TLS_CERT:?CONTINGENCY_TLS_CERT is required (the certificate path, see install/.env.example)}
+        target: /etc/contingency/tls/fullchain.pem
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${CONTINGENCY_TLS_KEY:?CONTINGENCY_TLS_KEY is required (the private key path, see install/.env.example)}
+        target: /etc/contingency/tls/privkey.pem
+        read_only: true
+        bind:
+          create_host_path: false
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/25'"]
       interval: 10s
@@ -82,14 +98,14 @@ services:
       start_period: 10s
 
   imap:
-    image: ghcr.io/antervel/contingencia/imap:${CONTINGENCY_TAG:-latest}
+    image: ghcr.io/antervel/contingencia/imap:${CONTINGENCY_TAG:?CONTINGENCY_TAG is required (a pinned release version, see install/.env.example)}
     depends_on:
       admin:
         condition: service_healthy
     networks:
       - appliance
-    ports:
-      - "127.0.0.1:1143:143"
+    environment:
+      TZ: ${TZ:-UTC}
     volumes:
       - config:/config:ro
       - mail:/var/mail/vhosts
@@ -100,26 +116,16 @@ services:
       retries: 3
       start_period: 10s
 
-  main:
-    image: axllent/mailpit:latest
-    networks:
-      - appliance
-    ports:
-      - "127.0.0.1:2526:1025"
-      - "127.0.0.1:8025:8025"
-    volumes:
-      - mailpit:/data
-    environment:
-      MP_DATABASE: /data/mailpit.db
-
-  # dkim (Epic 2, ticket E2-01): dkimpy-milter signing container, published image.
+  # dkim (Epic 2, ticket E2-01): dkimpy-milter signing container.
   dkim:
-    image: ghcr.io/antervel/contingencia/dkim:${CONTINGENCY_TAG:-latest}
+    image: ghcr.io/antervel/contingencia/dkim:${CONTINGENCY_TAG:?CONTINGENCY_TAG is required (a pinned release version, see install/.env.example)}
     depends_on:
       admin:
         condition: service_healthy
     networks:
       - appliance
+    environment:
+      TZ: ${TZ:-UTC}
     volumes:
       - config:/config:ro
       - dkim-keys:/keys:ro
@@ -130,41 +136,8 @@ services:
       retries: 3
       start_period: 10s
 
-  # Test-only services (Epic 2, tickets E2-04/E2-12), compose profile "test".
-  dns:
-    build:
-      context: .
-      dockerfile: dns/Dockerfile
-    profiles:
-      - test
-    networks:
-      - appliance
-    volumes:
-      - ./prototype/dns/dkim.conf:/etc/dnsmasq.d/dkim.conf:ro
-    healthcheck:
-      disable: true
-    restart: "no"
-
-  verify:
-    build:
-      context: .
-      dockerfile: verify/Dockerfile
-    profiles:
-      - test
-    depends_on:
-      - dns
-    networks:
-      - appliance
-    volumes:
-      - ./prototype/keys:/keys:ro
-    healthcheck:
-      disable: true
-    restart: "no"
-
-  # Webmail (Epic 3, ticket E3-01): upstream Roundcube image (Apache variant), pinned by
-  # digest. Not built by us: pulled from Docker Hub. No published port in the final system
-  # (the external SSL terminator reaches the container by the network); the prototype
-  # publishes 127.0.0.1:8080:80 in compose.yaml.
+  # Webmail (Epic 3, ticket E3-01): upstream Roundcube image (Apache variant),
+  # pinned by digest. Served in plain HTTP to the client's web terminator only.
   webmail:
     image: roundcube/roundcubemail@sha256:65a1481cbf7517c35c1eb8e3ff533839fcce05dfb0c88de27bc6b1d1d09b1894
     depends_on:
@@ -174,11 +147,18 @@ services:
         condition: service_healthy
     networks:
       - appliance
+    ports:
+      - "${CONTINGENCY_WEBMAIL_BIND:?CONTINGENCY_WEBMAIL_BIND is required (address:port for the web terminator, see install/.env.example)}:80"
     volumes:
       - webmail-db:/var/roundcube/db
       - ./webmail/config:/var/roundcube/config:ro
+      - ./webmail/php-contingency.ini:/usr/local/etc/php/conf.d/zz-contingency.ini:ro
     environment:
-      - ROUNDCUBEMAIL_DB_TYPE=sqlite
+      ROUNDCUBEMAIL_DB_TYPE: sqlite
+      CONTINGENCY_TRUSTED_PROXY: ${CONTINGENCY_TRUSTED_PROXY:?CONTINGENCY_TRUSTED_PROXY is required (the web terminator address, see install/.env.example)}
+      CONTINGENCY_MESSAGE_SIZE_LIMIT: ${CONTINGENCY_MESSAGE_SIZE_LIMIT:-10240000}
+      CONTINGENCY_LANGUAGE: ${CONTINGENCY_LANGUAGE:-}
+      TZ: ${TZ:-UTC}
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1/ || exit 1"]
       interval: 10s
@@ -189,7 +169,6 @@ services:
 volumes:
   mail:
   queue:
-  mailpit:
   webmail-db:
   config:
   dkim-keys:

@@ -1,0 +1,504 @@
+webmail-1      | Running pre-setup tasks:
+webmail-1      | roundcubemail not found in /var/www/html - copying now...
+main-1         | time="2026/12/20 16:43:18" level=info msg="[smtpd] starting on [::]:1025 (no encryption)"
+webmail-1      | Complete! ROUNDCUBEMAIL has been successfully copied to /var/www/html
+webmail-1      | Write root config to /var/www/html/config/config.inc.php
+dkim-1         | 2026-12-20T16:43:26.186483+00:00 fe9b483aa23e rsyslogd: [origin software="rsyslogd" swVersion="8.2504.0" x-pid="9" x-info="https://www.rsyslog.com"] start
+dkim-1         | 2026-12-20T16:43:26.646647+00:00 fe9b483aa23e dkimpy-milter[1]: dkimpy-milter starting:1 user:dkimpy-milter
+dkim-1         | 2026-12-20T17:04:47.449921+00:00 fe9b483aa23e rsyslogd: [origin software="rsyslogd" swVersion="8.2504.0" x-pid="8" x-info="https://www.rsyslog.com"] start
+main-1         | time="2026/12/20 16:43:18" level=info msg="[http] starting on [::]:8025"
+main-1         | time="2026/12/20 16:43:18" level=info msg="[http] accessible via http://localhost:8025/"
+main-1         | [db] got terminated signal, shutting down
+main-1         | time="2026/12/20 16:45:17" level=info msg="[smtpd] starting on [::]:1025 (no encryption)"
+dkim-1         | 2026-12-20T17:04:47.952377+00:00 fe9b483aa23e dkimpy-milter[1]: dkimpy-milter starting:1 user:dkimpy-milter
+config-init-1  | seed: generated files -> config volume
+admin-1        | [2m2026-12-20T16:43:20.075043Z[0m [32m INFO[0m admin service starting [3minternal_domain[0m[2m=[0mcopies.invalid [3mbind[0m[2m=[0m0.0.0.0:8080
+admin-1        | [2m2026-12-20T16:43:20.077594Z[0m [32m INFO[0m admin service listening [3maddress[0m[2m=[0m0.0.0.0:8080
+mta-1          | postfix: Postfix is using backwards-compatible default settings
+mta-1          | postfix: See https://www.postfix.org/COMPATIBILITY_README.html for details
+main-1         | time="2026/12/20 16:45:17" level=info msg="[http] starting on [::]:8025"
+main-1         | time="2026/12/20 16:45:17" level=info msg="[http] accessible via http://localhost:8025/"
+main-1         | [db] got terminated signal, shutting down
+main-1         | time="2026/12/20 16:48:39" level=info msg="[smtpd] starting on [::]:1025 (no encryption)"
+admin-1        | [2m2026-12-20T16:43:52.769167Z[0m [32m INFO[0m reconcile at start [3msummary[0m[2m=[0m3 files differed; repair: Applied and verified (verified 0 of 1 changed passwords by login, all 1 structurally); key missing: outside.test; orphaned keys: main
+admin-1        | [2m2026-12-20T17:13:23.220327Z[0m [32m INFO[0m request method=GET path=/login status=200 ms=0 session=-
+admin-1        | [2m2026-12-20T17:13:23.440604Z[0m [32m INFO[0m request method=POST path=/login status=303 ms=10 session=-
+admin-1        | [2m2026-12-20T17:13:23.578759Z[0m [32m INFO[0m request method=GET path=/ status=200 ms=0 session=c15b0b
+main-1         | time="2026/12/20 16:48:39" level=info msg="[http] starting on [::]:8025"
+main-1         | time="2026/12/20 16:48:39" level=info msg="[http] accessible via http://localhost:8025/"
+admin-1        | [2m2026-12-20T17:13:24.001194Z[0m [32m INFO[0m request method=POST path=/domains/new status=200 ms=0 session=c15b0b
+admin-1        | [2m2026-12-20T17:13:24.213867Z[0m [32m INFO[0m request method=GET path=/ status=200 ms=0 session=c15b0b
+admin-1        | [2m2026-12-20T17:13:45.913197Z[0m [32m INFO[0m request method=POST path=/confirm status=303 ms=21465 session=c15b0b
+admin-1        | [2m2026-12-20T17:13:46.025445Z[0m [32m INFO[0m request method=GET path=/result status=200 ms=0 session=c15b0b
+admin-1        | [2m2026-12-20T17:13:47.069799Z[0m [32m INFO[0m request method=GET path=/domains/view status=200 ms=0 session=c15b0b
+main-1         | [db] got terminated signal, shutting down
+main-1         | time="2026/12/20 16:55:49" level=info msg="[smtpd] starting on [::]:1025 (no encryption)"
+main-1         | time="2026/12/20 16:55:49" level=info msg="[http] starting on [::]:8025"
+webmail-1      | Write Docker config to /var/www/html/config/config.docker.inc.php
+webmail-1      | Checking for database schema updates...
+webmail-1      | Running post-setup tasks:
+webmail-1      | AH00558: apache2: Could not reliably determine the server's fully qualified domain name, using 172.20.0.9. Set the 'ServerName' directive globally to suppress this message
+webmail-1      | AH00558: apache2: Could not reliably determine the server's fully qualified domain name, using 172.20.0.9. Set the 'ServerName' directive globally to suppress this message
+webmail-1      | [Sun Dec 20 20:15:11.350843 2026] [mpm_prefork:notice] [pid 1:tid 1] AH00163: Apache/2.4.71 (Debian) PHP/8.4.28 configured -- resuming normal operations
+config-init-1  | seed: fixture keys -> dkim-keys volume
+config-init-1  | seed: fixture state files -> config volume
+dkim-1         | 2026-12-20T17:13:33.594422+00:00 fe9b483aa23e rsyslogd: [origin software="rsyslogd" swVersion="8.2504.0" x-pid="8" x-info="https://www.rsyslog.com"] start
+dkim-1         | 2026-12-20T17:13:34.063338+00:00 fe9b483aa23e dkimpy-milter[1]: dkimpy-milter starting:1 user:dkimpy-milter
+webmail-1      | [Sun Dec 20 20:15:11.350905 2026] [core:notice] [pid 1:tid 1] AH00094: Command line: 'apache2 -D FOREGROUND'
+webmail-1      | 127.0.0.1 - - [20/Dec/2026:20:15:15 +0000] "GET / HTTP/1.1" 200 5958 "-" "curl/8.14.1"
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+main-1         | time="2026/12/20 16:55:49" level=info msg="[http] accessible via http://localhost:8025/"
+main-1         | [db] got terminated signal, shutting down
+admin-1        | [2m2026-12-20T17:13:48.167429Z[0m [32m INFO[0m request method=GET path=/ status=200 ms=0 session=c15b0b
+admin-1        | [2m2026-12-20T17:14:09.400469Z[0m [32m INFO[0m request method=POST path=/domains/delete status=303 ms=20808 session=c15b0b
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+webmail-1      | 127.0.0.1 - - [20/Dec/2026:20:15:25 +0000] "GET / HTTP/1.1" 200 5958 "-" "curl/8.14.1"
+webmail-1      | 127.0.0.1 - - [20/Dec/2026:20:15:36 +0000] "GET / HTTP/1.1" 200 5958 "-" "curl/8.14.1"
+admin-1        | [2m2026-12-20T17:14:09.533487Z[0m [32m INFO[0m request method=GET path=/result status=200 ms=0 session=c15b0b
+admin-1        | [2m2026-12-20T17:14:41.580912Z[0m [32m INFO[0m request method=GET path=/login status=200 ms=0 session=-
+admin-1        | [2m2026-12-20T17:14:41.781308Z[0m [32m INFO[0m request method=POST path=/login status=303 ms=8 session=-
+dkim-1         | 2026-12-20T17:13:57.664199+00:00 fe9b483aa23e rsyslogd: [origin software="rsyslogd" swVersion="8.2504.0" x-pid="8" x-info="https://www.rsyslog.com"] start
+dkim-1         | 2026-12-20T17:13:58.104799+00:00 fe9b483aa23e dkimpy-milter[1]: dkimpy-milter starting:1 user:dkimpy-milter
+main-1         | time="2026/12/20 16:56:41" level=info msg="[smtpd] starting on [::]:1025 (no encryption)"
+main-1         | time="2026/12/20 16:56:41" level=info msg="[http] starting on [::]:8025"
+main-1         | time="2026/12/20 16:56:41" level=info msg="[http] accessible via http://localhost:8025/"
+main-1         | [db] got terminated signal, shutting down
+main-1         | time="2026/12/20 17:19:00" level=info msg="[smtpd] starting on [::]:1025 (no encryption)"
+webmail-1      | 127.0.0.1 - - [20/Dec/2026:20:15:45 +0000] "GET / HTTP/1.1" 200 5958 "-" "curl/8.14.1"
+webmail-1      | 127.0.0.1 - - [20/Dec/2026:20:15:55 +0000] "GET / HTTP/1.1" 200 5958 "-" "curl/8.14.1"
+admin-1        | [2m2026-12-20T17:14:41.925904Z[0m [32m INFO[0m request method=GET path=/ status=200 ms=0 session=27249f
+admin-1        | [2m2026-12-20T17:14:42.683484Z[0m [32m INFO[0m request method=POST path=/mailboxes/add status=200 ms=1 session=27249f
+admin-1        | [2m2026-12-20T17:14:42.853074Z[0m [32m INFO[0m request method=GET path=/ status=200 ms=0 session=27249f
+admin-1        | [2m2026-12-20T17:15:00.242803Z[0m [32m INFO[0m request method=POST path=/confirm status=303 ms=17042 session=27249f
+admin-1        | [2m2026-12-20T17:15:00.356238Z[0m [32m INFO[0m request method=GET path=/result status=200 ms=0 session=27249f
+admin-1        | [2m2026-12-20T17:15:09.844191Z[0m [32m INFO[0m request method=GET path=/login status=200 ms=0 session=-
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+main-1         | time="2026/12/20 17:19:00" level=info msg="[http] starting on [::]:8025"
+main-1         | time="2026/12/20 17:19:00" level=info msg="[http] accessible via http://localhost:8025/"
+main-1         | [db] got terminated signal, shutting down
+main-1         | time="2026/12/20 17:21:37" level=info msg="[smtpd] starting on [::]:1025 (no encryption)"
+main-1         | time="2026/12/20 17:21:37" level=info msg="[http] starting on [::]:8025"
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+mta-1          | Dec 20 20:15:39 backup postfix[1]: Postfix is using backwards-compatible default settings
+mta-1          | postfix: To disable backwards compatibility use "postconf compatibility_level=3.6" and "postfix reload"
+admin-1        | [2m2026-12-20T17:15:10.049733Z[0m [32m INFO[0m request method=POST path=/login status=303 ms=8 session=-
+admin-1        | [2m2026-12-20T17:15:10.195178Z[0m [32m INFO[0m request method=GET path=/ status=200 ms=0 session=49887b
+admin-1        | [2m2026-12-20T17:15:10.947889Z[0m [32m INFO[0m request method=POST path=/mailboxes/password status=200 ms=1 session=49887b
+admin-1        | [2m2026-12-20T17:15:11.107491Z[0m [32m INFO[0m request method=GET path=/ status=200 ms=0 session=49887b
+main-1         | time="2026/12/20 17:21:37" level=info msg="[http] accessible via http://localhost:8025/"
+main-1         | [db] got terminated signal, shutting down
+admin-1        | [2m2026-12-20T17:15:26.284615Z[0m [32m INFO[0m request method=POST path=/confirm status=303 ms=14874 session=49887b
+admin-1        | [2m2026-12-20T17:15:26.410091Z[0m [32m INFO[0m request method=GET path=/result status=200 ms=0 session=49887b
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+mta-1          | Dec 20 20:15:39 backup postfix[1]: See https://www.postfix.org/COMPATIBILITY_README.html for details
+mta-1          | Dec 20 20:15:39 backup postfix[1]: To disable backwards compatibility use "postconf compatibility_level=3.6" and "postfix reload"
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+main-1         | time="2026/12/20 20:13:22" level=info msg="[smtpd] starting on [::]:1025 (no encryption)"
+main-1         | time="2026/12/20 20:13:22" level=info msg="[http] starting on [::]:8025"
+admin-1        | [2m2026-12-20T17:15:35.691061Z[0m [32m INFO[0m request method=GET path=/login status=200 ms=0 session=-
+admin-1        | [2m2026-12-20T17:15:35.889541Z[0m [32m INFO[0m request method=POST path=/login status=303 ms=8 session=-
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+admin-1        | [2m2026-12-20T17:15:36.057015Z[0m [32m INFO[0m request method=GET path=/ status=200 ms=0 session=d6a42d
+admin-1        | [2m2026-12-20T17:15:53.860675Z[0m [32m INFO[0m request method=POST path=/mailboxes/delete status=303 ms=17139 session=d6a42d
+mta-1          | updating /etc/resolv.conf => /var/spool/postfix//etc/resolv.conf
+mta-1          | updating /etc/hosts => /var/spool/postfix//etc/hosts
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+mta-1          | postfix/postlog: starting the Postfix mail system
+mta-1          | Dec 20 20:15:39 backup postfix/master[1]: daemon started -- version 3.10.13, configuration /etc/postfix
+main-1         | time="2026/12/20 20:13:22" level=info msg="[http] accessible via http://localhost:8025/"
+main-1         | [db] got terminated signal, shutting down
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+mta-1          | Dec 20 20:15:42 backup postfix/smtpd[125]: connect from localhost[127.0.0.1]
+mta-1          | Dec 20 20:15:42 backup postfix/smtpd[125]: NOQUEUE: lost connection after CONNECT from localhost[127.0.0.1]
+admin-1        | [2m2026-12-20T17:15:54.033038Z[0m [32m INFO[0m request method=GET path=/result status=200 ms=0 session=d6a42d
+admin-1        | [2m2026-12-20T17:15:55.122992Z[0m [32m INFO[0m request method=GET path=/ status=200 ms=0 session=d6a42d
+main-1         | time="2026/12/20 20:13:45" level=info msg="[smtpd] starting on [::]:1025 (no encryption)"
+main-1         | time="2026/12/20 20:13:45" level=info msg="[http] starting on [::]:8025"
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+mta-1          | Dec 20 20:15:42 backup postfix/smtpd[125]: disconnect from localhost[127.0.0.1] commands=0/0
+mta-1          | Dec 20 20:15:52 backup postfix/smtpd[125]: connect from localhost[127.0.0.1]
+admin-1        | [2m2026-12-20T17:15:55.874234Z[0m [32m INFO[0m request method=POST path=/mailboxes/add status=200 ms=1 session=d6a42d
+admin-1        | [2m2026-12-20T17:15:56.014620Z[0m [32m INFO[0m request method=GET path=/ status=200 ms=0 session=d6a42d
+main-1         | time="2026/12/20 20:13:45" level=info msg="[http] accessible via http://localhost:8025/"
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+admin-1        | [2m2026-12-20T17:16:13.566988Z[0m [32m INFO[0m request method=POST path=/confirm status=303 ms=17288 session=d6a42d
+admin-1        | [2m2026-12-20T17:16:13.687119Z[0m [32m INFO[0m request method=GET path=/result status=200 ms=0 session=d6a42d
+mta-1          | Dec 20 20:15:52 backup postfix/smtpd[125]: NOQUEUE: lost connection after CONNECT from localhost[127.0.0.1]
+mta-1          | Dec 20 20:15:52 backup postfix/smtpd[125]: disconnect from localhost[127.0.0.1] commands=0/0
+mta-1          | Dec 20 20:16:03 backup postfix/smtpd[125]: connect from localhost[127.0.0.1]
+mta-1          | Dec 20 20:16:03 backup postfix/smtpd[125]: NOQUEUE: lost connection after CONNECT from localhost[127.0.0.1]
+mta-1          | Dec 20 20:16:03 backup postfix/smtpd[125]: disconnect from localhost[127.0.0.1] commands=0/0
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+admin-1        | [2m2026-12-20T17:16:14.499820Z[0m [32m INFO[0m request method=GET path=/ status=200 ms=0 session=d6a42d
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+admin-1        | [2m2026-12-20T17:16:32.537140Z[0m [32m INFO[0m request method=POST path=/mailboxes/delete status=303 ms=17481 session=d6a42d
+admin-1        | [2m2026-12-20T17:16:38.825844Z[0m [32m INFO[0m request method=GET path=/login status=200 ms=0 session=-
+admin-1        | [2m2026-12-20T17:16:39.039347Z[0m [32m INFO[0m request method=POST path=/login status=303 ms=9 session=-
+admin-1        | [2m2026-12-20T17:16:39.153131Z[0m [32m INFO[0m request method=GET path=/settings status=200 ms=0 session=34896c
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+admin-1        | [2m2026-12-20T17:16:39.627291Z[0m [32m INFO[0m request method=GET path=/ status=200 ms=0 session=34896c
+admin-1        | [2m2026-12-20T17:16:55.237919Z[0m [32m INFO[0m request method=POST path=/settings status=200 ms=14549 session=34896c
+admin-1        | [2m2026-12-20T17:16:57.219456Z[0m [32m INFO[0m request method=GET path=/settings status=200 ms=0 session=34896c
+admin-1        | [2m2026-12-20T17:16:57.729977Z[0m [32m INFO[0m request method=GET path=/ status=200 ms=0 session=34896c
+admin-1        | [2m2026-12-20T17:17:13.167216Z[0m [32m INFO[0m request method=POST path=/settings status=200 ms=14563 session=34896c
+admin-1        | [2m2026-12-20T17:17:20.023697Z[0m [32m INFO[0m request method=GET path=/login status=200 ms=0 session=-
+admin-1        | [2m2026-12-20T17:17:20.239756Z[0m [32m INFO[0m request method=POST path=/login status=303 ms=7 session=-
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+admin-1        | [2m2026-12-20T17:17:20.392140Z[0m [32m INFO[0m request method=GET path=/ status=200 ms=0 session=d238ce
+admin-1        | [2m2026-12-20T17:17:29.013000Z[0m [32m INFO[0m request method=POST path=/status/reapply status=200 ms=8309 session=d238ce
+admin-1        | [2m2026-12-20T17:17:29.986955Z[0m [32m INFO[0m request method=GET path=/ status=200 ms=0 session=d238ce
+admin-1        | [2m2026-12-20T17:17:32.161307Z[0m [32m INFO[0m request method=POST path=/status/check status=200 ms=1966 session=d238ce
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+admin-1        | [2m2026-12-20T17:17:32.348060Z[0m [32m INFO[0m request method=GET path=/ status=200 ms=0 session=d238ce
+config-init-1  | seed: config volume already has generated files, left alone
+admin-1        | [2m2026-12-20T17:17:48.117665Z[0m [32m INFO[0m request method=POST path=/status/reapply status=200 ms=15444 session=d238ce
+admin-1        | [2m2026-12-20T17:17:48.247909Z[0m [32m INFO[0m request method=GET path=/ status=200 ms=0 session=d238ce
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+admin-1        | [2m2026-12-20T17:17:56.713521Z[0m [32m INFO[0m request method=POST path=/status/check status=200 ms=8157 session=d238ce
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+admin-1        | [2m2026-12-20T17:18:02.091563Z[0m [32m INFO[0m request method=GET path=/ status=303 ms=0 session=-
+admin-1        | [2m2026-12-20T17:18:02.197948Z[0m [32m INFO[0m request method=GET path=/domains status=303 ms=0 session=-
+admin-1        | [2m2026-12-20T17:18:02.300175Z[0m [32m INFO[0m request method=GET path=/mailboxes status=303 ms=0 session=-
+admin-1        | [2m2026-12-20T17:18:02.432894Z[0m [32m INFO[0m request method=GET path=/settings status=303 ms=0 session=-
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+admin-1        | [2m2026-12-20T17:18:02.548166Z[0m [32m INFO[0m request method=GET path=/status status=303 ms=0 session=-
+admin-1        | [2m2026-12-20T17:18:02.658282Z[0m [32m INFO[0m request method=GET path=/result status=303 ms=0 session=-
+admin-1        | [2m2026-12-20T17:18:03.763388Z[0m [32m INFO[0m request method=GET path=/login status=200 ms=0 session=-
+admin-1        | [2m2026-12-20T17:18:03.963623Z[0m [32m INFO[0m request method=POST path=/login status=303 ms=7 session=-
+admin-1        | [2m2026-12-20T17:18:04.082462Z[0m [33m WARN[0m request refused: missing or wrong token [3mpath[0m[2m=[0m/logout
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+admin-1        | [2m2026-12-20T17:18:04.082557Z[0m [32m INFO[0m request method=POST path=/logout status=403 ms=0 session=dd1fe8
+admin-1        | [2m2026-12-20T17:18:04.181197Z[0m [32m INFO[0m request method=GET path=/login status=200 ms=0 session=-
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+admin-1        | [2m2026-12-20T17:18:04.682506Z[0m [32m INFO[0m request method=GET path=/login status=200 ms=0 session=-
+admin-1        | [2m2026-12-20T17:18:04.919748Z[0m [32m INFO[0m request method=POST path=/login status=401 ms=9 session=-
+admin-1        | [2m2026-12-20T17:18:05.040186Z[0m [32m INFO[0m request method=GET path=/login status=200 ms=0 session=-
+admin-1        | [2m2026-12-20T17:18:05.287724Z[0m [32m INFO[0m request method=POST path=/login status=401 ms=8 session=-
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+admin-1        | [2m2026-12-20T17:18:05.428070Z[0m [32m INFO[0m request method=GET path=/login status=200 ms=0 session=-
+admin-1        | [2m2026-12-20T17:18:05.702116Z[0m [32m INFO[0m request method=POST path=/login status=401 ms=9 session=-
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+admin-1        | [2m2026-12-20T17:18:05.835654Z[0m [32m INFO[0m request method=GET path=/login status=200 ms=0 session=-
+admin-1        | [2m2026-12-20T17:18:06.082193Z[0m [32m INFO[0m request method=POST path=/login status=401 ms=8 session=-
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+admin-1        | [2m2026-12-20T17:18:06.205336Z[0m [32m INFO[0m request method=GET path=/login status=200 ms=0 session=-
+admin-1        | [2m2026-12-20T17:18:07.447508Z[0m [32m INFO[0m request method=POST path=/login status=401 ms=1008 session=-
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+admin-1        | [2m2026-12-20T17:18:07.565125Z[0m [32m INFO[0m request method=GET path=/login status=200 ms=0 session=-
+admin-1        | [2m2026-12-20T17:18:09.807904Z[0m [32m INFO[0m request method=POST path=/login status=401 ms=2007 session=-
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone
+config-init-1  | seed: config volume already has generated files, left alone
+config-init-1  | seed: dkim-keys volume already has keys, left alone

@@ -50,3 +50,17 @@ if [ -z "$(ls -A /data/dkim-keys)" ]; then
 else
     echo "seed: dkim-keys volume already has keys, left alone"
 fi
+
+# The state files of the fixture (ticket E5-01, prototype/config/state): they
+# describe the generated files seeded above (the start-up reconcile repairs any
+# small difference), so the stack starts
+# as a consistent installation with an administrator, the way the scenario
+# suite expects. Optional mount: without /seed/state the admin service starts
+# in first-run mode (setup code).
+if [ -d /seed/state ] && [ ! -e /data/config/settings.toml ]; then
+    echo "seed: fixture state files -> config volume"
+    cp /seed/state/settings.example.toml /data/config/settings.toml
+    cp /seed/state/mail.example.toml /data/config/mail.toml
+    chown "$ADMIN_UID:$ADMIN_GID" /data/config/settings.toml /data/config/mail.toml
+    chmod 600 /data/config/settings.toml /data/config/mail.toml
+fi

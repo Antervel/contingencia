@@ -1,0 +1,298 @@
+name: contingencia-release
+services:
+  admin:
+    depends_on:
+      config-init:
+        condition: service_completed_successfully
+        required: true
+    environment:
+      CONTINGENCY_ADMIN_PASSWORD_FILE: /run/secrets/contingency/admin-password
+      CONTINGENCY_BIND: 0.0.0.0:8080
+      CONTINGENCY_DATA_DIR: /data/config
+      CONTINGENCY_DOCKER_SOCKET: /var/run/docker.sock
+      CONTINGENCY_INTERNAL_DOMAIN: copies.invalid
+      CONTINGENCY_KEYS_DIR: /data/dkim-keys
+      CONTINGENCY_LOG_LEVEL: info
+      CONTINGENCY_PROJECT: contingencia-release
+      CONTINGENCY_PUBLIC_HOSTNAME: backup.client.test
+      TZ: UTC
+    group_add:
+      - "0"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080'
+      timeout: 5s
+      interval: 10s
+      retries: 3
+      start_period: 10s
+    image: ghcr.io/antervel/contingencia/admin:0.0.0-local
+    networks:
+      appliance: null
+    ports:
+      - mode: ingress
+        host_ip: 127.0.0.1
+        target: 8080
+        published: "8080"
+        protocol: tcp
+    stop_grace_period: 30s
+    user: 9999:9999
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+        bind:
+          create_host_path: true
+      - type: volume
+        source: config
+        target: /data/config
+        volume: {}
+      - type: volume
+        source: dkim-keys
+        target: /data/dkim-keys
+        volume: {}
+      - type: bind
+        source: C:\Users\HP\diego\contingencia\prototype\secrets
+        target: /run/secrets/contingency
+        read_only: true
+        bind: {}
+  config-init:
+    entrypoint:
+      - /bin/sh
+      - /seed/seed.sh
+    healthcheck:
+      disable: true
+    image: ghcr.io/antervel/contingencia/dkim:0.0.0-local
+    networks:
+      appliance: null
+    restart: "no"
+    volumes:
+      - type: bind
+        source: C:\Users\HP\diego\contingencia\prototype\init\seed.sh
+        target: /seed/seed.sh
+        read_only: true
+        bind:
+          create_host_path: true
+      - type: bind
+        source: C:\Users\HP\diego\contingencia\prototype\config\generated
+        target: /seed/generated
+        read_only: true
+        bind:
+          create_host_path: true
+      - type: bind
+        source: C:\Users\HP\diego\contingencia\prototype\keys
+        target: /seed/keys
+        read_only: true
+        bind:
+          create_host_path: true
+      - type: volume
+        source: config
+        target: /data/config
+        volume: {}
+      - type: volume
+        source: dkim-keys
+        target: /data/dkim-keys
+        volume: {}
+  dkim:
+    depends_on:
+      admin:
+        condition: service_healthy
+        required: true
+    environment:
+      TZ: UTC
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - bash -c 'exec 3<>/dev/tcp/127.0.0.1/8892'
+      timeout: 5s
+      interval: 10s
+      retries: 3
+      start_period: 10s
+    image: ghcr.io/antervel/contingencia/dkim:0.0.0-local
+    networks:
+      appliance: null
+    volumes:
+      - type: volume
+        source: config
+        target: /config
+        read_only: true
+        volume: {}
+      - type: volume
+        source: dkim-keys
+        target: /keys
+        read_only: true
+        volume: {}
+  imap:
+    depends_on:
+      admin:
+        condition: service_healthy
+        required: true
+    environment:
+      TZ: UTC
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - bash -c 'exec 3<>/dev/tcp/127.0.0.1/143'
+      timeout: 5s
+      interval: 10s
+      retries: 3
+      start_period: 10s
+    image: ghcr.io/antervel/contingencia/imap:0.0.0-local
+    networks:
+      appliance: null
+    ports:
+      - mode: ingress
+        host_ip: 127.0.0.1
+        target: 143
+        published: "1143"
+        protocol: tcp
+    volumes:
+      - type: volume
+        source: config
+        target: /config
+        read_only: true
+        volume: {}
+      - type: volume
+        source: mail
+        target: /var/mail/vhosts
+        volume: {}
+  main:
+    environment:
+      MP_DATABASE: /data/mailpit.db
+    image: axllent/mailpit:v1.21.8
+    networks:
+      appliance: null
+    ports:
+      - mode: ingress
+        host_ip: 127.0.0.1
+        target: 1025
+        published: "2526"
+        protocol: tcp
+      - mode: ingress
+        host_ip: 127.0.0.1
+        target: 8025
+        published: "8025"
+        protocol: tcp
+    volumes:
+      - type: volume
+        source: mailpit
+        target: /data
+        volume: {}
+  mta:
+    depends_on:
+      admin:
+        condition: service_healthy
+        required: true
+      imap:
+        condition: service_started
+        required: true
+    environment:
+      CONTINGENCY_MESSAGE_SIZE_LIMIT: "10240000"
+      TZ: UTC
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - bash -c 'exec 3<>/dev/tcp/127.0.0.1/25'
+      timeout: 5s
+      interval: 10s
+      retries: 3
+      start_period: 10s
+    image: ghcr.io/antervel/contingencia/mta:0.0.0-local
+    networks:
+      appliance: null
+    ports:
+      - mode: ingress
+        host_ip: 127.0.0.1
+        target: 25
+        published: "2525"
+        protocol: tcp
+      - mode: ingress
+        host_ip: 127.0.0.1
+        target: 587
+        published: "5587"
+        protocol: tcp
+    volumes:
+      - type: volume
+        source: config
+        target: /config
+        read_only: true
+        volume: {}
+      - type: volume
+        source: queue
+        target: /var/spool/postfix
+        volume: {}
+      - type: bind
+        source: C:\Users\HP\diego\contingencia\prototype\tls\test-fullchain.pem
+        target: /etc/contingency/tls/fullchain.pem
+        read_only: true
+        bind: {}
+      - type: bind
+        source: C:\Users\HP\diego\contingencia\prototype\tls\test-privkey.pem
+        target: /etc/contingency/tls/privkey.pem
+        read_only: true
+        bind: {}
+  webmail:
+    depends_on:
+      imap:
+        condition: service_healthy
+        required: true
+      mta:
+        condition: service_healthy
+        required: true
+    environment:
+      CONTINGENCY_LANGUAGE: ""
+      CONTINGENCY_MESSAGE_SIZE_LIMIT: "10240000"
+      CONTINGENCY_TRUSTED_PROXY: 192.0.2.20
+      ROUNDCUBEMAIL_DB_TYPE: sqlite
+      TZ: UTC
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - curl -fsS -o /dev/null http://127.0.0.1/ || exit 1
+      timeout: 5s
+      interval: 10s
+      retries: 3
+      start_period: 10s
+    image: roundcube/roundcubemail@sha256:65a1481cbf7517c35c1eb8e3ff533839fcce05dfb0c88de27bc6b1d1d09b1894
+    networks:
+      appliance: null
+    ports:
+      - mode: ingress
+        host_ip: 127.0.0.1
+        target: 80
+        published: "8081"
+        protocol: tcp
+    volumes:
+      - type: volume
+        source: webmail-db
+        target: /var/roundcube/db
+        volume: {}
+      - type: bind
+        source: C:\Users\HP\diego\contingencia\webmail\config
+        target: /var/roundcube/config
+        read_only: true
+        bind:
+          create_host_path: true
+      - type: bind
+        source: C:\Users\HP\diego\contingencia\webmail\php-contingency.ini
+        target: /usr/local/etc/php/conf.d/zz-contingency.ini
+        read_only: true
+        bind:
+          create_host_path: true
+networks:
+  appliance:
+    name: contingencia-release_appliance
+    driver: bridge
+volumes:
+  config:
+    name: contingencia-release_config
+  dkim-keys:
+    name: contingencia-release_dkim-keys
+  mail:
+    name: contingencia-release_mail
+  mailpit:
+    name: contingencia-release_mailpit
+  queue:
+    name: contingencia-release_queue
+  webmail-db:
+    name: contingencia-release_webmail-db

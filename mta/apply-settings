@@ -37,6 +37,18 @@ if [ -f "$file" ]; then
     done < "$file"
 fi
 
+# The message size limit is an install-time setting (ticket E5-01): one
+# variable for the mail server and the webmail. Unset keeps the image's value.
+if [ -n "${CONTINGENCY_MESSAGE_SIZE_LIMIT:-}" ]; then
+    case "$CONTINGENCY_MESSAGE_SIZE_LIMIT" in
+        *[!0-9]*)
+            echo "apply-settings: CONTINGENCY_MESSAGE_SIZE_LIMIT is not a number" >&2
+            exit 2
+            ;;
+    esac
+    postconf -e "message_size_limit = $CONTINGENCY_MESSAGE_SIZE_LIMIT"
+fi
+
 if [ "${1:-}" = "reload" ]; then
     exec postfix reload
 fi

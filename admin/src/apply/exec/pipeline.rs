@@ -1079,16 +1079,33 @@ async fn precheck<C: DockerControl>(
         .map(|(name, _)| name)
         .collect();
     for chunk in logins.chunks(crate::apply::verify::USERS_PER_LOOKUP) {
-        let command = KnownCommand::LookUpUserHomes {
-            users: chunk.to_vec(),
-        };
-        let timeout = command.timeout();
-        let output =
-            match run_command_with_timeout(control, Service::Imap, command, &[], timeout).await {
-                Ok(Ok(output)) => output,
-                Ok(Err(e)) => return Err(format!("user lookup failed: {e:?}")),
-                Err(_) => return Err("user lookup timed out".to_string()),
+        // Dovecot re-reads its user file at most once a second (a file
+        // swapped just before, for example by an apply killed right
+        // after its swap): a failed lookup is repeated once in a later
+        // second before it counts.
+        let mut output = None;
+        for attempt in 0..2 {
+            if attempt > 0 {
+                tokio::time::sleep(crate::apply::verify::USER_RECHECK_DELAY).await;
+            }
+            let command = KnownCommand::LookUpUserHomes {
+                users: chunk.to_vec(),
             };
+            let timeout = command.timeout();
+            let answer =
+                match run_command_with_timeout(control, Service::Imap, command, &[], timeout).await
+                {
+                    Ok(Ok(answer)) => answer,
+                    Ok(Err(e)) => return Err(format!("user lookup failed: {e:?}")),
+                    Err(_) => return Err("user lookup timed out".to_string()),
+                };
+            let ok = answer.exit_code == 0;
+            output = Some(answer);
+            if ok {
+                break;
+            }
+        }
+        let output = output.expect("one lookup ran");
         if output.exit_code != 0 {
             return Err(format!(
                 "user lookup failed (exit code {}): {}",

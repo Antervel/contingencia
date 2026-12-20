@@ -107,7 +107,13 @@ pub async fn verify<C: DockerControl>(
     verify_structure(control, new_set).await?;
     verify_settings(control, new_set).await?;
     verify_tables(control, old_set, new_set).await?;
-    verify_users(control, old_set, new_set).await?;
+    // Dovecot re-reads its user file at most once a second: a lookup in
+    // the same second as the swap can still see the old file. A failed
+    // user check is repeated once in a later second before it counts.
+    if verify_users(control, old_set, new_set).await.is_err() {
+        tokio::time::sleep(USER_RECHECK_DELAY).await;
+        verify_users(control, old_set, new_set).await?;
+    }
     verify_logins(control, old_set, new_set, logins).await
 }
 
@@ -296,6 +302,19 @@ fn login_lines(set: &render::RenderedSet) -> BTreeMap<String, String> {
         .collect()
 }
 
+/// The pause before a failed user check is repeated (longer than
+/// Dovecot's one-second re-read interval for its user file).
+#[cfg(not(test))]
+pub const USER_RECHECK_DELAY: std::time::Duration = std::time::Duration::from_millis(1500);
+#[cfg(test)]
+pub const USER_RECHECK_DELAY: std::time::Duration = std::time::Duration::from_millis(10);
+
+/// How long a service that is not yet healthy is waited for.
+#[cfg(not(test))]
+const HEALTH_WAIT: std::time::Duration = std::time::Duration::from_secs(90);
+#[cfg(test)]
+const HEALTH_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// The structure checks: service health, the mail
 /// server's configuration check and the signer's start-up
 /// record.
@@ -303,13 +322,21 @@ async fn verify_structure<C: DockerControl>(
     control: &mut C,
     new_set: &render::RenderedSet,
 ) -> Result<(), String> {
-    // Every required service must be running and
-    // healthy.
+    // Every required service must be running and healthy. A service that
+    // is still starting (a restart, or a reconcile right after a kill during
+    // one) is given HEALTH_WAIT to become healthy.
     for service in [Service::Mta, Service::Imap, Service::Dkim] {
-        let info: ServiceInfo = control
-            .inspect(service)
-            .await
-            .map_err(|e| format!("inspect {service:?} failed: {e}"))?;
+        let deadline = std::time::Instant::now() + HEALTH_WAIT;
+        let info: ServiceInfo = loop {
+            let info: ServiceInfo = control
+                .inspect(service)
+                .await
+                .map_err(|e| format!("inspect {service:?} failed: {e}"))?;
+            if (info.running && info.healthy) || std::time::Instant::now() >= deadline {
+                break info;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        };
         if !info.running || !info.healthy {
             return Err(format!(
                 "service {service:?} is not running/healthy (running: {}, healthy: {})",

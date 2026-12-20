@@ -2047,7 +2047,17 @@ Run on the final build (2026-12-20), `stack-test`:
   100) and reports each one. A timeout after the commit was reported as
   "Refused"; it is now an applied result with a warning (the next re-apply
   finishes the deletions).
-- Not yet run on the final build: `stack_random_kills` (100 SIGKILLs).
+- Random kills on the final build (`stack_random_kills`): 100 SIGKILLs at
+  random times during the three changes, all consistent after the reconcile
+  (99 old state, 1 new state), keys unchanged. Three earlier runs failed and
+  found timing defects, fixed before this run:
+  - a kill during the signer restart left the signer starting; the check
+    failed at once instead of waiting (a service not yet healthy is now
+    given up to 90 s);
+  - Dovecot re-reads its user file at most once a second, so a user lookup
+    in the same second as a swap could see the old file, both in the final
+    check and in the check before a repair (a failed user lookup is now
+    repeated once after 1.5 s).
 ## Next tickets
 
 - E4-03: password hashing and secret handling — **closed (all three parts done)**; the

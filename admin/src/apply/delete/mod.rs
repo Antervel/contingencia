@@ -15,6 +15,9 @@ use std::path::{Path, PathBuf};
 /// text, one line per mailbox, no secrets).
 pub const PENDING_FILE_NAME: &str = "pending-deletions";
 
+/// The most mailboxes deleted by one helper call.
+pub const DELETE_BATCH: usize = 100;
+
 /// The path of the pending-deletions file in the
 /// data folder (the config volume root).
 pub fn pending_file_path(volume_root: &Path) -> PathBuf {
@@ -85,26 +88,38 @@ pub async fn delete_pending<C: DockerControl>(
 ) -> DeletionOutcome {
     let mut remaining = Vec::new();
     let mut warnings = Vec::new();
-    for (domain, local_part) in pending {
-        // Safety check: never delete a mailbox that is
-        // present in the committed state.
-        if mailbox_in_state(new_state, domain, local_part) {
-            continue;
-        }
+    // Safety check: never delete a mailbox that is present in the
+    // committed state.
+    let to_delete: Vec<(String, String)> = pending
+        .iter()
+        .filter(|(d, l)| !mailbox_in_state(new_state, d, l))
+        .cloned()
+        .collect();
+    // In batches (one command per mailbox was too slow for a large
+    // removal, ticket E4-15); the helper reports each mailbox it handled.
+    for batch in to_delete.chunks(DELETE_BATCH) {
         let command = KnownCommand::DeleteMailbox {
-            domain: domain.clone(),
-            local_part: local_part.clone(),
+            pairs: batch.to_vec(),
         };
         let args = command.args(&[]);
-        let result = control
+        let output = control
             .run_command(Service::Imap, command, &args, None)
             .await;
-        let ok = matches!(result, Ok(output) if output.exit_code == 0);
-        if ok {
-            // Deleted: the line is removed.
-        } else {
-            remaining.push((domain.clone(), local_part.clone()));
-            warnings.push(format!("delete-mailbox for {domain}:{local_part} failed"));
+        let deleted: std::collections::HashSet<(String, String)> = match &output {
+            Ok(output) => output
+                .stdout
+                .lines()
+                .filter_map(|l| l.strip_prefix("deleted "))
+                .filter_map(|rest| rest.split_once(' '))
+                .map(|(d, l)| (d.to_string(), l.trim().to_string()))
+                .collect(),
+            Err(_) => Default::default(),
+        };
+        for (domain, local_part) in batch {
+            if !deleted.contains(&(domain.clone(), local_part.clone())) {
+                remaining.push((domain.clone(), local_part.clone()));
+                warnings.push(format!("delete-mailbox for {domain}:{local_part} failed"));
+            }
         }
     }
     // Rewrite the file with the remaining lines.

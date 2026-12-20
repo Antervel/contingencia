@@ -1,57 +1,60 @@
 #!/bin/sh
-# delete-mailbox (Epic 4, ticket E4-05, step 4): fixed helper that deletes
-# one mailbox directory. It validates its arguments again (the same
-# rules as the state validation), refuses anything that would leave
-# the mail folder, and deletes only the one directory.
+# delete-mailbox (Epic 4, ticket E4-05, step 4; batched in E4-15): fixed helper
+# that deletes mailbox directories. It validates its arguments again (the same
+# rules as the state validation), refuses anything that would leave the mail
+# folder, and deletes only the named directories.
 #
-# Usage: delete-mailbox <domain> <local_part>
+# Usage: delete-mailbox <domain> <local_part> [<domain> <local_part> ...]
+#
+# One line per mailbox: "deleted <domain> <local_part>" when its directory is
+# gone (or never existed), "failed <domain> <local_part> <reason>" otherwise.
+# The exit code is 2 for a usage error only; the caller reads the lines.
+set -u
 
-set -eu
-
-if [ "$#" -ne 2 ]; then
-    echo "usage: delete-mailbox <domain> <local_part>" >&2
+if [ "$#" -eq 0 ] || [ $(( $# % 2 )) -ne 0 ]; then
+    echo "usage: delete-mailbox <domain> <local_part> [<domain> <local_part> ...]" >&2
     exit 2
 fi
 
-domain="$1"
-local_part="$2"
-
-# The domain must be a non-empty domain name without shell metacharacters.
-case "$domain" in
-    ""|*[!A-Za-z0-9.-]*)
-        echo "invalid domain: must be a non-empty domain name without shell metacharacters" >&2
-        exit 2
-        ;;
-esac
-
-# The local part must be a non-empty local part without shell
-# metacharacters, without a slash, and not a traversal fragment.
-case "$local_part" in
-    ""|*[!A-Za-z0-9._-]*|*/../*|..|*/..|*/)
-        echo "invalid local part: must be a non-empty local part without shell metacharacters, without a slash" >&2
-        exit 2
-        ;;
-esac
-
 home_base="${HOME_BASE:-/var/mail/vhosts}"
-target="$home_base/$domain/$local_part"
 
-# Refuse if the target would leave the mail folder (defensive: the
-# domain and local part are already validated to be simple names).
-case "$target" in
-    "$home_base"/*/*)
-        ;;
-    *)
-        echo "refusing to delete outside the mail folder" >&2
-        exit 2
-        ;;
-esac
+while [ "$#" -gt 0 ]; do
+    domain="$1"
+    local_part="$2"
+    shift 2
 
-if [ -d "$target" ]; then
-    rm -rf "$target"
-    echo "deleted $target"
-else
-    # A mailbox that never received mail has no directory: there is nothing
-    # to delete, which is the outcome asked for (not a failure).
-    echo "no mailbox directory, nothing to delete: $target"
-fi
+    # The domain must be a non-empty domain name without shell metacharacters.
+    case "$domain" in
+        ""|*[!A-Za-z0-9.-]*)
+            echo "failed $domain $local_part invalid domain"
+            continue
+            ;;
+    esac
+    # The local part must be a non-empty local part without shell
+    # metacharacters, without a slash, and not a traversal fragment.
+    case "$local_part" in
+        ""|*[!A-Za-z0-9._-]*|..|.)
+            echo "failed $domain $local_part invalid local part"
+            continue
+            ;;
+    esac
+
+    target="$home_base/$domain/$local_part"
+    # Refuse a target outside the mail folder (defensive: both names are
+    # already simple names).
+    case "$target" in
+        "$home_base"/*/*) ;;
+        *)
+            echo "failed $domain $local_part outside the mail folder"
+            continue
+            ;;
+    esac
+
+    # A mailbox that never received mail has no directory: nothing to delete,
+    # which is the outcome asked for.
+    if [ ! -e "$target" ] || rm -rf "$target"; then
+        echo "deleted $domain $local_part"
+    else
+        echo "failed $domain $local_part could not remove the directory"
+    fi
+done

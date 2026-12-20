@@ -224,6 +224,16 @@ impl Executor {
         .await
         {
             Ok(result) => result,
+            // After its commit the change is made: a timeout then leaves
+            // only the deletions, which the next re-apply finishes.
+            Err(_) if self.committed(&id) => ApplyResult::AppliedWithWarnings {
+                coverage: Default::default(),
+                warnings: vec![
+                    "the apply took too long after its commit; Re-apply finishes the \
+                     remaining deletions"
+                        .to_string(),
+                ],
+            },
             Err(_) => ApplyResult::Refused {
                 reason: "the apply timed out (the total time limit was exceeded)".to_string(),
             },
@@ -639,6 +649,15 @@ impl Executor {
             return ApplyResult::AppliedWithWarnings { coverage, warnings };
         }
         ApplyResult::AppliedAndVerified { coverage }
+    }
+
+    /// Whether the run `id` reached its commit (from the journal).
+    fn committed(&self, id: &str) -> bool {
+        self.journal
+            .applies()
+            .ok()
+            .and_then(|a| a.into_iter().find(|a| a.id == id))
+            .is_some_and(|a| a.committed())
     }
 
     /// A step boundary: the step is recorded in the journal before it
@@ -1992,8 +2011,7 @@ mod tests_delete {
         let mut control = FakeDockerControl::new();
         control.set_failure_injection(FailureInjection::FirstOfCommand(
             KnownCommand::DeleteMailbox {
-                domain: "client.test".to_string(),
-                local_part: "bob".to_string(),
+                pairs: vec![("client.test".to_string(), "bob".to_string())],
             },
         ));
         let new = state_without_bob();

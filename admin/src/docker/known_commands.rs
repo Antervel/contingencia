@@ -53,8 +53,9 @@ pub enum KnownCommand {
     /// Test authentication for a user: `doveadm auth test <user>` with
     /// the password on standard input (imap).
     TestAuth { user: String },
-    /// Delete a mailbox directory through the fixed helper (imap).
-    DeleteMailbox { domain: String, local_part: String },
+    /// Delete mailbox directories through the fixed helper (imap), many at once:
+    /// it answers one "deleted <domain> <local_part>" line per mailbox handled.
+    DeleteMailbox { pairs: Vec<(String, String)> },
     /// List the mailbox directories for the orphan check through the fixed
     /// helper `list-mailboxes` (imap): one `<domain> <local_part>` per line.
     ListMailboxes,
@@ -191,9 +192,11 @@ impl KnownCommand {
             KnownCommand::TestAuth { user } => {
                 args.push(user.clone());
             }
-            KnownCommand::DeleteMailbox { domain, local_part } => {
-                args.push(domain.clone());
-                args.push(local_part.clone());
+            KnownCommand::DeleteMailbox { pairs } => {
+                for (domain, local_part) in pairs {
+                    args.push(domain.clone());
+                    args.push(local_part.clone());
+                }
             }
             KnownCommand::RunKeyGenerator { domain } => {
                 args.push(domain.clone());
@@ -236,10 +239,7 @@ impl KnownCommand {
             KnownCommand::TestAuth {
                 user: String::new(),
             },
-            KnownCommand::DeleteMailbox {
-                domain: String::new(),
-                local_part: String::new(),
-            },
+            KnownCommand::DeleteMailbox { pairs: Vec::new() },
             KnownCommand::ListMailboxes,
             KnownCommand::RunKeyGenerator {
                 domain: String::new(),

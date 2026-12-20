@@ -460,7 +460,10 @@ async fn stack_verify_timing() {
     let mut control = connect().await;
     let base = reference_state();
     let hash = crate::secrets::hash_mailbox_password(NEW_PASSWORD).unwrap();
-    for count in [10usize, 100, 1000] {
+    // The epic's limit is 1000 mailboxes in all: the last round fills the
+    // installation up to it.
+    let existing: usize = base.mail.domains.iter().map(|d| d.mailboxes.len()).sum();
+    for count in [10usize, 100, 1000 - existing] {
         reset_stack(&mut control, &base).await;
         let mut new = base.clone();
         let domain = new

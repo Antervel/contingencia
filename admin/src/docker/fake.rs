@@ -500,10 +500,17 @@ impl DockerControl for FakeDockerControl {
         if index < self.script.len() {
             return scripted_outcome_to_result(&self.script[index]);
         }
-        // Default: success with no output.
+        // The delete-mailbox helper reports each mailbox it handled.
+        let mut stdout = String::new();
+        if let KnownCommand::DeleteMailbox { pairs } = &command {
+            for (d, l) in pairs {
+                stdout.push_str(&format!("deleted {d} {l}\n"));
+            }
+        }
+        // Default: success.
         Ok(CommandOutput {
             exit_code: 0,
-            stdout: String::new(),
+            stdout,
             stderr: String::new(),
             output_cut: false,
         })

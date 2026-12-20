@@ -1894,6 +1894,160 @@ volumes:
   hashing in the background with progress (the hashing runs in the request,
   about 5 ms per password).
 
+## E4-14: Status page and operations
+
+- `admin/src/web/statuspage.rs`: components (running, healthy, start time,
+  restarts, version from the image labels), the queue from `postqueue -j`
+  (count and age of the oldest; an unreadable line is a warning), the recent
+  log of `mta`, `imap` or `dkim` (escaped, bounded, never the setup code;
+  the control layer does not read the `webmail` and `admin` logs, by the
+  E4-05 design), the last 20 applies from the journal, the appliance facts,
+  and the conditions that need attention, or "No problems found" with the
+  time of the check. A banner on every page (loaded by the page script)
+  points to the status page.
+- Actions: re-apply from the saved state (the repair; the reconcile),
+  flush the queue (journaled; nothing deleted), check now (read-only).
+  Decision: no restart buttons in v1 (fewer ways to break the system; the
+  operator guide gives `docker compose restart`).
+- The container snapshot is cached for 5 s and shared by every page; the
+  page loads, with the "cannot be reached" condition, when the container
+  system does not answer. Times are UTC, ages in plain units.
+- Tests (`web::tests::status_*`, `web::statuspage::tests`): components,
+  queue and facts shown; re-apply, flush and check run and are journaled;
+  pending deletions and drift appear and disappear; the page without the
+  container system; the queue parser; the setup code filtered from logs.
+- Not yet done: the accuracy tests against real events (stop `dkim`, pause
+  `mta`, queue with `main` down and compare, remove a key folder).
+
+## E4-15: End-to-end scenarios, scale, security, CI
+
+### 1. Scenarios driving the interface
+
+- Helpers `prototype/tests/lib/admin.sh` (log in, read the token, post
+  forms, confirm, read the result) and `admin set-admin-password`.
+- Implemented and passing on the real stack: 70 (the admin port on the
+  loopback only), 71 (add a domain: key created, DKIM record shown, relay
+  works, deleted again with its key folder), 72 (add a mailbox: IMAP login,
+  the copy in its INBOX, a signed send), 75 (password change: the old stops,
+  the new works), 76 (delete a mailbox with mail: folder gone; re-created
+  empty), 79 (queue lifetime and rate limit effective in `postconf`, then
+  restored), 85 (drift shown and repaired), 93 (session, forged token,
+  headers, throttle): 26 checks, all PASS.
+- Not yet written: 68, 69, 73, 74, 77, 78, 80 to 84, 86 to 92, 94 to 97
+  (several are covered by unit or whole-stack tests: 74, 80, 82, 84, 86,
+  87, 92 in part).
+
+### 2. Security
+
+- Unit tests: no known command runs a shell; only the control layer names
+  the Docker library; the route guard, tokens, throttle, headers, request
+  limits; injection attempts in a domain name run no command; the request
+  log and the journal hold no secret.
+- Deliberate breaks (`docs/evidence/E4-15/deliberate-breaks.md`): a trailing
+  space in a rendered file, a verification that accepts any answer, and a
+  guard without the token check are each caught by named tests.
+- The admin image runs as uid 9999 and ships bash (its health check).
+- Not yet done: the full injection suite over every field, and the leak
+  search over container process lists during an apply.
+
+### 3. CI
+
+- `.github/workflows/images.yml`: the fast stage lints the normal and the
+  failpoints builds, runs the unit tests (including the kill matrix with the
+  fake), checks that the release binary contains no failpoint code, and runs
+  the dependency check; the build matrix includes `admin`; the scenario suite
+  (now including the admin scenarios, which find the admin port through
+  compose) runs on the release stack; publish only on `main`.
+- The whole-stack tests (`stack-test`) are not in CI.
+
+### 4. Scale
+
+- Measured (`stack_verify_timing`, real stack): see section 5 of E4-17.
+- Not yet done: 20 domains and 1000 mailboxes through the bulk edit, the
+  incremental timings on that installation, and `docker stats` during it.
+
+## E4-17: Findings and go/no-go
+
+### 1. Hypotheses
+
+| ID | Result | Evidence |
+|---|---|---|
+| A1 renderers byte for byte | PASS | reference and snapshot tests, 1000 generated states; a trailing space is caught |
+| A2 hashes accepted by Dovecot, no plaintext in logs | PASS (CHANGED: 16-character salt) | login tests on the real stack (scenarios 72, 75; verification logins); leak tests |
+| A3 control layer, fixed commands only | PASS (defect fixed: `TestAuth` lacked `auth test`) | contract and command-line tests; no shell; Docker library only in `docker/` |
+| A4 all or nothing | PASS | rollback verified; deliberate breaks on the fake and on the real stack (reload skipped, wrong value, user dropped, signer not restarted) |
+| A5 repaired after a kill at any step | PASS (fake: 108 kills; real stack: 74 kills) | `docs/evidence/E4-09/kill-matrix-fake.tsv` |
+| A6 keys never recreated | PASS (fake and real stack) | kill matrices check the key files; `stack_long_lived_keys_never_change` |
+| A7 serialized, clear results | PASS (unit) | the apply lock, busy messages, stale-preview and stale-form refusals; two real browsers not tested |
+| A8 preview equals the applied result | PASS | bulk tests: preview without passwords, counts checked before the apply, stale preview refused |
+| A9 interface security | PASS (part) | route guard, tokens, throttle, headers, setup code, injection without commands, log leak test, scenario 93 |
+| A10 status page accurate, flush and re-apply work | PARTIAL | fake tests and scenario 85; real-event accuracy tests not done |
+| A11 large installation usable and fast | PASS (part) | 996 new mailboxes applied and verified in 22 s with 52 commands (target 30 s); 20 domains not measured |
+
+### 2. Defects found and fixed during Epic 4 (beyond the tickets)
+
+- Copies went to `<mailbox>@<L>` without the domain: the same local part in
+  two domains shared a mailbox (owner decision: `^` names restored).
+- The relay tables had no values (Postfix ignored them) and `mynetworks`
+  trusted the whole container network (owner decision: `OK` values,
+  loopback only).
+- The settings never reached Postfix (now `settings.cf` and `apply-settings`).
+- The signer check read the key table on disk, and a removed domain did not
+  restart the signer.
+- The commit could leave a mix of the old and the new state (now staged and
+  rolled forward).
+- `postmap -q` reads files, not the loaded tables (reload evidence added,
+  counted in a log window because the VM clock can step).
+- The login test command lacked its arguments; refused logins are slow in
+  Dovecot (negative checks capped).
+- The start-up reconcile ran before the mail services were up.
+- A placeholder admin hash answered faster than a wrong password.
+
+### 3. Open decisions and items
+
+- `main` has no port (transport to port 1025): needed for production (Epic 5).
+- The release stack still seeds the prototype configuration (`config-init`).
+- The operator guide must be followed by someone who did not write it.
+- Scenarios not yet written (E4-15 list above), scale at 20 domains, real
+  status accuracy tests, the full injection and process-list leak search.
+
+### 4. Go / no-go for Epic 5
+
+- **Decision: GO WITH CHANGES.** The admin service applies, verifies, rolls
+  back, recovers from kills, and is driven end to end through its interface
+  on the real stack. Epic 5 starts with the open items of section 3 and of
+  `sdlc/components/hardening/INPUTS.md`, the first being the port of `main`.
+
+### 5. Whole-stack results of the final build
+
+Run on the final build (2026-12-20), `stack-test`:
+
+- 8 of 9 whole-stack tests passed in the first run; the timing test then
+  passed after two fixes below. Passing: add a mailbox (8 s), add a domain
+  with its key used by the signer (14 s), remove a domain and its key,
+  remove a mailbox and its mail, the two-domain copies, the five deliberate
+  breaks (reload skipped, wrong value, user dropped, signer not restarted,
+  broken signer configuration: each rolled back and verified), the
+  long-lived keys unchanged through re-apply, add, remove, re-add and a
+  signer restart.
+- Kill matrix on the real stack: three changes (add a mailbox, add a domain,
+  remove a domain), every step boundary, the apply in a child process
+  killed there: 74 kills, all consistent after the reconcile (64 old state,
+  10 new state after the commit), long-lived keys unchanged, no leftovers.
+  (The run took 11 hours because the laptop slept; at normal speed a kill
+  step takes about 45 s.)
+- Timing (add the mailboxes with their passwords, real stack): 10 in 23 s
+  (34 commands), 100 in 23 s (44), 996 in 22 s (52; the installation then
+  holds 1000, the epic's limit). The verification is batched, so the time
+  barely grows with the number of mailboxes; most of it is the reloads and
+  the signer checks.
+- Defects found by the timing test and fixed: removing ~1000 mailboxes ran
+  one container command per mailbox and passed the 120 s limit; the
+  `delete-mailbox` helper now takes many mailboxes per call (batches of
+  100) and reports each one. A timeout after the commit was reported as
+  "Refused"; it is now an applied result with a warning (the next re-apply
+  finishes the deletions).
+- Not yet run on the final build: `stack_random_kills` (100 SIGKILLs).
 ## Next tickets
 
 - E4-03: password hashing and secret handling — **closed (all three parts done)**; the

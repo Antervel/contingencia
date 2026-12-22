@@ -1,0 +1,28 @@
+--- kill: each main process dies (SIGKILL from the host, as a crash; a
+    'docker kill' is a manual stop for Docker and is never restarted)
+PASS: kill admin: restarted by Docker (restarts 1 -> 2), healthy after 2s
+PASS: kill imap: restarted by Docker (restarts 1 -> 2), healthy after 2s
+PASS: kill dkim: restarted by Docker (restarts 2 -> 3), healthy after 2s
+PASS: kill mta: restarted by Docker (restarts 0 -> 1), healthy after 5s
+PASS: kill webmail: restarted by Docker (restarts 0 -> 1), healthy after 5s
+--- stop: measured stop times and exit codes
+stop webmail: 2562 ms, exit code 0
+PASS: stop webmail: clean exit (0) in 2562 ms
+stop mta: 1536 ms, exit code 0
+PASS: stop mta: clean exit (0) in 1536 ms
+stop dkim: 2614 ms, exit code 0
+PASS: stop dkim: clean exit (0) in 2614 ms
+stop imap: 1294 ms, exit code 0
+PASS: stop imap: clean exit (0) in 1294 ms
+stop admin: 1307 ms, exit code 0
+PASS: stop admin: clean exit (0) in 1307 ms
+PASS: stop: started again, all healthy
+failures: 1
+
+(crashloop rerun after the status page fix:)
+--- crashloop: a container that fails at once, forever
+restart count over time: 10s:6 20s:7 40s:9 60s:9 90s:10 (state now: restarting)
+PASS: crashloop: Docker keeps restarting mta with a growing delay (10 restarts in 90s)
+PASS: crashloop: the status page shows the repeated restarts
+PASS: crashloop: repaired, mta healthy again
+failures: 0

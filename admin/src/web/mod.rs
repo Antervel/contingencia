@@ -433,8 +433,32 @@ fn forbidden() -> Response {
 
 // ---- Public handlers ------------------------------------------------------
 
-async fn healthz() -> &'static str {
-    "ok"
+/// The health route (ticket E5-02): `ok` only when every generated file the
+/// mail services read exists and the state files, where present, are valid.
+/// Otherwise 503, still without details (the status page says why).
+async fn healthz(State(state): State<Shared>) -> Response {
+    let data_dir = state.data_dir.clone();
+    let healthy = tokio::task::spawn_blocking(move || {
+        crate::apply::bootstrap::missing_files(&data_dir).is_empty()
+            && state_file_ok(&data_dir.join("settings.toml"), |p| {
+                crate::state::Settings::read(p).is_ok()
+            })
+            && state_file_ok(&data_dir.join("mail.toml"), |p| {
+                crate::state::Mail::read(p).is_ok()
+            })
+    })
+    .await
+    .unwrap_or(false);
+    if healthy {
+        "ok".into_response()
+    } else {
+        (StatusCode::SERVICE_UNAVAILABLE, "unavailable").into_response()
+    }
+}
+
+/// A state file is fine if it is absent (before the setup page) or valid.
+fn state_file_ok(path: &std::path::Path, valid: impl Fn(&std::path::Path) -> bool) -> bool {
+    !path.exists() || valid(path)
 }
 
 async fn style() -> Response {
@@ -786,7 +810,13 @@ async fn log_requests(request: Request, next: Next) -> Response {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .push(line.clone());
-    info!("{line}");
+    // The container health check asks every few seconds (ticket E5-02): a
+    // healthy answer is not worth a log line; an unhealthy one is.
+    if path == "/healthz" && response.status().is_success() {
+        tracing::debug!("{line}");
+    } else {
+        info!("{line}");
+    }
     response
 }
 

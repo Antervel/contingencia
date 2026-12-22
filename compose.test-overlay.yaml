@@ -2,7 +2,7 @@
 # the scenario suite need on top of compose.release.yaml, and nothing a
 # production installation may use. Never install with this file.
 #
-#   COMPOSE_FILE=compose.release.yaml:compose.release-test.yaml
+#   COMPOSE_FILE=compose.release.yaml:compose.test-overlay.yaml
 #   (values: install/test.env)
 #
 # It adds: the seed of the prototype fixture state (config-init), the fake main

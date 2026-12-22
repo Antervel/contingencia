@@ -1,0 +1,33 @@
+--- queue: stop and down lose no queued mail
+PASS: queue: 3 messages queued while main is down
+PASS: queue: 3 messages still queued after stop/start
+PASS: queue: 3 messages still queued after down/up
+PASS: queue: the queue drained after main came back
+PASS: queue: main received the 3 messages
+--- memory: a process over the memory limit
+allocation exit code 137 (137 = killed), container OOMKilled=true
+PASS: memory: the process over the limit was killed
+PASS: memory: dkim healthy (1s)
+PASS: memory: no other container restarted ( admin:0 imap:0 mta:0 webmail:0)
+accepted by mta during the memory pressure: 5 of 5 (a refused one is retried by its sender)
+PASS: memory: every accepted message (5) reached main; none lost
+--- volumes: explicit names, kept by down
+PASS: volume contingencia-release_config exists after the down/up of the queue section
+PASS: volume contingencia-release_dkim-keys exists after the down/up of the queue section
+PASS: volume contingencia-release_mail exists after the down/up of the queue section
+PASS: volume contingencia-release_queue exists after the down/up of the queue section
+PASS: volume contingencia-release_webmail-db exists after the down/up of the queue section
+
+(logs section rerun with the flood through postlog; the first try could not write to the main process's output:)
+--- logs: a log flood stays within the limit (10 MB x 5 files)
+46836
+-rw-r-----  1 root root  7906832 Dec 22 17:39 86ecdd4cdbf9b9eafeacef1e2456d0d793ef24a682e7b7e1b949353971563adb-json.log
+-rw-r-----  1 root root 10000159 Dec 22 17:39 86ecdd4cdbf9b9eafeacef1e2456d0d793ef24a682e7b7e1b949353971563adb-json.log.1
+-rw-r-----  1 root root 10000110 Dec 22 17:39 86ecdd4cdbf9b9eafeacef1e2456d0d793ef24a682e7b7e1b949353971563adb-json.log.2
+-rw-r-----  1 root root 10000010 Dec 22 17:39 86ecdd4cdbf9b9eafeacef1e2456d0d793ef24a682e7b7e1b949353971563adb-json.log.3
+-rw-r-----  1 root root 10000020 Dec 22 17:39 86ecdd4cdbf9b9eafeacef1e2456d0d793ef24a682e7b7e1b949353971563adb-json.log.4
+-rw-------  1 root root     7230 Dec 22 17:36 config.v2.json
+-rw-------  1 root root     2159 Dec 22 17:36 hostconfig.json
+PASS: logs: the container's log folder holds 46836 KB after a 120 MB flood (limit 50 MB)
+history kept: 288792 lines readable with docker logs
+failures: 0

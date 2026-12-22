@@ -1,0 +1,38 @@
+#!/bin/bash
+# Health check of the mta container (ticket E5-02). Healthy means: every
+# table the mail server reads is present and readable, and the server answers
+# a real SMTP greeting on port 25 (a frozen or stopped server does not).
+set -u
+
+for t in relay_domains transport virtual_mailboxes recipient_bcc relay_recipients sender_login settings.cf; do
+    f=/config/generated/postfix/$t
+    if [ ! -r "$f" ]; then
+        echo "unhealthy: the table $t is missing or unreadable"
+        exit 1
+    fi
+done
+for t in relay_domains transport virtual_mailboxes recipient_bcc relay_recipients sender_login; do
+    # A lookup that prints anything on the error output (a line in the wrong
+    # format, a file that cannot be opened) means the mail server sees a
+    # table different from the one the admin service rendered. (The exit
+    # status does not tell: 1 is both "not found" and "fatal".)
+    errors=$(postmap -q health.invalid "texthash:/config/generated/postfix/$t" 2>&1 >/dev/null | head -n 1)
+    if [ -n "$errors" ]; then
+        echo "unhealthy: the table $t has errors: $errors"
+        exit 1
+    fi
+done
+
+if ! exec 3<>/dev/tcp/127.0.0.1/25; then
+    echo "unhealthy: port 25 refuses connections"
+    exit 1
+fi
+if ! IFS= read -r -t 5 line <&3; then
+    echo "unhealthy: no SMTP greeting within 5 seconds"
+    exit 1
+fi
+printf 'QUIT\r\n' >&3
+case "$line" in
+    220*) echo "ok" ;;
+    *) echo "unhealthy: unexpected greeting: $line"; exit 1 ;;
+esac

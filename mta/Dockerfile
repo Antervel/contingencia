@@ -16,8 +16,9 @@ COPY prototype/config/postfix/master.cf /etc/postfix/master.cf
 COPY prototype/config/postfix/recipient_access /etc/postfix/recipient_access
 # The settings the admin service renders (generated/postfix/settings.cf) are
 # applied at start and before each reload by this fixed helper (Epic 4, E4-11).
+COPY mta/healthcheck /usr/local/bin/healthcheck
 COPY mta/apply-settings /usr/local/bin/apply-settings
-RUN chmod +x /usr/local/bin/apply-settings
+RUN chmod +x /usr/local/bin/apply-settings /usr/local/bin/healthcheck
 
 # Container-ready Postfix startup (technical.md E1-04: Postfix runs in the
 # foreground as the container's main process; Postfix 3.3+ start-fg keeps

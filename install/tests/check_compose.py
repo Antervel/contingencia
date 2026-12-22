@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Static check of the production definition (ticket E5-02, steps 5-12).
+
+Reads the output of `docker compose ... config --format json` on standard
+input and fails (exit 1) on any of:
+  - a published port other than 25, 80 and 8080, or one without an address;
+  - a container on the host network, privileged, or with a build section;
+  - a prototype-only service, or a bind mount from the prototype folders;
+  - a service without restart policy, real health check, log limits,
+    memory and process limits, or stop grace period;
+  - a dependency that does not wait for the healthy state;
+  - an image that is not pinned (a version tag that is not `latest`, or a
+    digest);
+  - a volume without an explicit name.
+
+Usage: docker compose --env-file install/test.env -f compose.release.yaml \
+           config --format json | python3 install/tests/check_compose.py
+"""
+import json
+import re
+import sys
+
+EXPECTED_PORTS = {"mta": "25", "webmail": "80", "admin": "8080"}
+PROTOTYPE_SERVICES = {"main", "dns", "verify", "config-init", "terminator", "stack-test", "sink"}
+PINNED_TAG = re.compile(r"^(\d+\.\d+\.\d+([-.][0-9A-Za-z.-]+)?|[0-9a-f]{40}|e1-13-tmp-[0-9a-f]+)$")
+
+errors = []
+
+
+def err(msg):
+    errors.append(msg)
+
+
+def main():
+    config = json.load(sys.stdin)
+    services = config.get("services", {})
+    published = []
+    for name, svc in sorted(services.items()):
+        if name in PROTOTYPE_SERVICES:
+            err(f"{name}: prototype-only service in the production definition")
+        if "build" in svc:
+            err(f"{name}: has a build section (production uses released images)")
+        if svc.get("network_mode") == "host":
+            err(f"{name}: uses the host network")
+        if svc.get("privileged"):
+            err(f"{name}: is privileged")
+        for p in svc.get("ports", []):
+            published.append((name, str(p.get("target")), p.get("host_ip", ""), p.get("published")))
+        if svc.get("restart") != "unless-stopped":
+            err(f"{name}: restart policy is {svc.get('restart')!r}, expected 'unless-stopped'")
+        hc = svc.get("healthcheck") or {}
+        test = hc.get("test") or []
+        if hc.get("disable") or not test or test == ["NONE"]:
+            err(f"{name}: no health check")
+        elif any("/dev/tcp" in t for t in test):
+            err(f"{name}: health check only tests a port")
+        log = svc.get("logging") or {}
+        opts = log.get("options") or {}
+        if log.get("driver") != "json-file" or "max-size" not in opts or "max-file" not in opts:
+            err(f"{name}: no log size limit")
+        if not svc.get("mem_limit"):
+            err(f"{name}: no memory limit")
+        elif str(svc.get("memswap_limit")) != str(svc.get("mem_limit")):
+            err(f"{name}: swap is not limited (memswap_limit must equal mem_limit)")
+        if not svc.get("pids_limit"):
+            err(f"{name}: no process limit")
+        if not svc.get("stop_grace_period"):
+            err(f"{name}: no stop grace period")
+        for dep, spec in (svc.get("depends_on") or {}).items():
+            if spec.get("condition") != "service_healthy":
+                err(f"{name}: depends on {dep} without waiting for it to be healthy")
+        image = svc.get("image", "")
+        if "@sha256:" in image:
+            pass
+        else:
+            tag = image.rsplit(":", 1)[1] if ":" in image.rsplit("/", 1)[-1] else ""
+            if not tag or tag == "latest" or not (PINNED_TAG.match(tag) or tag == "0.0.0-local"):
+                err(f"{name}: image {image!r} is not pinned")
+        for v in svc.get("volumes", []):
+            src = str(v.get("source", ""))
+            if v.get("type") == "bind" and "/prototype/" in src.replace("\\", "/"):
+                err(f"{name}: mounts a prototype folder ({src})")
+    ports = sorted((n, t) for n, t, _, _ in published)
+    if ports != sorted(EXPECTED_PORTS.items()):
+        err(f"published ports are {ports}, expected exactly {sorted(EXPECTED_PORTS.items())}")
+    for name, target, host_ip, pub in published:
+        if not host_ip:
+            err(f"{name}: port {target} is published on every address (no address configured)")
+    for vname, vol in sorted((config.get("volumes") or {}).items()):
+        if not vol.get("name") or vol.get("name") == vname:
+            err(f"volume {vname}: no explicit name")
+    if errors:
+        for e in errors:
+            print("FAIL:", e)
+        sys.exit(1)
+    print(f"OK: {len(services)} services; ports {', '.join(f'{n}:{t}' for n, t in ports)}")
+
+
+main()

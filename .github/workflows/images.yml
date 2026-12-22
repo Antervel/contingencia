@@ -88,6 +88,9 @@ jobs:
       - name: Settings check acceptance cases
         run: sh install/tests/test-validate.sh
 
+      - name: Production definition check (ports, limits, health, pinning)
+        run: sh install/tests/test-compose.sh
+
   # Build stage (matrix: one entry per image we build; adding an image later is a
   # one-line change to the matrix below). Each image is pushed under a temporary tag
   # so it can flow unchanged from build to test to publish.
@@ -159,7 +162,7 @@ jobs:
       # plus its test overlay (E5-01). Compose and the scenario suite both read
       # COMPOSE_FILE, so `exec`/`start`/`stop` act on the containers built from
       # the freshly built images instead of a locally built prototype.
-      COMPOSE_FILE: compose.release.yaml:compose.release-test.yaml
+      COMPOSE_FILE: compose.release.yaml:compose.test-overlay.yaml
       COMPOSE_PROJECT_NAME: contingencia-ci
       CONTINGENCY_TAG: e1-13-tmp-${{ github.sha }}
     steps:

@@ -127,3 +127,13 @@ wait_for_sink() {
     done
     return 1
 }
+
+start_main_and_flush() {
+    # Bring main back and flush the queue once main answers. A flush before
+    # main listens fails, and the message then waits for the next retry, longer
+    # than the scenarios wait (ticket E5-02: seen on the release stack).
+    $COMPOSE start main >/dev/null 2>&1
+    ensure_services
+    sleep 2
+    $COMPOSE exec -T mta postqueue -f >/dev/null 2>&1
+}

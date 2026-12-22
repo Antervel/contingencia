@@ -3,7 +3,7 @@
 #
 # The compose files under test are selected with COMPOSE_FILE, separated by ":".
 # The default is the local prototype stack (compose.yaml); the CI test gate sets
-# COMPOSE_FILE=compose.release.yaml:compose.release-test.yaml so the suite
+# COMPOSE_FILE=compose.release.yaml:compose.test-overlay.yaml so the suite
 # drives exactly the release stack it started from the freshly built images.
 # STACK_ENV_FILE names a settings file for them (install/test.env), when the
 # values are not already in the environment.

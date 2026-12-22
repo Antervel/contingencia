@@ -23,7 +23,8 @@ COPY dkim/entrypoint.sh /usr/local/bin/dkim-entrypoint
 COPY dkim/dkim-list /usr/local/bin/dkim-list
 # Key generator for the admin service (Epic 4, ticket E4-08, part B).
 COPY dkim/dkim-gen /usr/local/bin/dkim-gen
-RUN chmod +x /usr/local/bin/dkim-entrypoint /usr/local/bin/dkim-list /usr/local/bin/dkim-gen
+COPY dkim/healthcheck /usr/local/bin/healthcheck
+RUN chmod +x /usr/local/bin/dkim-entrypoint /usr/local/bin/dkim-list /usr/local/bin/dkim-gen /usr/local/bin/healthcheck
 
 # Runtime directory for the milter pid file (created by the milter if absent).
 RUN mkdir -p /run/dkimpy-milter

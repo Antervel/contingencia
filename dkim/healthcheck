@@ -1,0 +1,41 @@
+#!/bin/sh
+# Health check of the dkim container (ticket E5-02). Healthy means: every key
+# of the key table the milter loaded is readable by the milter's user, and the
+# milter completes a real milter negotiation on port 8892 (a frozen or
+# stopped milter does not).
+
+loaded=/run/dkimpy-milter/loaded/keytable
+if [ ! -r "$loaded" ]; then
+    echo "unhealthy: no loaded key table"
+    exit 1
+fi
+# Lines: <keyname> <domain>:<selector>:<keyfile>
+for keyfile in $(sed -n 's/^[^#[:space:]][^[:space:]]*[[:space:]][[:space:]]*[^:]*:[^:]*://p' "$loaded"); do
+    if ! runuser -u dkimpy-milter -- test -r "$keyfile"; then
+        echo "unhealthy: the key $keyfile is missing or unreadable"
+        exit 1
+    fi
+done
+
+exec python3 - <<'PY'
+import socket, struct, sys
+try:
+    s = socket.create_connection(("127.0.0.1", 8892), timeout=5)
+    body = b"O" + struct.pack(">III", 6, 0x1FF, 0x1FFFFF)
+    s.sendall(struct.pack(">I", len(body)) + body)
+    data = b""
+    while len(data) < 5:
+        chunk = s.recv(64)
+        if not chunk:
+            break
+        data += chunk
+    s.close()
+except OSError as e:
+    print("unhealthy: the milter does not answer: %s" % e)
+    sys.exit(1)
+if len(data) >= 5 and data[4:5] == b"O":
+    print("ok")
+    sys.exit(0)
+print("unhealthy: no milter negotiation reply")
+sys.exit(1)
+PY

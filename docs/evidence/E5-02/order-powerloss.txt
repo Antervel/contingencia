@@ -1,0 +1,24 @@
+--- order: dependents wait for a broken dependency (step 4)
+admin broken: compose says: dependency failed to start: container contingencia-release-admin-1 is unhealthy
+admin broken: states: admin:running/unhealthy imap:created/ dkim:created/ mta:created/ webmail:created/ 
+PASS: order: with admin unhealthy, imap, dkim, mta and webmail never start
+PASS: order: repaired, all healthy
+dkim broken: compose says: dependency failed to start: container contingencia-release-dkim-1 is unhealthy
+dkim broken: states: admin:running/healthy imap:running/healthy dkim:running/starting mta:created/ webmail:created/ 
+PASS: order: with dkim unhealthy, mta and webmail never start
+PASS: order: repaired, all healthy
+--- powerloss: every main process killed at once (laptop stand-in for a power-off)
+all healthy 14s after the kill
+PASS: powerloss: all five healthy again by themselves after 15s
+PASS: powerloss: the queued message survived (1 in the queue)
+PASS: powerloss: delivered once main is back
+PASS: powerloss: the mailbox copy is there
+failures: 0
+
+admin log after the power loss:
+2026-12-22T18:02:35.191287Z  INFO admin service starting internal_domain=copies.invalid bind=0.0.0.0:8080
+2026-12-22T18:02:35.198369Z  INFO admin service listening address=0.0.0.0:8080
+2026-12-22T18:02:52.637994Z  INFO reconcile at start summary=nothing to fix; key missing: outside.test; orphaned keys: main
+2026-12-22T18:03:31.399816Z  INFO admin service starting internal_domain=copies.invalid bind=0.0.0.0:8080
+2026-12-22T18:03:31.402523Z  INFO admin service listening address=0.0.0.0:8080
+2026-12-22T18:03:48.985787Z  INFO reconcile at start summary=nothing to fix; key missing: outside.test; orphaned keys: main

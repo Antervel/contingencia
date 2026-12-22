@@ -431,16 +431,33 @@ async fn errors_show_a_code_and_no_internal_detail() {
 
 #[tokio::test]
 async fn setup_page_only_while_no_administrator_exists() {
-    let (fresh, _) = app("first-run", false);
+    let (fresh, fresh_state) = app("first-run", false);
     assert_eq!(location(&send(&fresh, get("/", "")).await), "/setup");
     assert_eq!(location(&send(&fresh, get("/login", "")).await), "/setup");
     assert_eq!(
         send(&fresh, get("/setup", "")).await.status(),
         StatusCode::OK
     );
+    // Healthy only once the generated files exist (ticket E5-02).
+    assert_eq!(
+        send(&fresh, get("/healthz", "")).await.status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    crate::apply::bootstrap::ensure_generated(
+        &fresh_state.data_dir,
+        &fresh_state.keys_dir,
+        "copies.invalid",
+        "backup.test",
+    )
+    .unwrap();
     assert_eq!(
         send(&fresh, get("/healthz", "")).await.status(),
         StatusCode::OK
+    );
+    std::fs::write(fresh_state.data_dir.join("mail.toml"), "not = [valid").unwrap();
+    assert_eq!(
+        send(&fresh, get("/healthz", "")).await.status(),
+        StatusCode::SERVICE_UNAVAILABLE
     );
     assert_eq!(
         send(&fresh, get("/static/style.css", "")).await.status(),

@@ -206,16 +206,26 @@ async fn conditions(state: &AppState, snapshot: &Result<Snapshot, String>) -> Ve
         ),
         Ok(s) => {
             for c in s.components.iter().filter(|c| c.name != "admin") {
+                // A crash loop (ticket E5-02): the restart count is part of
+                // the condition, whatever the current state.
+                let looping = if c.restarts > 3 {
+                    format!(
+                        " It restarted {} times: it may be in a restart loop.",
+                        c.restarts
+                    )
+                } else {
+                    String::new()
+                };
                 if !c.running {
                     add(
                         &mut list,
-                        format!("The {} component is not running.", c.name),
+                        format!("The {} component is not running.{looping}", c.name),
                         "Start it with docker compose up (see the operator guide).",
                     );
                 } else if !c.healthy {
                     add(
                         &mut list,
-                        format!("The {} component is not healthy.", c.name),
+                        format!("The {} component is not healthy.{looping}", c.name),
                         "Look at its log below; it may be starting or restarting.",
                     );
                 } else if c.restarts > 3 {

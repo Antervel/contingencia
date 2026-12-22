@@ -20,8 +20,7 @@ else
     fail "02 (E1-04): original not queued while main down"
 fi
 
-$COMPOSE start main >/dev/null 2>&1
-$COMPOSE exec -T mta postqueue -f >/dev/null 2>&1
+start_main_and_flush
 if wait_for_sink 1 90; then
     pass "02 (E1-04): queued original delivered after main returned"
 else

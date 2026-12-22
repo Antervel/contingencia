@@ -1,0 +1,17 @@
+# E5-02 step 4: start from empty volumes, production file only (compose.release.yaml, install/test.env), final E5-02 images, laptop Docker Desktop.
+# seconds after 'docker compose up -d'; container events and health transitions
+   1.3s contingencia-release-admin-1 create 
+   1.6s contingencia-release-imap-1 create 
+   1.6s contingencia-release-dkim-1 create 
+   1.8s contingencia-release-mta-1 create 
+   2.1s contingencia-release-webmail-1 create 
+   2.8s contingencia-release-admin-1 start 
+   4.9s contingencia-release-admin-1 health_status: healthy
+   5.9s contingencia-release-imap-1 start 
+   5.9s contingencia-release-dkim-1 start 
+   8.1s contingencia-release-dkim-1 health_status: healthy
+   8.2s contingencia-release-imap-1 health_status: healthy
+   9.1s contingencia-release-mta-1 start 
+  13.6s contingencia-release-mta-1 health_status: healthy
+  14.2s contingencia-release-webmail-1 start 
+  18.7s contingencia-release-webmail-1 health_status: healthy

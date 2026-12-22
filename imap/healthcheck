@@ -1,0 +1,37 @@
+#!/bin/bash
+# Health check of the imap container (ticket E5-02). Healthy means: the user
+# file is readable, the authentication service answers a user lookup (a user
+# that does not exist is a successful lookup), and the server sends an IMAP
+# greeting on port 143.
+set -u
+
+users=/config/generated/dovecot/users
+if [ ! -r "$users" ]; then
+    echo "unhealthy: the user file is missing or unreadable"
+    exit 1
+fi
+
+# doveadm user: 0 found, 67 not found; anything else (75: temporary failure,
+# 124: no answer in 5 s; a stuck lookup is killed after one more second so
+# stuck lookups never pile up)
+# means the lookup did not work.
+timeout -k 1 5 doveadm -c /etc/dovecot/contingency/dovecot.conf user health-check@health.invalid >/dev/null 2>&1
+rc=$?
+if [ "$rc" -ne 0 ] && [ "$rc" -ne 67 ]; then
+    echo "unhealthy: the user lookup failed (exit $rc)"
+    exit 1
+fi
+
+if ! exec 3<>/dev/tcp/127.0.0.1/143; then
+    echo "unhealthy: port 143 refuses connections"
+    exit 1
+fi
+if ! IFS= read -r -t 5 line <&3; then
+    echo "unhealthy: no IMAP greeting within 5 seconds"
+    exit 1
+fi
+printf 'h LOGOUT\r\n' >&3
+case "$line" in
+    "* OK"*) echo "ok" ;;
+    *) echo "unhealthy: unexpected greeting: $line"; exit 1 ;;
+esac

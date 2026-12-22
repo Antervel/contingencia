@@ -8,8 +8,9 @@
 //     code, if a required value is missing or invalid;
 //   - logs go to standard output in a plain readable line format; no code may log
 //     a password, a hash, a key or a request body;
-//   - the only web route is the unauthenticated `GET /healthz`, which answers
-//     only with the word `ok` and a success status, no version, no details;
+//   - the unauthenticated `GET /healthz` answers only `ok` (or 503 while a
+//     generated file is missing or a state file is invalid, ticket E5-02),
+//     no version, no details;
 //   - the service shuts down cleanly on the stop signal Docker sends.
 
 mod apply;
@@ -210,8 +211,56 @@ async fn shutdown_on_signal() {
     }
 }
 
+/// The container health check (ticket E5-02): asks the health route of the
+/// running service, which answers `ok` only when the generated files exist
+/// and the state files are valid. Exit 0 healthy, 1 otherwise.
+fn healthcheck() -> i32 {
+    use std::io::{Read, Write};
+    let bind = env::var("CONTINGENCY_BIND").unwrap_or_else(|_| "0.0.0.0:8080".to_string());
+    let port = bind.rsplit(':').next().unwrap_or("8080").to_string();
+    let address = format!("127.0.0.1:{port}");
+    let timeout = Duration::from_secs(5);
+    let result = (|| -> std::io::Result<String> {
+        let addr = address
+            .parse()
+            .map_err(|_| std::io::Error::other("bad address"))?;
+        let mut stream = std::net::TcpStream::connect_timeout(&addr, timeout)?;
+        stream.set_read_timeout(Some(timeout))?;
+        stream.set_write_timeout(Some(timeout))?;
+        stream
+            .write_all(b"GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")?;
+        let mut response = String::new();
+        stream.read_to_string(&mut response)?;
+        Ok(response)
+    })();
+    match result {
+        Ok(r) if r.starts_with("HTTP/1.1 200") => {
+            println!("ok");
+            0
+        }
+        Ok(r) => {
+            println!(
+                "unhealthy: {}",
+                r.lines()
+                    .next()
+                    .unwrap_or("no answer from the health route")
+            );
+            1
+        }
+        Err(e) => {
+            println!("unhealthy: the admin service does not answer: {e}");
+            1
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
+    // `admin healthcheck`: the container health check (ticket E5-02).
+    if env::args().nth(1).as_deref() == Some("healthcheck") {
+        std::process::exit(healthcheck());
+    }
+
     let config = Config::from_env()?;
 
     // `admin set-admin-password`: set the administrator's password from
@@ -257,6 +306,27 @@ async fn main() -> Result<()> {
             Ok(false) => {}
             Err(e) => return Err(anyhow::anyhow!(e)),
         }
+    }
+
+    // The start from empty volumes (ticket E5-02): every generated file
+    // exists before the service listens, so the mail services, which wait
+    // for this service to be healthy, never start without configuration.
+    let hostname = env::var("CONTINGENCY_PUBLIC_HOSTNAME")
+        .unwrap_or_else(|_| "backup.example.invalid".to_string());
+    match apply::bootstrap::ensure_generated(
+        &PathBuf::from(&config.data_dir),
+        &PathBuf::from(&config.keys_dir),
+        &config.internal_domain,
+        &hostname,
+    ) {
+        Ok(written) if !written.is_empty() => {
+            info!(
+                files = written.len(),
+                "the missing generated files were written"
+            )
+        }
+        Ok(_) => {}
+        Err(e) => return Err(anyhow::anyhow!("cannot write the generated files: {e}")),
     }
 
     tokio::spawn(reconcile_at_start(config.clone()));

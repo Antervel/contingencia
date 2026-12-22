@@ -99,7 +99,7 @@ Not install-time settings, recorded here on purpose:
   creating an empty folder), port 25 the only mail port published (587 and 143
   stay inside the network), the webmail published for the terminator, its PHP
   limits file mounted (missing from the release before).
-- `compose.release-test.yaml`: the test overlay (fixture seed, fake `main`
+- `compose.test-overlay.yaml` (named `compose.release-test.yaml` until E5-02): the test overlay (fixture seed, fake `main`
   pinned to `axllent/mailpit:v1.21.8` instead of `latest`, test DNS and
   verifier, loopback test ports). `install/test.env`: the test values. The CI
   test gate and the scenario suite use both (`COMPOSE_FILE` may now list files
@@ -198,3 +198,199 @@ pass.
 - Last full run: 103 checks passed, 2 scenarios failed (02 and 05, the defect
   of section 9); after the fix both pass when run again.
 - Pending: one full run on the final images, in CI.
+
+## E5-02: Production Compose definition: order, health, restart, limits
+
+`compose.release.yaml` is the final production definition: health-based start
+order, health checks that run a real operation, restart policies, stop grace
+periods, memory, swap and process limits, log rotation, named volumes and the
+three published ports. The test parts live only in `compose.test-overlay.yaml`
+(renamed from `compose.release-test.yaml`). Scripts:
+`prototype/tests/e5-02/health-breaks.sh` (P2) and
+`prototype/tests/e5-02/restart-stop-limits.sh` (parts B and C);
+`install/tests/test-compose.sh` checks the rendered definition (CI job
+`installer-kit`).
+
+### 1. Defect found: a new installation started without configuration
+
+On empty volumes, `admin` wrote no generated file until the setup page or the
+first apply: `dkim` stopped (no configuration file), and `mta` and `imap` ran
+with missing tables while their port-only checks said **healthy**. Fix:
+before it listens, `admin` writes every missing generated file from the
+current state, or from the empty state (setup defaults, no domain, no user)
+when no state exists yet (`admin/src/apply/bootstrap.rs`). Existing files are
+never touched (that is the reconcile's job). The mail services wait for
+`admin` to be healthy, so `mta` never accepts mail before the configuration of
+the empty state is in place.
+
+### 2. Start-up order and health checks
+
+Order: `admin` → `imap` and `dkim` → `mta` (needs both) → `webmail` (needs
+`imap` and `mta`), each `depends_on: condition: service_healthy`.
+
+| Container | Check (a real operation) | Interval / timeout / retries | Start period (start interval) |
+|---|---|---|---|
+| admin | `admin healthcheck`: the health route answers `ok` only when every generated file exists and the state files are valid (else 503) | 15s / 6s / 3 | 20s (2s) |
+| imap | user file readable; `doveadm user` lookup answers (not found counts as an answer); IMAP greeting `* OK` | 30s / 10s / 3 | 30s (2s) |
+| dkim | every key of the loaded key table readable by the milter's user; a real milter negotiation (`SMFIC_OPTNEG`) on 8892 | 30s / 10s / 3 | 30s (2s) |
+| mta | every table present and read without error (`postmap -q`, error output empty); SMTP greeting `220` on 25 | 30s / 10s / 3 | 30s (2s) |
+| webmail | the login page is served with its form (`name="_user"`), not an error page | 30s / 10s / 3 | 30s (2s) |
+
+Measured start times (laptop, empty volumes,
+`docs/evidence/E5-02/empty-volume-start.txt`): `admin` healthy 2.1 s after its
+start, `imap` and `dkim` 2.2 s, `mta` 4.5 s, `webmail` 4.5 s; **all healthy
+18.7 s** after `docker compose up -d`. The start periods leave a margin of 4
+to 10 times for slower hosts; the start interval (2 s) makes the first healthy
+state quick without frequent checks later. Detection time of a failure: up to
+interval × retries + timeout, measured 42–99 s (the table below). The checks
+run inside the containers (the scripts are in the images), so a check needs
+nothing from the host.
+
+The admin health route is no longer logged at `info` when it answers `ok`
+(one line every 15 s was noise); an unhealthy answer still is. The mta check
+leaves one connect/disconnect pair in the mail log every 30 s (accepted, see
+section 7).
+
+### 3. P2: every break turns the check unhealthy (`docs/evidence/E5-02/health-breaks.md`)
+
+| Break | Container | To unhealthy | After repair |
+|---|---|---|---|
+| invalid state file (`mail.toml`) | admin | 42 s | healthy 15 s |
+| a generated file missing | admin | 47 s | healthy 13 s |
+| process frozen (SIGSTOP) | admin | 59 s | healthy 13 s |
+| user file missing | imap | 87 s | healthy 28 s |
+| authentication process frozen | imap | 95 s | healthy 25 s |
+| master process frozen (no greeting) | imap | 96 s | healthy 26 s |
+| a signing key missing | dkim | 67 s | healthy 31 s |
+| milter frozen | dkim | 87 s | healthy 31 s |
+| a table missing | mta | 83 s | healthy 31 s |
+| a malformed table line | mta | 99 s | healthy 30 s |
+| server frozen (no greeting) | mta | 84 s | healthy 30 s |
+| web server frozen | webmail | 97 s | healthy 30 s |
+| database unreadable (error page) | webmail | 97 s | healthy 29 s |
+
+Three results of the first run were investigated (fallback F2):
+- a missing key stayed healthy because the break script moved `*.private`
+  files; the keys are `*.key`. Script fixed; the check was right.
+- an unreadable table (`chmod 000`) stayed healthy, and that is correct:
+  Postfix reads its tables as root before dropping privileges, and mail kept
+  flowing. It showed that the mta check's exit-status test could not see table
+  errors (`postmap` exits 1 for both "not found" and "fatal"): the check now
+  fails on any error output, and the break became a malformed table line.
+- the imap times of the first run were wrong: with the authentication
+  process frozen, `timeout 5` stopped the stuck `doveadm` lookup politely and
+  it did not stop, so the script's own call of the check hung (and each Docker
+  check would have left a stuck lookup behind, against the process limit).
+  The check now kills it (`timeout -k 1 5`); the imap breaks were run again.
+
+"Fill the volume" is left to E5-06 (disk full). Blocking a port has the same
+effect as a frozen server here (no greeting), which is what the frozen breaks
+test.
+
+### 4. Dependents wait (`docs/evidence/E5-02/order-powerloss.txt`)
+
+- `admin` broken (invalid state file) at start: `imap`, `dkim`, `mta` and
+  `webmail` stay **created**, never started; `docker compose up` stops with
+  "dependency failed to start: container …-admin-1 is unhealthy". Repaired:
+  all healthy.
+- `dkim` broken (its key missing) at start: `admin` and `imap` healthy, `mta`
+  and `webmail` stay created. Repaired: all healthy.
+- No dependent crash-loops while it waits: it is simply not started.
+
+### 5. Restart and stop (`docs/evidence/E5-02/restart-stop.txt`)
+
+- Policy: `restart: unless-stopped` for all five. None of them does a data
+  operation that is unsafe to repeat after a crash: `admin` finishes or rolls
+  back an interrupted apply from its journal (E4-09), the others only read
+  configuration, and the queue and mailboxes are crash-safe on disk.
+- A crash (the main process killed from the host): each container is
+  restarted by Docker and healthy again in 2–5 s. Note: `docker kill` is a
+  **manual stop** for Docker and is never restarted; a crash has to be
+  simulated by killing the process outside Docker.
+- Crash loop (mta with an invalid size limit): Docker restarts it with a
+  growing delay (6 restarts in 10 s, 10 in 90 s). The status page now names
+  the loop: "The mta component is not healthy. It restarted 10 times: it may
+  be in a restart loop." (before, a restart count was shown only for a healthy
+  component). The check script of E5-07 reports the same count.
+- Stop times measured with `docker compose stop`: webmail 2.6 s, mta 1.5 s,
+  dkim 2.6 s, imap 1.3 s, admin 1.3 s, all exit code 0. Grace periods set with
+  a wide margin: admin 30 s (E4-09), mta 30 s, imap 20 s, dkim 10 s, webmail
+  10 s.
+- No queued mail lost: 3 messages queued with `main` down survived
+  `stop`/`start` and `down`/`up`, and were delivered when `main` came back.
+
+### 6. Reboot and power-off
+
+Laptop stand-in for a power-off: all five main processes killed at once. The
+stack was all healthy again **14 s** later by itself, the reconcile of `admin`
+ran ("reconcile at start"), the queued message survived and was delivered,
+and the mailbox copy was there.
+
+Pending: test host: a clean reboot and a VM power-off, with the cold start
+time. Note for that test: after a reboot Docker restarts the containers
+itself and does **not** apply `depends_on`. That is safe here because the
+configuration is already on the volume (the bootstrap only matters on a new
+installation) and the reconcile of `admin` waits until the mail services are
+healthy.
+
+Seen once, not reproduced: in the first kill test the webmail container
+stayed exited after its crash (restart count 0); the repeated test restarted
+it in 5 s. To repeat on the test host.
+
+### 7. Limits, logs, ports and volumes (`docs/evidence/E5-02/queue-limits-logs.txt`)
+
+- Provisional limits (to be finalised by E5-07): memory admin 256 MB, imap
+  512 MB, dkim 256 MB, mta 512 MB, webmail 512 MB; processes 128, 512, 128,
+  512, 256. `memswap_limit` equals the memory limit: without it a host with
+  swap lets a container use twice its limit (found on the laptop: a 400 MB
+  allocation in the 256 MB dkim container was not stopped).
+- Memory test: a process over the dkim limit was killed by the kernel
+  (`OOMKilled=true`); dkim stayed healthy and no other container restarted.
+  With a process using 700 MB inside the mta while mail arrived, all 5
+  messages were accepted and reached `main`; nothing was lost.
+- Logs: `json-file`, 10 MB × 5 files per container. A 120 MB flood through
+  the mail log left 46.8 MB on disk (5 files). History kept: about 290,000 mail
+  log lines per container, several weeks at normal traffic. This is the log
+  retention of the epic (a longer history needs the host's own log
+  collection, documented in E5-13).
+- Ports: exactly three published, each to its configured address: 25 (mail),
+  80 (webmail), 8080 (admin, default 127.0.0.1). No host network, no privileged
+  container, no build section, no prototype service or mount: checked on the
+  rendered definition by `install/tests/check_compose.py` (the test overlay is
+  refused by the same check).
+- Volumes: explicit names `<project>_config`, `_dkim-keys`, `_mail`, `_queue`,
+  `_webmail-db` (the names Compose used before, so an existing installation
+  keeps its data), each with its backup relevance in a comment. `down` keeps
+  them; the file warns never to use `down -v`.
+- Pinned images: the release images by the pinned tag (preflight refuses
+  `latest`, the check script refuses an unpinned tag), Roundcube by digest.
+  Pinning the release images by digest too is done when the release is cut
+  (E5-09).
+- Found for E5-03: the webmail database file is world-writable
+  (`rw-r--rw-`, owned by root) as the upstream image creates it.
+
+### 8. Acceptance status
+
+| Criterion | Status |
+|---|---|
+| P1: empty volumes → all healthy in order, no manual step | PASS (18.7 s, laptop) |
+| P1: back by itself after a reboot and a power-off | Power-off stand-in PASS (14 s); **pending: test host** for the real reboot and power-off |
+| P2: every break unhealthy, every repair healthy | PASS (13 breaks, 5 containers) |
+| Dependents wait (delayed and broken starts) | PASS |
+| A killed container restarts; a crash loop is a visible condition | PASS |
+| `stop` and `down` lose no queued mail | PASS |
+| A memory-limit hit loses no mail, others unaffected | PASS |
+| A log flood stays within the limit | PASS |
+| Exactly the three ports, at the configured addresses | PASS (rendered definition); the outside scan is E5-05 |
+| The scenario suite on the production definition + overlay | see section 9 |
+
+### 9. The scenario suite on the production definition
+
+Full run on `compose.release.yaml` + `compose.test-overlay.yaml` with the
+E5-02 images: **103 checks passed**; scenarios 02 and 05 failed. Cause: a race
+in the scenarios, not in the stack. They flushed the queue the instant `main`
+was started, before it listened; the failed attempt put the message on the
+retry timer, longer than the scenario waits. They (and 12 and 13) now wait for
+`main` to answer before the flush (`start_main_and_flush` in
+`prototype/tests/lib/mail.sh`); 02 and 05 then pass. The same race explains
+why they failed in the E5-01 full run after the soft-bounce fix.

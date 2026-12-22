@@ -7,8 +7,7 @@ reset_state
 $COMPOSE stop main >/dev/null 2>&1
 sleep 3
 send_msg sender@sender.test alice@client.test "E1-11 recovery" "hello recovery"
-$COMPOSE start main >/dev/null 2>&1
-$COMPOSE exec -T mta postqueue -f >/dev/null 2>&1
+start_main_and_flush
 if wait_for_sink 1 90; then
     pass "12 (E1-07): queued original delivered after main returned"
 else

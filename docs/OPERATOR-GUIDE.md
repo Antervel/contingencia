@@ -256,6 +256,12 @@ generated files need no backup.
 Restore onto a clean machine: create the volumes, copy the backups in, start
 the stack; the admin service reconciles at start.
 
+The volumes are named `<project>_config`, `<project>_dkim-keys`,
+`<project>_mail`, `<project>_queue` and `<project>_webmail-db`. `docker compose
+down` keeps them. **Never run `docker compose down -v`** (or `docker volume
+rm`/`prune` on them): it deletes the mailboxes, the queue, the keys and the
+state, with no confirmation.
+
 ## 13. Upgrading admin
 
 Set the new pinned image version (`CONTINGENCY_TAG` in the release stack), then

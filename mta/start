@@ -1,0 +1,13 @@
+#!/bin/sh
+# mta start (tickets E4-11, E5-03).
+#
+# In production the root file system is read-only and /etc/postfix is a
+# memory file system: it is filled from the image's copy at each start, then
+# the appliance settings are applied (apply-settings writes main.cf with
+# postconf; so does each settings change of the admin service, through
+# "apply-settings reload"). Without the memory file system (the prototype
+# stack) the copy simply rewrites the same files.
+set -eu
+cp -a /usr/local/share/contingency/postfix/. /etc/postfix/
+/usr/local/bin/apply-settings
+exec /usr/sbin/postfix start-fg

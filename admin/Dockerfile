@@ -21,8 +21,8 @@ RUN cargo build --release --locked
 
 FROM debian:trixie-slim
 
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates bash \
-    && rm -rf /var/lib/apt/lists/*
+# No package beyond the base (ticket E5-03): the service needs no TLS
+# certificates (it only talks to the Docker socket) and bash is in the base.
 
 COPY --from=build /src/target/release/admin /usr/local/bin/admin
 COPY admin/templates/ /usr/local/share/admin/templates/

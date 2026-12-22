@@ -1,0 +1,4 @@
+PASS: webmail: alice logged in (token received)
+PASS: webmail: compose opened
+PASS: webmail: the message sent from the webmail reached main
+PASS: webmail: the mailbox list loads

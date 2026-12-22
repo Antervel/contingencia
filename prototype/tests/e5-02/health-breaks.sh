@@ -50,12 +50,17 @@ wait_status() {
 }
 
 in_admin() { docker exec "$(cid admin)" sh -c "$1"; }
-in_c() { docker exec "$(cid "$1")" sh -c "$2"; }
+# --privileged (E5-03): root in a hardened container may not change files of
+# other users (no FOWNER); the exec gets every capability, the container not.
+in_c() { docker exec --privileged "$(cid "$1")" sh -c "$2"; }
 
 # Send signal $2 to the processes of container $1 whose command line starts
 # with $3 (no pkill: not every image has it; the shell doing it never matches).
 sig() {
-    docker exec "$(cid "$1")" sh -c 'for p in /proc/[0-9]*; do c=$(tr "\000" " " < "$p/cmdline" 2>/dev/null); case "$c" in "$2"*) kill -"$1" "${p#/proc/}" 2>/dev/null;; esac; done; true' sh "$2" "$3"
+    # --privileged: since E5-03 root in the container has no KILL, so it
+    # cannot signal processes of other users; the exec itself gets every
+    # capability (the container keeps its own).
+    docker exec --privileged "$(cid "$1")" sh -c 'for p in /proc/[0-9]*; do c=$(tr "\000" " " < "$p/cmdline" 2>/dev/null); case "$c" in "$2"*) kill -"$1" "${p#/proc/}" 2>/dev/null;; esac; done; true' sh "$2" "$3"
 }
 
 G=/data/config/generated
@@ -93,7 +98,7 @@ repair_cmd() {
         mta-malformed-table) in_admin "cp /tmp/transport.bak $G/postfix/transport" ;;
         mta-frozen) docker kill -s CONT "$(cid mta)" >/dev/null; sig mta CONT smtpd ;;
         webmail-frozen) sig webmail CONT apache2 ;;
-        webmail-db-unreadable) in_c webmail "chmod 646 /var/roundcube/db/sqlite.db" ;;
+        webmail-db-unreadable) in_c webmail "chmod 600 /var/roundcube/db/sqlite.db" ;;
     esac
 }
 

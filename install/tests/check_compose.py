@@ -11,7 +11,11 @@ input and fails (exit 1) on any of:
   - a dependency that does not wait for the healthy state;
   - an image that is not pinned (a version tag that is not `latest`, or a
     digest);
-  - a volume without an explicit name.
+  - a volume without an explicit name;
+  - (E5-03, docs/HARDENING.md) a service that does not drop all capabilities,
+    adds one outside its documented set, lacks no-new-privileges, disables a
+    security profile, has a writable root file system, or mounts the Docker
+    socket (only admin may).
 
 Usage: docker compose --env-file install/test.env -f compose.release.yaml \
            config --format json | python3 install/tests/check_compose.py
@@ -23,6 +27,14 @@ import sys
 EXPECTED_PORTS = {"mta": "25", "webmail": "80", "admin": "8080"}
 PROTOTYPE_SERVICES = {"main", "dns", "verify", "config-init", "terminator", "stack-test", "sink"}
 PINNED_TAG = re.compile(r"^(\d+\.\d+\.\d+([-.][0-9A-Za-z.-]+)?|[0-9a-f]{40}|e1-13-tmp-[0-9a-f]+)$")
+# The capabilities each service may add back (docs/HARDENING.md, section 2).
+ALLOWED_CAPS = {
+    "admin": set(),
+    "imap": {"CHOWN", "DAC_OVERRIDE", "SETGID", "SETUID", "SYS_CHROOT"},
+    "dkim": {"CHOWN", "DAC_READ_SEARCH", "SETGID", "SETUID"},
+    "mta": {"CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID", "SYS_CHROOT"},
+    "webmail": {"CHOWN", "SETGID", "SETUID"},
+}
 
 errors = []
 
@@ -76,8 +88,23 @@ def main():
             tag = image.rsplit(":", 1)[1] if ":" in image.rsplit("/", 1)[-1] else ""
             if not tag or tag == "latest" or not (PINNED_TAG.match(tag) or tag == "0.0.0-local"):
                 err(f"{name}: image {image!r} is not pinned")
+        caps = lambda key: {c.upper().removeprefix("CAP_") for c in svc.get(key) or []}
+        if caps("cap_drop") != {"ALL"}:
+            err(f"{name}: does not drop all capabilities")
+        extra = caps("cap_add") - ALLOWED_CAPS.get(name, set())
+        if extra:
+            err(f"{name}: adds capabilities outside its documented set: {sorted(extra)}")
+        secopt = svc.get("security_opt") or []
+        if not any(o.replace("=", ":") in ("no-new-privileges:true", "no-new-privileges") for o in secopt):
+            err(f"{name}: no-new-privileges is not set")
+        if any("unconfined" in o for o in secopt):
+            err(f"{name}: disables a security profile")
+        if not svc.get("read_only"):
+            err(f"{name}: the root file system is writable (read_only is not set)")
         for v in svc.get("volumes", []):
             src = str(v.get("source", ""))
+            if "docker.sock" in str(v.get("target", "")) + src and name != "admin":
+                err(f"{name}: mounts the Docker socket (only admin may)")
             if v.get("type") == "bind" and "/prototype/" in src.replace("\\", "/"):
                 err(f"{name}: mounts a prototype folder ({src})")
     ports = sorted((n, t) for n, t, _, _ in published)

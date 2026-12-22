@@ -1,7 +1,8 @@
 #!/bin/sh
 # Ticket E5-02: static check of the production definition, rendered with the
 # example settings (what an installation looks like). The test overlay must be
-# refused by the same check (it proves the check sees what it looks for).
+# refused by the same check (it proves the check sees what it looks for), and
+# so must each deliberate weakening of the hardening (E5-03).
 #   sh install/tests/test-compose.sh
 cd "$(dirname "$0")/../.." || exit 1
 PYTHON=${PYTHON:-python3}
@@ -24,4 +25,23 @@ if docker compose --env-file install/.env.example -f compose.release.yaml -f com
 else
     echo "PASS: the test overlay is refused"
 fi
+# Ticket E5-03: each hardening rule is enforced (one deliberate weakening per
+# case, applied to the rendered definition; the check must name it).
+break_case() {
+    out=$(docker compose --env-file install/.env.example -f compose.release.yaml config --format json \
+        | "$PYTHON" -c "import json,sys; c=json.load(sys.stdin); $2; json.dump(c,sys.stdout)" \
+        | "$PYTHON" install/tests/check_compose.py)
+    if echo "$out" | grep -q "$3"; then
+        echo "PASS: $1 is refused"
+    else
+        echo "FAIL: $1 passed the check"
+        fail=1
+    fi
+}
+echo "--- hardening breaks (each must be refused)"
+break_case "a writable root" "c['services']['dkim']['read_only']=False" "dkim: the root file system is writable"
+break_case "an extra capability" "c['services']['webmail']['cap_add'].append('NET_ADMIN')" "webmail: adds capabilities"
+break_case "keeping all capabilities" "c['services']['admin'].pop('cap_drop')" "admin: does not drop all"
+break_case "new privileges" "c['services']['imap']['security_opt']=[]" "imap: no-new-privileges"
+break_case "the socket in mta" "c['services']['mta']['volumes'].append({'type':'bind','source':'/var/run/docker.sock','target':'/var/run/docker.sock'})" "mta: mounts the Docker socket"
 exit $fail

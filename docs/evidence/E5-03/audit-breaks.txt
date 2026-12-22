@@ -1,0 +1,11 @@
+PASS: baseline: the audit passes on the running stack
+PASS: extra capability: FAIL webmail: capabilities are 'CHOWN NET_ADMIN SETGID SETUID', expected 'CHOWN SETGID SETUID'
+PASS: writable root: FAIL dkim: the root file system is writable
+PASS: extra mount: FAIL imap: mounts differ; unexpected: [/extra/README.md|bind|false ] missing: [ ]
+PASS: extra port: FAIL dkim: publishes 8892/tcp=127.0.0.1:18892 (it must publish none)
+PASS: socket in another container: FAIL mta: has the Docker socket (only admin may)
+PASS: privileged: FAIL dkim: runs privileged
+PASS: extra writable path: FAIL admin: writable memory paths are '/tmp /var/tmp', expected '/tmp'
+PASS: unpinned tag: FAIL admin: image 'ghcr.io/antervel/contingencia/admin:latest' is not pinned
+PASS: restored: the audit passes again
+failed cases: 0

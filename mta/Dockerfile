@@ -6,7 +6,6 @@ FROM debian:trixie-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         postfix \
-        dnsutils \
     && rm -rf /var/lib/apt/lists/*
 
 COPY prototype/config/postfix/main.cf /etc/postfix/main.cf
@@ -18,7 +17,8 @@ COPY prototype/config/postfix/recipient_access /etc/postfix/recipient_access
 # applied at start and before each reload by this fixed helper (Epic 4, E4-11).
 COPY mta/healthcheck /usr/local/bin/healthcheck
 COPY mta/apply-settings /usr/local/bin/apply-settings
-RUN chmod +x /usr/local/bin/apply-settings /usr/local/bin/healthcheck
+COPY mta/start /usr/local/bin/mta-start
+RUN chmod +x /usr/local/bin/apply-settings /usr/local/bin/healthcheck /usr/local/bin/mta-start
 
 # Container-ready Postfix startup (technical.md E1-04: Postfix runs in the
 # foreground as the container's main process; Postfix 3.3+ start-fg keeps
@@ -26,6 +26,11 @@ RUN chmod +x /usr/local/bin/apply-settings /usr/local/bin/healthcheck
 # (Postfix 3.4+ postlog unix-dgram service, already present in master.cf).
 RUN postconf -e "maillog_file = /dev/stdout"
 
+# The image's copy of the configuration folder, loaded into /etc/postfix at
+# each start (mta/start; ticket E5-03: read-only root file system).
+RUN mkdir -p /usr/local/share/contingency \
+    && cp -a /etc/postfix /usr/local/share/contingency/postfix
+
 EXPOSE 25
 
-CMD ["/bin/sh", "-c", "/usr/local/bin/apply-settings && exec /usr/sbin/postfix start-fg"]
+CMD ["/usr/local/bin/mta-start"]

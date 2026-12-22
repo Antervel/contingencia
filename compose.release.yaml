@@ -45,6 +45,12 @@ services:
   admin:
     image: ghcr.io/antervel/contingencia/admin:${CONTINGENCY_TAG:?CONTINGENCY_TAG is required (a pinned release version, see install/.env.example)}
     restart: unless-stopped
+    # Hardening (E5-03, docs/HARDENING.md): no capability, read-only root.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
     networks:
       - appliance
     environment:
@@ -94,6 +100,17 @@ services:
   imap:
     image: ghcr.io/antervel/contingencia/imap:${CONTINGENCY_TAG:?CONTINGENCY_TAG is required (a pinned release version, see install/.env.example)}
     restart: unless-stopped
+    # Hardening (E5-03, docs/HARDENING.md): Dovecot's master starts as root
+    # and keeps only these; each one was removed in turn and is needed
+    # (evidence: docs/evidence/E5-03/cap-minimum.txt).
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETUID, SYS_CHROOT]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /run/dovecot:size=8m,mode=0755
+      - /var/lib/dovecot:size=8m,mode=0750
+      - /tmp:size=16m,mode=1777
     depends_on:
       admin:
         condition: service_healthy
@@ -122,6 +139,16 @@ services:
   dkim:
     image: ghcr.io/antervel/contingencia/dkim:${CONTINGENCY_TAG:?CONTINGENCY_TAG is required (a pinned release version, see install/.env.example)}
     restart: unless-stopped
+    # Hardening (E5-03, docs/HARDENING.md): the entrypoint starts as root and
+    # the milter switches to its own user.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_READ_SEARCH, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /run:size=8m,mode=0755
+      - /var/spool/rsyslog:size=1m,mode=0700
+      - /tmp:size=16m,mode=1777
     depends_on:
       admin:
         condition: service_healthy
@@ -149,6 +176,16 @@ services:
   mta:
     image: ghcr.io/antervel/contingencia/mta:${CONTINGENCY_TAG:?CONTINGENCY_TAG is required (a pinned release version, see install/.env.example)}
     restart: unless-stopped
+    # Hardening (E5-03, docs/HARDENING.md): Postfix's master starts as root,
+    # the daemons run as postfix in a chroot.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID, SYS_CHROOT]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /etc/postfix:size=4m,mode=0755
+      - /var/lib/postfix:size=8m,mode=0700,uid=100,gid=101
+      - /tmp:size=16m,mode=1777
     depends_on:
       admin:
         condition: service_healthy
@@ -201,6 +238,17 @@ services:
   webmail:
     image: roundcube/roundcubemail@sha256:65a1481cbf7517c35c1eb8e3ff533839fcce05dfb0c88de27bc6b1d1d09b1894
     restart: unless-stopped
+    # Hardening (E5-03, docs/HARDENING.md): Apache starts as root, its workers
+    # run as www-data. Our own start script (webmail/start.sh) replaces the
+    # image's entrypoint, which rewrites the web root at every start.
+    entrypoint: ["/bin/sh", "/usr/local/share/contingency/webmail-start"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /run:size=8m,mode=0755
+      - /tmp:size=64m,mode=1777
     depends_on:
       imap:
         condition: service_healthy
@@ -211,7 +259,6 @@ services:
     ports:
       - "${CONTINGENCY_WEBMAIL_BIND:?CONTINGENCY_WEBMAIL_BIND is required (address:port for the web terminator, see install/.env.example)}:80"
     environment:
-      ROUNDCUBEMAIL_DB_TYPE: sqlite
       CONTINGENCY_TRUSTED_PROXY: ${CONTINGENCY_TRUSTED_PROXY:?CONTINGENCY_TRUSTED_PROXY is required (the web terminator address, see install/.env.example)}
       CONTINGENCY_MESSAGE_SIZE_LIMIT: ${CONTINGENCY_MESSAGE_SIZE_LIMIT:-10240000}
       CONTINGENCY_LANGUAGE: ${CONTINGENCY_LANGUAGE:-}
@@ -232,6 +279,9 @@ services:
     volumes:
       - webmail-db:/var/roundcube/db
       - ./webmail/config:/var/roundcube/config:ro
+      - ./webmail/config.inc.php:/usr/src/roundcubemail/config/config.inc.php:ro
+      - ./webmail/apache-site.conf:/etc/apache2/sites-enabled/000-default.conf:ro
+      - ./webmail/start.sh:/usr/local/share/contingency/webmail-start:ro
       - ./webmail/php-contingency.ini:/usr/local/etc/php/conf.d/zz-contingency.ini:ro
 
 # Explicit, stable names (the project name is fixed after install). A

@@ -1,0 +1,21 @@
+NEEDED     imap CHOWN: never healthy without it (Fatal: fchown() failed for /run/dovecot/login: Operation not permitted)
+NEEDED     imap DAC_OVERRIDE: never healthy without it (no message)
+NOT NEEDED imap KILL: healthy and working without it
+NEEDED     imap SETGID: never healthy without it (no message)
+NEEDED     imap SETUID: never healthy without it (no message)
+NEEDED     imap SYS_CHROOT: never healthy without it (no message)
+NEEDED     dkim CHOWN: never healthy without it (PermissionError: [Errno 1] Operation not permitted: '/run/dkimpy-milter/dkimpy-milter.pid')
+NEEDED     dkim DAC_READ_SEARCH: never healthy without it (2026-12-22T19:56:42.342764+00:00 5c296ff06573 dkimpy-milter[1]: PermissionError: [Errno 13] Permission denied: '/keys/client.test/client.test.key')
+NEEDED     dkim SETGID: never healthy without it (PermissionError: [Errno 1] Operation not permitted)
+NEEDED     dkim SETUID: never healthy without it (PermissionError: [Errno 1] Operation not permitted)
+NOT NEEDED mta CHOWN: healthy and working without it
+NOT NEEDED mta DAC_OVERRIDE: healthy and working without it
+NOT NEEDED mta FOWNER: healthy and working without it
+NOT NEEDED mta KILL: healthy and working without it
+NEEDED     mta SETGID: never healthy without it (postfix/postlog: fatal: Postfix integrity check failed!)
+NEEDED     mta SETUID: never healthy without it (postfix/postlog: fatal: Postfix integrity check failed!)
+NEEDED     mta SYS_CHROOT: never healthy without it (Dec 22 20:08:47 backup postfix/smtpd[243]: fatal: chroot(/var/spool/postfix): Operation not permitted)
+NEEDED     webmail CHOWN: never healthy without it (chgrp: changing group of '/run/roundcube/des_key': Operation not permitted)
+NOT NEEDED webmail KILL: healthy and working without it
+NEEDED     webmail SETGID: never healthy without it (setpriv: setresgid failed: Operation not permitted)
+NEEDED     webmail SETUID: never healthy without it (setpriv: setresuid failed: Operation not permitted)

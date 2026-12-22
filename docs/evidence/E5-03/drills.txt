@@ -1,0 +1,49 @@
+--- kill: each main process dies (SIGKILL from the host, as a crash; a
+    'docker kill' is a manual stop for Docker and is never restarted)
+PASS: kill admin: restarted by Docker (restarts 0 -> 1), healthy after 2s
+PASS: kill imap: restarted by Docker (restarts 0 -> 1), healthy after 2s
+PASS: kill dkim: restarted by Docker (restarts 0 -> 1), healthy after 2s
+PASS: kill mta: restarted by Docker (restarts 0 -> 1), healthy after 4s
+PASS: kill webmail: restarted by Docker (restarts 0 -> 1), healthy after 2s
+--- crashloop: a container that fails at once, forever
+restart count over time: 10s:7 20s:8 40s:9 60s:10 90s:10 (state now: restarting)
+PASS: crashloop: Docker keeps restarting mta with a growing delay (10 restarts in 90s)
+PASS: crashloop: the status page shows the repeated restarts
+PASS: crashloop: repaired, mta healthy again
+--- stop: measured stop times and exit codes
+stop webmail: 1784 ms, exit code 0
+PASS: stop webmail: clean exit (0) in 1784 ms
+stop mta: 894 ms, exit code 0
+PASS: stop mta: clean exit (0) in 894 ms
+stop dkim: 1164 ms, exit code 0
+PASS: stop dkim: clean exit (0) in 1164 ms
+stop imap: 707 ms, exit code 0
+PASS: stop imap: clean exit (0) in 707 ms
+stop admin: 753 ms, exit code 0
+PASS: stop admin: clean exit (0) in 753 ms
+PASS: stop: started again, all healthy
+--- queue: stop and down lose no queued mail
+PASS: queue: 3 messages queued while main is down
+PASS: queue: 3 messages still queued after stop/start
+PASS: queue: 3 messages still queued after down/up
+PASS: queue: the queue drained after main came back
+PASS: queue: main received the 3 messages
+--- memory: a process over the memory limit
+allocation exit code 137 (137 = killed), container OOMKilled=true
+PASS: memory: the process over the limit was killed
+PASS: memory: dkim healthy (1s)
+PASS: memory: no other container restarted ( admin:0 imap:0 mta:0 webmail:0)
+accepted by mta during the memory pressure: 5 of 5 (a refused one is retried by its sender)
+PASS: memory: every accepted message (5) reached main; none lost
+--- logs: a log flood stays within the limit (10 MB x 5 files)
+41264
+-rw-------  1 root root     7100 Dec 22 20:49 config.v2.json
+-rw-r-----  1 root root  2203161 Dec 22 20:51 f382585bf66707bfadab2ea53938b60d2895b8e40bdcc6ec913c97d11bcb049e-json.log
+-rw-r-----  1 root root 10000105 Dec 22 20:51 f382585bf66707bfadab2ea53938b60d2895b8e40bdcc6ec913c97d11bcb049e-json.log.1
+-rw-r-----  1 root root 10000037 Dec 22 20:51 f382585bf66707bfadab2ea53938b60d2895b8e40bdcc6ec913c97d11bcb049e-json.log.2
+-rw-r-----  1 root root 10000057 Dec 22 20:51 f382585bf66707bfadab2ea53938b60d2895b8e40bdcc6ec913c97d11bcb049e-json.log.3
+-rw-r-----  1 root root 10000078 Dec 22 20:51 f382585bf66707bfadab2ea53938b60d2895b8e40bdcc6ec913c97d11bcb049e-json.log.4
+-rw-------  1 root root     2395 Dec 22 20:49 hostconfig.json
+PASS: logs: the container's log folder holds 41264 KB after a 120 MB flood (limit 50 MB)
+history kept: 254408 lines readable with docker logs
+failures: 0

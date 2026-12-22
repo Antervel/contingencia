@@ -1,0 +1,5 @@
+admin: Critical=2 High=60 Medium=66 Low=11 Negligible=53 Unknown=0 packages=78 high-or-critical-with-fix=0
+mta: Critical=2 High=78 Medium=92 Low=11 Negligible=67 Unknown=2 packages=94 high-or-critical-with-fix=0
+imap: Critical=2 High=79 Medium=95 Low=11 Negligible=76 Unknown=2 packages=111 high-or-critical-with-fix=0
+dkim: Critical=6 High=88 Medium=137 Low=32 Negligible=75 Unknown=9 packages=115 high-or-critical-with-fix=0
+roundcubemail: Critical=38 High=311 Medium=455 Low=129 Negligible=856 Unknown=23 packages=333 high-or-critical-with-fix=61 (upstream image, unchanged; scanned with the cached-build run)

@@ -15,7 +15,9 @@ fi
 # 124: no answer in 5 s; a stuck lookup is killed after one more second so
 # stuck lookups never pile up)
 # means the lookup did not work.
-timeout -k 1 5 doveadm -c /etc/dovecot/contingency/dovecot.conf user health-check@health.invalid >/dev/null 2>&1
+# (In a group with its error output discarded: when the lookup is killed,
+# bash would otherwise print a "Killed" job message before ours.)
+{ timeout -k 1 5 doveadm -c /etc/dovecot/contingency/dovecot.conf user health-check@health.invalid >/dev/null 2>&1; } 2>/dev/null
 rc=$?
 if [ "$rc" -ne 0 ] && [ "$rc" -ne 67 ]; then
     echo "unhealthy: the user lookup failed (exit $rc)"

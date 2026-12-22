@@ -6,9 +6,6 @@ FROM debian:trixie-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         dkimpy-milter \
-        bash \
-        iproute2 \
-        procps \
         rsyslog \
         openssl \
     && rm -rf /var/lib/apt/lists/*

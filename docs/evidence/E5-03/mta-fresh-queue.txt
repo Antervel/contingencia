@@ -1,0 +1,8 @@
+WORKS  [CHOWN,DAC_OVERRIDE,FOWNER,KILL,SETGID,SETUID,SYS_CHROOT] on an empty queue, and after a restart
+FAILS  [DAC_OVERRIDE,FOWNER,KILL,SETGID,SETUID,SYS_CHROOT] on an empty queue: never healthy (postfix/postlog: fatal: Postfix integrity check failed!)
+FAILS  [CHOWN,FOWNER,KILL,SETGID,SETUID,SYS_CHROOT] on an empty queue: never healthy (postfix/postlog: fatal: Postfix integrity check failed!)
+WORKS  [CHOWN,DAC_OVERRIDE,KILL,SETGID,SETUID,SYS_CHROOT] on an empty queue, and after a restart
+WORKS  [CHOWN,DAC_OVERRIDE,FOWNER,SETGID,SETUID,SYS_CHROOT] on an empty queue, and after a restart
+restored: mta healthy
+drwxr-xr-x    2 100      root          4096 Dec 22 20:26 /q/active
+drwxr-xr-x    2 100      root          4096 Dec 22 20:26 /q/flush

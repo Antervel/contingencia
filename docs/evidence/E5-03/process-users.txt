@@ -1,0 +1,22 @@
+# Process users per container (docker top, numeric uid) with the user name inside the container. Idle production stack, final hardening. Ticket E5-03, step 4.
+== admin
+  1 x admin  uid 9999 (admin)
+== imap
+  1 x anvil  uid 0 (root)
+  1 x config  uid 0 (root)
+  1 x dovecot  uid 0 (root)
+  1 x log  uid 0 (root)
+  1 x auth  uid 100 (dovecot)
+  1 x stats  uid 100 (dovecot)
+== dkim
+  1 x rsyslogd  uid 0 (root)
+  1 x dkimpy-milter  uid 100 (dkimpy-milter)
+== mta
+  1 x master  uid 0 (root)
+  1 x pickup  uid 100 (postfix)
+  1 x postlogd  uid 100 (postfix)
+  1 x qmgr  uid 100 (postfix)
+  1 x smtpd  uid 100 (postfix)
+== webmail
+  1 x apache2  uid 0 (root)
+  5 x apache2  uid 33 (www-data)

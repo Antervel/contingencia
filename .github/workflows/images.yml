@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # Weekly fresh build (ticket E5-03): base image pulled again and no layer
+  # cache, so fixed Debian packages reach the images within a week even when
+  # nothing is pushed. It builds, tests and scans; it does not publish.
+  schedule:
+    - cron: "17 4 * * 1"
 
 concurrency:
   group: images-${{ github.ref }}
@@ -148,6 +153,8 @@ jobs:
             org.opencontainers.image.source=${{ github.repositoryUrl }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.created=${{ steps.created.outputs.ts }}
+          pull: true
+          no-cache: ${{ github.event_name == 'schedule' }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -256,6 +263,18 @@ jobs:
       - name: Run scenario suite
         run: sh prototype/tests/run-all.sh
 
+      # Ticket E5-03: the hardening audit on the production definition alone
+      # (the overlay's extra ports and services would rightly fail it), then
+      # its deliberate breaks, each of which must fail it.
+      - name: Hardening audit of the production definition
+        run: |
+          set -eu
+          docker compose down --remove-orphans
+          docker compose -f compose.release.yaml up -d --wait
+          sh install/audit-hardening.sh --project "$COMPOSE_PROJECT_NAME" --env install/test.env
+          COMPOSE="docker compose -f compose.release.yaml" PROJECT="$COMPOSE_PROJECT_NAME" \
+            sh install/tests/test-audit.sh
+
       - name: Collect diagnostics on failure
         if: failure()
         run: |
@@ -287,6 +306,56 @@ jobs:
       - name: Stop the stack
         if: always()
         run: docker compose down -v --remove-orphans || true
+
+  # Bill of materials and vulnerability scan (ticket E5-03, step 12): one SPDX
+  # file and one findings list per image, kept as a pipeline artifact.
+  # REPORT-ONLY: the release-blocking threshold is the owner's decision. To
+  # make it blocking, set the repository variable SCAN_BLOCKING to "high" or
+  # "critical" (fails on such a finding that has a fix available).
+  scan:
+    name: scan
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SCAN_BLOCKING: ${{ vars.SCAN_BLOCKING }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772 # v3.4.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute lowercase image repository
+        id: repo
+        run: echo "name=${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Bill of materials and scan of the release images
+        run: |
+          set -eu
+          images=""
+          for image in mta imap dkim admin; do
+            ref="ghcr.io/${{ steps.repo.outputs.name }}/${image}:e1-13-tmp-${{ github.sha }}"
+            docker pull -q "$ref"
+            images="$images $ref"
+          done
+          webmail=$(sed -n 's/^ *image: *\(roundcube[^ ]*\).*/\1/p' compose.release.yaml)
+          docker pull -q "$webmail"
+          # shellcheck disable=SC2086
+          sh release/sbom-scan.sh /tmp/sbom $images "$webmail"
+          cat /tmp/sbom/summary.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the bills of materials and the findings
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sbom-and-scan
+          path: /tmp/sbom
+          if-no-files-found: ignore
 
   # Publish stage: only for pushes to main and manual runs, and only if build and test passed.
   publish:

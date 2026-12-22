@@ -394,3 +394,172 @@ retry timer, longer than the scenario waits. They (and 12 and 13) now wait for
 `main` to answer before the flush (`start_main_and_flush` in
 `prototype/tests/lib/mail.sh`); 02 and 05 then pass. The same race explains
 why they failed in the E5-01 full run after the soft-bounce fix.
+
+## E5-03: Container hardening and the audit script
+
+All five containers drop every capability and add back only what an operation
+measurably needs, forbid new privileges, and run with a read-only root and
+sized memory file systems for the writable paths. The rules, the reason for
+each capability and path, and the exceptions are in `docs/HARDENING.md`; the
+audit `install/audit-hardening.sh` checks the running stack against them.
+Evidence: `docs/evidence/E5-03/`.
+
+### 1. Capabilities: each one removed in turn (`cap-minimum.txt`, `mta-fresh-queue.txt`)
+
+`prototype/tests/e5-03/cap-minimum.sh` starts each container without one
+capability of its set and runs a short functional check (health, mail flow,
+IMAP login and delivery, helpers, reload, clean stop; the webmail smoke test).
+
+| Container | Kept | Removed after the test |
+|---|---|---|
+| admin | none | — (runs as 9999, no capability ever needed) |
+| imap | CHOWN DAC_OVERRIDE SETGID SETUID SYS_CHROOT | KILL |
+| dkim | CHOWN DAC_READ_SEARCH SETGID SETUID | — |
+| mta | CHOWN DAC_OVERRIDE FOWNER SETGID SETUID SYS_CHROOT | KILL |
+| webmail | CHOWN SETGID SETUID | KILL |
+
+- **A test on an existing volume is not enough.** The first run reported
+  CHOWN, DAC_OVERRIDE and FOWNER as unneeded in `mta`. On a **new** queue
+  volume, Postfix's start check fails without CHOWN or DAC_OVERRIDE. With a
+  **missing queue folder** (partial restore), it re-creates the folder but,
+  without FOWNER, leaves it mode 0755 instead of 0700. All three stay, with
+  these reasons.
+- **KILL**: without it, root really cannot signal the children of other users
+  (`kill -0`: "Operation not permitted"). But no operation fails: start, mail,
+  Dovecot reload, Apache graceful restart, idle connections, stop (exit 0 in
+  3 s). These servers steer their children through pipes. Removed from all
+  three, with what to watch for (`docs/HARDENING.md`, section 3).
+- `dkim` gains DAC_READ_SEARCH (not in Docker's default set) and loses the
+  broader DAC_OVERRIDE: the milter reads its keys as root before switching
+  user, and drops its groups when it does.
+- In total, 14 − 0, 14 − 5, 14 − 3 (+1), 14 − 6 and 14 − 3 of Docker's default
+  capabilities remain removed (admin, imap, dkim, mta, webmail).
+
+### 2. Read-only root, no new privileges, users, limits, mounts
+
+- No container needs new privileges; none needs a writable root. The writable
+  paths are memory file systems with a size (table in `docs/HARDENING.md`).
+- **mta**: `/etc/postfix` is a memory file system, filled at every start from
+  the image's copy (`mta/start`), then the appliance settings are applied.
+  A change made by hand inside the container is therefore lost at the next
+  restart (intended). Scenario 07 changed the restrictions with `postconf -e`
+  and then restarted the container, which now undid its own change; it now
+  reloads instead.
+- **webmail**: the image's entrypoint copies and rewrites Roundcube at every
+  start, which a read-only root forbids. It is replaced by `webmail/start.sh`,
+  `webmail/config.inc.php` and `webmail/apache-site.conf`: Apache serves the
+  image's read-only copy, the session key is per start (in memory), and the
+  web installer is refused (403). The unused `ROUNDCUBEMAIL_DB_TYPE` variable
+  is removed.
+  **Input for E5-09:** the release bundle must carry `webmail/` (the three
+  new files, `config/` and `php-contingency.ini`) next to the compose file.
+- **Users** (`process-users.txt`): every process that serves a network
+  request runs as a normal user (`smtpd` as postfix, `imap-login`/`auth` as
+  Dovecot's users, the milter as dkimpy-milter, Apache workers as www-data,
+  admin as 9999). The masters start as root: the documented exception.
+- **Open files**: the runtime default (1,048,576) is far above what the
+  servers use; no limit set. Process limits: E5-02's values kept.
+- **Mounts**: the exact list per container is in the audit. Config volume
+  read-only except in admin; keys volume only in dkim (read-only) and admin;
+  socket only in admin; host files only the certificate, key and secrets
+  (read-only) and the webmail configuration files (read-only).
+- **Environment** (`container-env-names.txt`, names only): no secret; each
+  container has only its own variables.
+
+### 3. Defect found: the hardened webmail looped on its second start
+
+The first start (empty volume) was fine. On every later start, the start script
+changed the mode of the database file that it had given to `www-data`; root
+without FOWNER may not, so the container restarted forever. Every hardened run
+before had started from empty volumes. Fix: the mode is set as the file's owner.
+Checked: restart, stop/start of the whole stack, and an upgrade from the old
+root-owned, world-writable database file (it becomes `www-data`, 0600).
+Lesson for the remaining tickets: a hardened container is tested on its
+**second** start, not only on its first.
+
+### 4. Images (`docs/HARDENING.md`, section 6)
+
+| Image | Before | After | Removed |
+|---|---|---|---|
+| admin | 146 MB | 130 MB | `ca-certificates`, explicit `bash` |
+| dkim | 205 MB | 181 MB | `iproute2`, `procps`, explicit `bash` |
+| mta | 199 MB | 184 MB | `dnsutils` |
+| imap | 215 MB | 205 MB | nothing (fresh base only) |
+
+The shell, core tools and package manager are kept: the operator guide's
+emergency chapter runs commands inside the containers.
+
+### 5. Bill of materials and scan (`sbom/summary.txt`)
+
+`release/sbom-scan.sh` (pinned Syft 1.58.0 and Grype 0.124.0): an SPDX file,
+all findings and the findings with a fix, per image. CI job `scan` runs it on
+every build and keeps the files as the `sbom-and-scan` artifact (E5-09 attaches
+them to the release). Report-only; the repository variable `SCAN_BLOCKING`
+(`high` or `critical`) makes it fail on such a finding that has a fix.
+
+| Image | Critical | High | High or critical with a fix |
+|---|---|---|---|
+| admin | 2 | 60 | 0 |
+| mta | 2 | 78 | 0 |
+| imap | 2 | 79 | 0 |
+| dkim | 6 | 88 | 0 |
+| webmail (upstream 1.7.7-apache) | 38 | 311 | 61 |
+
+- **Our images: no fixable finding after a fresh build.** Built from the
+  layer cache, they had 6 to 24 each (openssl, glibc, shadow): the cache had
+  frozen the packages of the day the layer was first built. CI now pulls the
+  base on every build and, weekly, builds without the cache (schedule job).
+  The remaining findings have no fix in Debian ("won't fix" or not yet fixed).
+- **Accepted for now**: the webmail image's 61 (openssl, apache2, glibc in
+  the upstream base). Proposal for the owner: move the digest pin to the
+  newest upstream image of the series at each release (E5-09), and rescan.
+- **Owner decisions (open)**: whether a finding blocks a release (switch
+  implemented, default report-only); the maximum age of a release's base image
+  (proposal: 30 days, met by the weekly fresh build).
+
+### 6. The audit (`audit.txt`, `audit-breaks.txt`)
+
+`install/audit-hardening.sh`: 86 checks on the production definition, all
+PASS. Read-only (`docker inspect` and `docker ps`), no value printed.
+`install/tests/test-audit.sh` breaks one rule at a time (extra capability,
+writable root, extra mount, extra port, socket in mta, privileged, extra
+writable path, unpinned tag): each fails with the container and the rule,
+and the audit passes again after each repair (10 of 10). The static check
+`install/tests/check_compose.py` refuses the same weakenings in the rendered
+definition before anything runs (5 break cases in `test-compose.sh`). CI runs
+the audit and its breaks on the production definition alone after the suite.
+
+### 7. Acceptance status
+
+| Criterion | Status |
+|---|---|
+| P3: minimal capabilities, no new privileges, read-only root, limits, mounts; whole suite passes | **PASS** (section 8) |
+| Every capability, writable path and exception has a written reason | PASS (`docs/HARDENING.md`) |
+| The audit passes, and fails for each deliberate break | PASS (86 checks; 8 breaks) |
+| Image contents reduced, sizes and removals recorded | PASS |
+| A bill of materials per image, stored with the release | PASS (CI artifact; release attachment in E5-09) |
+| Scan results and accepted findings recorded; switch report-only | PASS (section 5); blocking threshold is the owner's decision |
+| No container privileged, on the host network or with devices | PASS (audit) |
+| Drills with the hardening applied | E5-02 drills and health breaks PASS (section 8); E5-12 on the test host: **pending: test host** |
+
+### 8. The suite, the drills and the health checks with the final hardening
+
+- **Scenario suite** (`suite.txt`), production definition + test overlay,
+  final capability sets: **107 checks passed, all scenarios passed** (P3).
+  Webmail smoke test: 4 of 4.
+- **E5-02 drills** (`drills.txt`): kill and restart of every container, crash
+  loop shown on the status page, clean stop of each (0.7 to 1.8 s, exit 0),
+  queue kept across stop/start and down/up, memory-limit hit without loss,
+  log flood within the limit: 24 of 24.
+- **E5-02 health breaks** (`health-breaks.md`, `health-breaks-rerun.md`): 13
+  of 13 detected. On the first run, four breaks (frozen Dovecot auth, frozen
+  smtpd, frozen Apache, unreadable webmail database) seemed to be missed. The
+  checks were right: the **test** signalled and changed files as root inside
+  the container, which the hardening now forbids (no KILL, no FOWNER), so
+  the breaks never happened. The test now uses `docker exec --privileged` for
+  those commands, and its database repair restores 0600 (it restored the old
+  world-writable 0646). The imap check's message for a killed lookup is clean
+  again (bash printed a "Killed" job line before it).
+- Not covered on the laptop: certificate renewal (E5-04), backup and restore
+  (E5-06) and the drills on a production-like host (E5-12). Each must run with
+  this hardening.

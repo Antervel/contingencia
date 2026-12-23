@@ -11,14 +11,20 @@ myorigin = client.test
 inet_interfaces = all
 inet_protocols = ipv4
 
-# No local mail delivery beyond this host name.
-mydestination = backup.client.test
+# No local delivery at all (ticket E5-04): the container has no local
+# mailboxes, so mail accepted for the host name (postmaster@, root@) could
+# only wait in the queue for the whole queue lifetime. Such addresses are now
+# refused like any other non-client domain. Notices to "postmaster" get the
+# client domain of myorigin and go to main.
+mydestination =
+alias_maps =
 
 # Relay domains and transport: relay client domains to the fake sink.
 relay_domains = texthash:/config/generated/postfix/relay_domains
 transport_maps = texthash:/config/generated/postfix/transport
 
-# Internal mailbox domain L (copies.invalid), delivered over LMTP to imap.
+# Internal mailbox domain L, delivered over LMTP to imap. Set at each start
+# from CONTINGENCY_INTERNAL_DOMAIN by mta/start (copies.invalid by default).
 virtual_mailbox_domains = copies.invalid
 virtual_mailbox_maps = texthash:/config/generated/postfix/virtual_mailboxes
 virtual_transport = lmtp:inet:imap:24
@@ -34,8 +40,36 @@ relay_recipient_maps = texthash:/config/generated/postfix/relay_recipients
 maximal_queue_lifetime = 100d
 bounce_queue_lifetime = 100d
 
-# No TLS in the prototype; submission and spam/virus/DKIM come later.
+# TLS (ticket E5-04, docs/MAIL-TLS.md). Server side: offered to every client,
+# never required (opportunistic: many senders cannot do TLS). The certificate
+# file and the security level are set at each start by mta/start: "may" when
+# /etc/contingency/tls/mail.pem exists (production requires it), "none" in the
+# prototype stack that mounts no certificate.
 smtpd_tls_security_level = none
+# TLS 1.2 and 1.3 only: TLS 1.0 and 1.1 are deprecated (RFC 8996) and the
+# OpenSSL 3.5 of the image refuses them at its default security level anyway.
+# A sender limited to them falls back to plain SMTP and its mail is accepted
+# (measured, docs/evidence/E5-04/compatibility.md).
+smtpd_tls_protocols = >=TLSv1.2
+smtpd_tls_mandatory_protocols = >=TLSv1.2
+# The cipher list of the pinned version ("medium": no export, no NULL, no
+# anonymous ones for a client that verifies) is kept; reviewed in MAIL-TLS.md.
+smtpd_tls_ciphers = medium
+# Sessions are resumed with stateless tickets (one hour); no cache file.
+smtpd_tls_session_cache_timeout = 3600s
+# One log line per TLS connection with its protocol and cipher.
+smtpd_tls_loglevel = 1
+
+# Client side (mail this server sends: originals to main, webmail mail to the
+# world): TLS when the other side offers it. The relay transport to main gets
+# its own level from CONTINGENCY_MAIN_TLS (may, encrypt or verify; mta/start).
+# The authorities: the system bundle plus the optional main-ca.pem of the
+# installer, joined by mta/start into one file (read before the chroot).
+smtp_tls_security_level = may
+smtp_tls_protocols = >=TLSv1.2
+smtp_tls_mandatory_protocols = >=TLSv1.2
+smtp_tls_CAfile = /etc/postfix/tls-ca.pem
+smtp_tls_loglevel = 1
 
 # Trusted networks: the loopback only. Postfix's default trusts the container's
 # whole network, which includes the Docker gateway that published ports arrive
@@ -46,6 +80,14 @@ mynetworks = 127.0.0.0/8
 # Unauthenticated clients may relay only to the relay domains; anything else is
 # deferred (authenticated submission is set up in E1-08).
 smtpd_relay_restrictions = permit_mynetworks, permit_sasl_authenticated, defer_unauth_destination
+
+# The internal domain L is never a recipient from outside (ticket E1-12; until
+# E5-04 this was applied by scenario 07 only, not by the shipped settings).
+# Copies are added by the cleanup daemon after these checks, so they still
+# reach the copy mailboxes. mta/start writes the table for the configured L,
+# with address literals (a literal of this host counts as local, and there is
+# no local delivery); the submission service checks it too (master.cf).
+smtpd_recipient_restrictions = check_recipient_access regexp:/etc/postfix/recipient_refused
 
 maillog_file = /dev/stdout
 
@@ -67,3 +109,28 @@ anvil_rate_time_unit = 1s
 # E3-10 (W8, hypothesis W8): product message size limit - 10 MB final message
 # size (Postfix default is 10240000 bytes; set explicitly for the appliance).
 message_size_limit = 10240000
+
+# Port 25 protections (ticket E5-04): conservative on purpose. A backup mail
+# server exists to accept what main would accept; each choice and the risk of
+# losing real mail are recorded in docs/MAIL-TLS.md, section "Protections".
+# No greylisting, no content or reputation checks (PRD).
+smtpd_helo_required = yes
+# An invalid greeting name is NOT rejected: too many real servers send one.
+disable_vrfy_command = yes
+smtpd_banner = $myhostname ESMTP
+# A sender domain that does not exist in DNS is refused (550); a temporary DNS
+# failure is deferred (450, unknown_address_tempfail_action). The client
+# domains are exempt: they exist by definition (their MX is this server).
+smtpd_sender_restrictions = check_sender_access texthash:/config/generated/postfix/relay_domains, reject_unknown_sender_domain
+unknown_address_reject_code = 550
+# Limits that stop only abuse (anvil_rate_time_unit is 1 second, above). The
+# connection rate: 10 per second refused a client that only made quick
+# sessions one after another (measured in the E5-04 matrix); 60 per second
+# stops floods only.
+smtpd_recipient_limit = 1000
+smtpd_client_connection_count_limit = 50
+smtpd_client_connection_rate_limit = 60
+# SMTP smuggling (CVE-2023-51764): normalize bare newlines, refuse pipelining
+# before the greeting (the defaults of 3.9 and later, set explicitly).
+smtpd_forbid_bare_newline = normalize
+smtpd_forbid_unauth_pipelining = yes

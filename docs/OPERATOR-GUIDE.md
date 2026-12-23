@@ -49,7 +49,7 @@ The setup form:
 | Address of the main mail server | The host name of `main`. A wrong address cannot be detected: queued mail would stay in the queue. |
 | DKIM selector | Default `backup`. It **must differ** from the selector `main` uses: look at the `DKIM-Signature` header of a message `main` sent, the value after `s=`. It is fixed once the first domain exists. |
 | Queue lifetime in days | Default 100: how long mail waits for `main` before it is returned to the sender. |
-| Recipient policy | **Accept mail for any address in a client domain** (recommended: no mail is lost for addresses not listed here) or **Accept mail only for listed mailboxes and catch-all domains**. |
+| Recipient policy | **Accept mail for any address in a client domain** (recommended: no mail is lost for addresses not listed here) or **Accept mail only for listed mailboxes and catch-all domains**. With "any address", mail for an address that `main` does not know is accepted, kept in the queue while `main` refuses it, and returned to its envelope sender when the queue lifetime ends; that sender may be forged (backscatter). "Listed only" refuses such mail during delivery instead, so nothing is returned. |
 | Sending rate limit | Default 1 message per second, shared by all webmail users. |
 | Internal domain | Shown read-only: set at install time. |
 

@@ -1,0 +1,10 @@
+# Test only (ticket E5-04, main-tls.sh): the fake main offers STARTTLS with a
+# certificate from the E5-04 test authority. MAIN_CERT picks the certificate
+# (main: valid; main-expired: expired).
+services:
+  main:
+    environment:
+      MP_SMTP_TLS_CERT: /tls/${MAIN_CERT:-main}.pem
+      MP_SMTP_TLS_KEY: /tls/${MAIN_CERT:-main}.key
+    volumes:
+      - ./prototype/tests/output/e5-04/certs:/tls:ro

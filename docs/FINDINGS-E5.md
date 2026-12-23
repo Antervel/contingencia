@@ -563,3 +563,219 @@ the audit and its breaks on the production definition alone after the suite.
 - Not covered on the laptop: certificate renewal (E5-04), backup and restore
   (E5-06) and the drills on a production-like host (E5-12). Each must run with
   this hardening.
+
+## E5-04: Mail TLS and port 25 hardening
+
+Port 25 now offers TLS with the installer's certificate. The appliance uses TLS
+towards `main` and the world when offered, and towards `main` it can require
+TLS with verification. A hook replaces the certificate under traffic without
+losing mail. Port 25 has a short, conservative set of protections, each weighed
+against losing real mail. Settings and reasons: `docs/MAIL-TLS.md`. Evidence:
+`docs/evidence/E5-04/`.
+
+### 1. Defects found
+
+- **The internal domain was injectable from the internet (security).** The
+  E1-12 fix (refuse `…@copies.invalid` as a recipient on port 25) was
+  applied by scenario 07 itself during the test and removed afterwards. The
+  shipped `main.cf` never had it. Anyone could deliver into a mailbox's copy
+  folder. Now `smtpd_recipient_restrictions` refuses the internal domain
+  (and its subdomains) on port 25 and on submission. Scenario 07 now tests
+  the shipped settings instead of applying them.
+- **The mta ignored `CONTINGENCY_INTERNAL_DOMAIN`.** `virtual_mailbox_domains`
+  was fixed at `copies.invalid` in the image. With any other value, the
+  admin service renders copy addresses the mta does not deliver: copies
+  would wait in the queue, and the protection above would not apply. The
+  variable is now passed to the mta. `mta/start` sets the delivery domain
+  and writes the refusal table from it.
+- **Mail for the host name sat in the queue for 100 days.** With
+  `mydestination = backup.client.test`, mail for `postmaster@` or `root@`
+  the host name was accepted. The container has no local mailboxes, so the
+  mail waited for the whole queue lifetime (`alias database unavailable`,
+  measured). That made it an easy way to fill the queue.
+  `mydestination` is now empty and such mail is refused like any non-client
+  domain. **Address literals** (`root@[127.0.0.1]`) are refused by the same
+  table: Postfix counts a literal of its own address as local whatever
+  `mydestination` says (found by the matrix's open relay section).
+- **The E5-01 single-file certificate mounts could not be renewed.** A
+  Docker mount of one file keeps showing the old file after a renewal tool
+  replaces it by rename. The TLS material is now a mounted folder
+  (`CONTINGENCY_TLS_DIR`). The key and its chain are one file (`mail.pem`),
+  replaced by one rename.
+
+### 2. TLS (`matrix.md`, sections 1-2; `main-tls.md`)
+
+- Server: offered to every client, never required. TLS 1.3 and 1.2
+  negotiated; 1.1 and 1.0 refused (OpenSSL 3.5 refuses them at its default
+  security level anyway). A TLS 1.0/1.1-only client fails the handshake.
+  When it retries without TLS, as MTAs do, the mail is accepted. One log
+  line per TLS connection: `Anonymous TLS connection established from …:
+  TLSv1.3 with cipher TLS_AES_256_GCM_SHA384 …`.
+- Client: `may` towards the world. Towards `main`, `CONTINGENCY_MAIN_TLS`:
+  - `may`: `Untrusted TLS connection established to main…`.
+  - `verify` with `main-ca.pem`: `Verified TLS connection established to
+    main…`.
+  - `encrypt` against a `main` without TLS: deferred, `TLS is required, but
+    was not offered`.
+  - `verify` against an expired certificate at `main`: deferred, `Server
+    certificate not verified`.
+
+  In both failure cases the message waits in the queue with its reason.
+  After `main` is fixed, it is delivered and the queue empties.
+- The mta image gains `ca-certificates` (with `openssl`, 184 → 198 MB) for
+  verifying a `main` with a public certificate.
+
+### 3. Renewal under traffic (`renewal.md`)
+
+The certificate was replaced with `install/tls/reload-hook.sh`, during
+continuous TLS traffic (30 messages over 12 s, one every half second) and with
+a session held open across the reload:
+
+- No message refused or failed; 31 of 31 (traffic plus the open session)
+  delivered to `main`.
+- The open session completed after the reload: a reload, not a restart.
+- The served certificate changed. The hook checks this itself, by
+  fingerprint, from port 25.
+- Wrong key, expired, and wrong name were each refused by the hook (exit 1),
+  and the old certificate stayed served.
+
+### 4. Expiry (`renewal.md`, "Expiry")
+
+- A short-lived certificate (4 minutes): `install/tls/check-cert.sh` gave
+  WARNING before expiry (threshold 21 days) and CRITICAL after it, for both
+  the installed and the served certificate.
+- After expiry, opportunistic senders still deliver over TLS. A sender that
+  verifies refuses it (`certificate has expired`). The hook refuses to
+  reinstall the expired file.
+- The E5-07 check script will run `check-cert.sh`.
+- **Requested change (E4-14, status page):** a condition "the mail
+  certificate expires within 21 days / has expired". The admin service
+  cannot see the certificate today (only `mta` mounts the TLS folder). The
+  change needs either the certificate alone mounted into `admin`, or a read
+  through `docker exec` into `mta`. Not implemented; for the owner to accept
+  or refuse.
+
+### 5. Protections, matrix and open relay (`matrix.md`, `flood.md`)
+
+- The compatibility matrix has 16 legitimate cases, **all accepted**:
+  - TLS 1.3; TLS 1.2; plain text; no SNI; the plain retry of a TLS 1.0/1.1
+    client.
+  - Greetings with an IP literal, with an invalid name, and plain `HELO`.
+  - A sender with a plus sign; a quoted local part; an empty sender.
+  - 8-bit content; about 9.5 MB; 100 recipients; a sender domain with live
+    DNS.
+- Protections: the banner is the host name only. `MAIL` without a greeting
+  gets 503. `VRFY` 502, `EXPN` 500. A non-existent sender domain gets 550,
+  while a temporary DNS failure is deferred (by configuration;
+  `unknown_address_tempfail_action = defer_if_permit`). Size: a declared
+  20 MB is refused at `MAIL` (552), an undeclared 10.8 MB after the data
+  (552). The 1001st recipient gets `452 4.5.3`.
+- **Measured and changed:** a connection rate limit of 10 per second refused
+  the matrix itself (11 quick sessions in one second from one client). It
+  is now 60 per second.
+  - A burst of 300 connections: 126 greeted, 174 refused with 421.
+  - 55 held connections: 50 held, the rest refused.
+  - Normal mail was accepted 2 seconds later in both cases.
+- Open relay, from outside: these 11 attempts are all refused:
+  - an outside domain, also with a forged client sender or an empty sender;
+  - the percent hack, a bang path, a source route;
+  - the internal domain and its catch-all;
+  - the host name, twice;
+  - an address literal.
+
+  Mail to a client domain is accepted, by design. Other destinations get 454
+  (temporary), kept from E1.
+- **A sender domain with a null MX** (RFC 7505, "accepts no mail") is
+  refused (`5.7.27`). Example: `example.com` now publishes one. Such a
+  sender can receive no reply or bounce, so this is consistent with the
+  decision; recorded.
+- Test fixture: the suite's outside sender domain `sender.test` must now
+  exist in DNS. The test overlay gives it to Docker's resolver through a
+  network alias on an always-running container (`sender-domain`). An alias
+  on `main` failed: it disappears in the "main down" scenarios.
+
+### 6. SMTP smuggling (`matrix.md`, section 5)
+
+Postfix 3.10.13 has the fixes for CVE-2023-51764. `smtpd_forbid_bare_newline
+= normalize` and `smtpd_forbid_unauth_pipelining = yes` are the defaults,
+and `main.cf` also sets them explicitly. All six published sequences were
+sent, each followed by a smuggled transaction. No smuggled message reached
+`main`; the carrier messages did. The count was checked to be real: the
+same search finds the carriers.
+
+### 7. Backscatter
+
+`docs/OPERATOR-GUIDE.md` now explains the recipient policy's effect: with "any
+address", mail that `main` refuses waits (`soft_bounce`) and is returned to a
+possibly forged envelope sender at the end of the queue lifetime. "Listed
+only" refuses it during delivery instead. The PRD (section 10, risk 4) already
+describes it.
+
+### 8. Settings changed
+
+| Setting | Change |
+|---|---|
+| `CONTINGENCY_TLS_DIR` | **New, required**: the appliance's TLS folder (`mail.pem`, optional `main-ca.pem`), mounted read-only into `mta` only. The check (`preflight.sh`) requires `mail.pem`, owner-only. |
+| `CONTINGENCY_TLS_CERT`, `CONTINGENCY_TLS_KEY` | No longer mounted. They name where the client's tooling keeps the files; the hook copies them into the folder. |
+| `CONTINGENCY_MAIN_TLS` | **New, optional**: `may` (default), `encrypt`, `verify`. |
+| `CONTINGENCY_INTERNAL_DOMAIN` | Now also given to `mta` (section 1). |
+
+The static compose check now refuses the TLS folder in any other container,
+and a writable TLS folder (2 new breaks). The audit expects the folder mount.
+
+### 9. Not changed, for the owner
+
+- **TLS 1.0/1.1 stay off** (recommendation). Keeping them would need
+  OpenSSL security level 0 for every client. Their senders deliver in plain
+  text instead.
+- **`CONTINGENCY_MAIN_TLS` default `may`**; the recommendation to installers
+  is `verify` when `main` supports TLS.
+- **Status page certificate condition**: section 4.
+- **`compatibility_level` is 0** (Postfix's backward-compatible defaults;
+  the log says so at start). One consequence: `smtputf8_enable = no`. A
+  sender that needs SMTPUTF8 (a non-ASCII address) cannot deliver to the
+  appliance, although `main` might accept it. Enabling it needs the copy
+  path (LMTP to Dovecot) tested. Proposed for E5-11 or a later epic.
+
+### 9a. The scenario suite (`suite.txt`, `suite-rerun-08.txt`)
+
+- Two full runs, production definition + test overlay:
+  - Before the last two changes (rate limit 60, refusal table as regular
+    expressions): **108 of 108, all scenarios passed**.
+  - On the final configuration: **107 of 108**. One check of scenario 08
+    failed: the copy for alice was deferred once (`lost connection with imap
+    while receiving the initial server greeting`, the LMTP service of
+    Dovecot). It was delivered at the next retry, after the check's
+    30-second wait.
+- Scenario 08 alone, five times on the same stack: 15 of 15.
+- The LMTP hop is not changed by E5-04. The drop happened once in the run.
+- **Finding for E5-07 (logs):** the cause cannot be read, because Dovecot
+  writes its whole log to syslog (`log_path = syslog`, the default) and the
+  imap container has no syslog. Every Dovecot log line, errors included, is
+  lost; `docker logs` of imap is empty. Proposed fix: `log_path =
+  /dev/stderr` in `dovecot.conf`, then the drop can be traced if it
+  returns.
+
+### 10. Acceptance status
+
+| Criterion | Status |
+|---|---|
+| P4: inbound TLS from a modern client; outbound and relayed TLS where offered; renewal under traffic loses and refuses nothing; invalid replacement refused | **PASS** (sections 2, 3) |
+| Compatibility matrix complete, every legitimate case accepted; protocol range recorded with its reason | PASS (16 of 16; `MAIL-TLS.md` section 2) |
+| Open relay test from the outside host refuses everything it should | PASS (11 of 11 refused, client domain accepted). On the laptop the outside host shares the machine; **on a separate host: pending: test host** |
+| Each step 7 protection decided with its reason; none rejects a matrix case | PASS (`MAIL-TLS.md` section 7) |
+| Smuggling check | PASS (version 3.10.13; 6 sequences) |
+| Warning before expiry in the check script; status page change recorded | PASS (`check-cert.sh`, for E5-07); status page: requested change |
+| TLS results in the log for each connection | PASS |
+| Evidence | `docs/evidence/E5-04/` |
+
+Pending on the test host:
+
+- Per-client limits count the sender's address. Docker Desktop shows every
+  sender as the Docker gateway (172.20.0.1). A Linux host keeps the real
+  address: confirm in the `mta` log (`connect from …[address]`) during E5-12.
+- The open relay test from a separate machine.
+
+The renewal and `main` TLS tests run locally only. Making them CI gates
+(they assume the local project name) is for E5-14. The matrix and flood
+tests run in CI.

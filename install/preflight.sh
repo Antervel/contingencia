@@ -29,6 +29,7 @@ if [ "$only_config" != 1 ]; then
     exit 2
 fi
 
+# shellcheck source=install/lib/validate.sh
 . "$here/lib/validate.sh"
 
 echo "Checking the settings in $env_file"

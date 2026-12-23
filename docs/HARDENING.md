@@ -81,7 +81,7 @@ interface published on an internal address only, and the security review
 | User | root at start (exception) | The master must start as root; every process that serves a network request (`smtpd`, `smtp`) runs as `postfix` in a chroot. |
 | Writable paths | `/etc/postfix` (4 MB), `/var/lib/postfix` (8 MB, owner postfix), `/tmp` (16 MB) | `/etc/postfix`: filled from the image's copy at each start (`mta/start`); the appliance settings are applied into it with `postconf` at start and at each change of settings (`apply-settings reload`). A change made by hand in the container is therefore lost at the next restart, which is intended. `/var/lib/postfix`: the master lock and the TLS session cache. The queue is on the queue volume. |
 | Processes | 512 | Up to 100 processes per service type (`default_process_limit`) and the master. |
-| Mounts | config volume (ro), queue volume (rw), TLS certificate and key (ro, bind) | |
+| Mounts | config volume (ro), queue volume (rw), the TLS folder (ro, bind: `mail.pem` with the key and its chain, optional `main-ca.pem`) | A folder, not single files, so that a renewal by rename is seen (docs/MAIL-TLS.md). Only `mta` mounts it. Root reads the 0600 key file of another owner through `DAC_OVERRIDE`. |
 
 ### webmail (Roundcube)
 
@@ -149,7 +149,7 @@ Each container gets only its own variables (E5-01, evidence
 |---|---|---|---|
 | admin | 146 MB | 130 MB | `ca-certificates` (no TLS client), explicit `bash` (part of the base anyway) |
 | dkim | 205 MB | 181 MB | `iproute2`, `procps` (prototype debugging tools), explicit `bash` |
-| mta | 199 MB | 184 MB | `dnsutils` (unused) |
+| mta | 199 MB | 184 MB (198 MB from E5-04) | `dnsutils` (unused). E5-04 adds `ca-certificates`, which brings `openssl`: the system authorities for verifying `main` (docs/MAIL-TLS.md, section 4) |
 | imap | 215 MB | 205 MB | nothing (only the three Dovecot packages) |
 | webmail | upstream, pinned by digest | unchanged | — |
 

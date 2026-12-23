@@ -10,6 +10,7 @@
 set -u
 
 here=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=install/lib/validate.sh
 . "$here/lib/validate.sh"
 
 work=$(mktemp -d)
@@ -54,12 +55,17 @@ issue good backup.example.com
 issue other other.example.com
 issue expired backup.example.com 20200101000000Z 20200102000000Z
 chmod 644 ca.key
+# The appliance's TLS folder with the good certificate installed (E5-04).
+mkdir -m 700 tls
+{ cat good.key; cat good.pem; } > tls/mail.pem
+chmod 600 tls/mail.pem
 
 # A settings file with only the required values filled in (from the template).
 make_env() {
     grep -E '^[A-Z_]+=' "$here/.env.example" |
         sed -e "s|^CONTINGENCY_TLS_CERT=.*|CONTINGENCY_TLS_CERT=$work/good.pem|" \
             -e "s|^CONTINGENCY_TLS_KEY=.*|CONTINGENCY_TLS_KEY=$work/good.key|" \
+            -e "s|^CONTINGENCY_TLS_DIR=.*|CONTINGENCY_TLS_DIR=$work/tls|" \
             -e "s|^CONTINGENCY_SMTP_BIND=.*|CONTINGENCY_SMTP_BIND=127.0.0.1:39025|" \
             -e "s|^CONTINGENCY_WEBMAIL_BIND=.*|CONTINGENCY_WEBMAIL_BIND=127.0.0.1:39081|" \
             -e "s|^CONTINGENCY_TAG=.*|CONTINGENCY_TAG=1.0.0|" \
@@ -166,6 +172,23 @@ expect CONTINGENCY_WEBMAIL_BIND "two settings on the same port"
 
 make_env; set_value CONTINGENCY_TRUSTED_PROXY "terminator.example.com"
 expect CONTINGENCY_TRUSTED_PROXY "a terminator given by name"
+
+make_env; set_value CONTINGENCY_TLS_DIR "$work/no-such-folder"
+expect CONTINGENCY_TLS_DIR "a missing TLS folder (E5-04)"
+
+make_env; mv tls/mail.pem tls/mail.pem.away
+expect CONTINGENCY_TLS_DIR "a TLS folder without mail.pem (E5-04)"
+mv tls/mail.pem.away tls/mail.pem
+
+make_env; chmod 644 tls/mail.pem
+expect CONTINGENCY_TLS_DIR "a world-readable mail.pem (E5-04)"
+chmod 600 tls/mail.pem
+
+make_env; set_value CONTINGENCY_MAIN_TLS "required"
+expect CONTINGENCY_MAIN_TLS "an unknown TLS level for main (E5-04)"
+
+make_env; set_value CONTINGENCY_MAIN_TLS "verify"
+clean "the TLS level verify for main passes (E5-04)"
 
 echo
 echo "$((cases - failures)) of $cases cases as expected"

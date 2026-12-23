@@ -1,0 +1,88 @@
+Hardening audit of project contingencia-release (2026-12-23T14:21:15Z)
+PASS admin: drops all capabilities
+PASS admin: capabilities = (none)
+PASS admin: no new privileges
+PASS admin: default seccomp and AppArmor profiles kept
+PASS admin: read-only root file system
+PASS admin: writable paths = /tmp
+PASS admin: runs as 9999:9999
+PASS admin: process limit 128
+PASS admin: memory limit 256 MB, no swap beyond it
+PASS admin: mounts as documented (4)
+PASS admin: not privileged
+PASS admin: no host network, process or IPC namespace
+PASS admin: no devices
+PASS admin: publishes only 8080/tcp at 127.0.0.1:8080
+PASS admin: log limit 10m x 5
+PASS admin: restart unless-stopped
+PASS admin: image pinned by tag 0.0.0-local
+PASS imap: drops all capabilities
+PASS imap: capabilities = CHOWN DAC_OVERRIDE SETGID SETUID SYS_CHROOT
+PASS imap: no new privileges
+PASS imap: default seccomp and AppArmor profiles kept
+PASS imap: read-only root file system
+PASS imap: writable paths = /run/dovecot /tmp /var/lib/dovecot
+PASS imap: starts as root (documented exception)
+PASS imap: process limit 512
+PASS imap: memory limit 512 MB, no swap beyond it
+PASS imap: mounts as documented (2)
+PASS imap: not privileged
+PASS imap: no host network, process or IPC namespace
+PASS imap: no devices
+PASS imap: publishes no port
+PASS imap: log limit 10m x 5
+PASS imap: restart unless-stopped
+PASS imap: image pinned by tag 0.0.0-local
+PASS dkim: drops all capabilities
+PASS dkim: capabilities = CHOWN DAC_READ_SEARCH SETGID SETUID
+PASS dkim: no new privileges
+PASS dkim: default seccomp and AppArmor profiles kept
+PASS dkim: read-only root file system
+PASS dkim: writable paths = /run /tmp /var/spool/rsyslog
+PASS dkim: starts as root (documented exception)
+PASS dkim: process limit 128
+PASS dkim: memory limit 256 MB, no swap beyond it
+PASS dkim: mounts as documented (2)
+PASS dkim: not privileged
+PASS dkim: no host network, process or IPC namespace
+PASS dkim: no devices
+PASS dkim: publishes no port
+PASS dkim: log limit 10m x 5
+PASS dkim: restart unless-stopped
+PASS dkim: image pinned by tag 0.0.0-local
+PASS mta: drops all capabilities
+PASS mta: capabilities = CHOWN DAC_OVERRIDE FOWNER SETGID SETUID SYS_CHROOT
+PASS mta: no new privileges
+PASS mta: default seccomp and AppArmor profiles kept
+PASS mta: read-only root file system
+PASS mta: writable paths = /etc/postfix /tmp /var/lib/postfix
+PASS mta: starts as root (documented exception)
+PASS mta: process limit 512
+PASS mta: memory limit 512 MB, no swap beyond it
+PASS mta: mounts as documented (3)
+PASS mta: not privileged
+PASS mta: no host network, process or IPC namespace
+PASS mta: no devices
+PASS mta: publishes only 25/tcp at 127.0.0.1:2525
+PASS mta: log limit 10m x 5
+PASS mta: restart unless-stopped
+PASS mta: image pinned by tag 0.0.0-local
+PASS webmail: drops all capabilities
+PASS webmail: capabilities = CHOWN SETGID SETUID
+PASS webmail: no new privileges
+PASS webmail: default seccomp and AppArmor profiles kept
+PASS webmail: read-only root file system
+PASS webmail: writable paths = /run /tmp
+PASS webmail: starts as root (documented exception)
+PASS webmail: process limit 256
+PASS webmail: memory limit 512 MB, no swap beyond it
+PASS webmail: mounts as documented (6)
+PASS webmail: not privileged
+PASS webmail: no host network, process or IPC namespace
+PASS webmail: no devices
+PASS webmail: publishes only 80/tcp at 127.0.0.1:8081
+PASS webmail: log limit 10m x 5
+PASS webmail: restart unless-stopped
+PASS webmail: image pinned by digest
+PASS project: no container other than the five services
+86 checks, 0 failed

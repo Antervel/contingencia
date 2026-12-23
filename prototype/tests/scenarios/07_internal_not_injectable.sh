@@ -1,40 +1,33 @@
 #!/bin/sh
-# Scenario 07 (ticket E1-05): internal mailbox domain is not injectable from outside:
-# a message addressed to the internal delivery name must not be delivered as a personal copy.
+# Scenario 07 (tickets E1-05, E1-12, E5-04): the internal mailbox domain is not
+# injectable from outside: a message addressed to an internal delivery name is
+# refused on port 25 and delivered neither as a personal copy nor to main.
+# Until E5-04 this scenario applied the block itself; the shipped settings now
+# carry it (main.cf smtpd_recipient_restrictions, written by mta/start).
 TESTS_LIB_DIR="$(cd "$(dirname "$0")/../lib" && pwd)"
 . "$TESTS_LIB_DIR/mail.sh"
 
 reset_state
-# Block client (unauthenticated) mail to the internal mailbox delivery domain.
-# BCC-generated copies are added by the cleanup daemon and are not subject to
-# smtpd recipient checks, so the legitimate internal delivery path keeps working.
-$COMPOSE exec -T mta postconf -e 'smtpd_recipient_restrictions = check_recipient_access texthash:/etc/postfix/recipient_access, permit_mynetworks, permit_sasl_authenticated, reject_unauth_destination' >/dev/null 2>&1
-# postconf -e edits the config file only; a reload makes the running smtpd use it. (A
-# container restart would not: since E5-03 the mta loads the image's configuration at
-# every start, so a container-local change does not survive it.)
-$COMPOSE exec -T mta postfix reload >/dev/null 2>&1
-sleep 5
-
-send_msg sender@sender.test "alice^client.test@copies.invalid" "E1-11 internal inject" "hello internal"
 
 status=0
+if send_msg sender@sender.test "alice^client.test@copies.invalid" "E1-11 internal inject" "hello internal" >/dev/null 2>&1; then
+    fail "07 (E5-04): port 25 accepted a message for the internal domain"
+    status=1
+else
+    pass "07 (E5-04): port 25 refuses the internal domain as a recipient"
+fi
 if imap_wait_ready alice@client.test alice-pass 0 15; then
     pass "07 (E1-05): internal address not delivered into personal mailbox"
 else
+    fail "07 (E1-05): internal address delivered into personal mailbox"
     status=1
 fi
 if wait_for_sink 0 20; then
     pass "07 (E1-05): internal address not relayed either"
 else
+    fail "07 (E1-05): internal address relayed"
     status=1
 fi
 
-# Restore default recipient restrictions (before reporting, so suite state stays clean).
-$COMPOSE exec -T mta postconf -e 'smtpd_recipient_restrictions =' >/dev/null 2>&1
-$COMPOSE exec -T mta postfix reload >/dev/null 2>&1
-sleep 5
-
-if [ "$status" -ne 0 ]; then
-    fail "07 (E1-05): internal address delivered into personal mailbox"
-fi
 reset_state
+exit "$status"

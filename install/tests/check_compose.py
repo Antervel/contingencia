@@ -47,6 +47,15 @@ def main():
     config = json.load(sys.stdin)
     services = config.get("services", {})
     published = []
+    # The TLS folder (ticket E5-04): mounted read-only into mta, and nowhere else.
+    tls_sources = set()
+    for v in (services.get("mta") or {}).get("volumes", []):
+        if v.get("target") == "/etc/contingency/tls":
+            tls_sources.add(str(v.get("source", "")))
+            if not v.get("read_only"):
+                err("mta: the TLS folder is not mounted read-only")
+    if not tls_sources:
+        err("mta: the TLS folder is not mounted at /etc/contingency/tls")
     for name, svc in sorted(services.items()):
         if name in PROTOTYPE_SERVICES:
             err(f"{name}: prototype-only service in the production definition")
@@ -105,6 +114,8 @@ def main():
             src = str(v.get("source", ""))
             if "docker.sock" in str(v.get("target", "")) + src and name != "admin":
                 err(f"{name}: mounts the Docker socket (only admin may)")
+            if name != "mta" and (str(v.get("target", "")).startswith("/etc/contingency/tls") or src in tls_sources):
+                err(f"{name}: mounts the TLS folder with the private key (only mta may)")
             if v.get("type") == "bind" and "/prototype/" in src.replace("\\", "/"):
                 err(f"{name}: mounts a prototype folder ({src})")
     ports = sorted((n, t) for n, t, _, _ in published)

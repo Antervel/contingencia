@@ -1,0 +1,179 @@
+stack: compose.release.yaml:compose.test-overlay.yaml
+
+--- scenario 01: 01_relay_main_up.sh ---
+PASS: 01 (E1-04): original relayed to main sink with main up
+PASS: 01 (E1-04): queue empty after successful relay
+--- scenario 02: 02_queue_main_down.sh ---
+PASS: 02 (E1-04): nothing delivered to sink while main is down
+PASS: 02 (E1-04): original queued while main down
+PASS: 02 (E1-04): queued original delivered after main returned
+PASS: 02 (E1-04): queue drained after recovery
+--- scenario 03: 03_open_relay_protection.sh ---
+PASS: 03 (E1-04): unauthenticated relay to a non-relay domain refused at SMTP
+PASS: 03 (E1-04): nothing queued for the relay probe
+PASS: 03 (E1-04): mail for a relay domain accepted from an outside sender
+--- scenario 04: 04_copy_main_up.sh ---
+PASS: 04 (E1-05): original delivered to sink with main up
+PASS: 04 (E1-05): BCC copy delivered to alice INBOX with main up
+PASS: 04 (E1-05): queue empty after copy scenario
+--- scenario 05: 05_copy_main_down_queued.sh ---
+PASS: 05 (E1-05): no sink delivery while main down (original queued)
+PASS: 05 (E1-05): original queued while main down
+PASS: 05 (E1-05): queued original delivered after main returned
+PASS: 05 (E1-05): queue drained after recovery
+--- scenario 06: 06_visible_headers.sh ---
+PASS: 06 (E1-05): copy present in alice INBOX
+PASS: 06 (E1-05): copy headers visible (subject intact)
+PASS: 06 (E1-05): copy body intact
+--- scenario 07: 07_internal_not_injectable.sh ---
+PASS: 07 (E5-04): port 25 refuses the internal domain as a recipient
+PASS: 07 (E1-05): internal address not delivered into personal mailbox
+PASS: 07 (E1-05): internal address not relayed either
+--- scenario 08: 08_catchall_precedence.sh ---
+FAIL: 08 (E1-06): known address -> own mailbox (catch-all not used)
+--- scenario 09: 09_no_catchall_other.sh ---
+PASS: 09 (E1-06): relayed to sink (no catch-all copy expected)
+PASS: 09 (E1-06): no mailbox copy for unknown address in other.test
+--- scenario 10: 10_recipient_accept_any.sh ---
+PASS: 10 (E1-06): accept-any: relayed to relay domain without mailbox
+--- scenario 11: 11_recipient_listed_only.sh ---
+PASS: 11 (E1-06): listed-only: unlisted relay recipient refused
+PASS: 11 (E1-06): listed-only: listed mailbox accepted
+--- scenario 12: 12_recovery_queued_delivered.sh ---
+PASS: 12 (E1-07): queued original delivered after main returned
+--- scenario 13: 13_queue_survives_restart.sh ---
+PASS: 13 (E1-07): original queued while main down
+PASS: 13 (E1-07): queue survived mta restart
+PASS: 13 (E1-07): delivered after mta restart + main up
+--- scenario 14: 14_auth_submission_works.sh ---
+PASS: 14 (E1-08): authenticated submission delivered
+--- scenario 15: 15_wrong_password_rejected.sh ---
+PASS: 15 (E1-08): wrong password rejected
+--- scenario 16: 16_sender_enforcement.sh ---
+PASS: 16 (E1-08): sender mismatch rejected
+--- scenario 17: 17_rate_limit.sh ---
+PASS: 17 (E1-08): rate limit behaviour observed (2 messages within window)
+--- scenario 18: 18_port25_unaffected.sh ---
+PASS: 18 (E1-08): port 25 unauthenticated relay to relay domain works (no auth/sender check)
+--- scenario 19: 19_reload_table_checks.sh ---
+PASS: 19 (E1-09): recipient_bcc lookup after reload returns internal address
+PASS: 19 (E1-09): transport lookup after reload returns sink route
+--- scenario 20: 20_empty_config_starts_cleanly.sh ---
+PASS: 20 (E1-10): postfix check passes with empty tables
+PASS: 20 (E1-10): postfix starts cleanly with empty tables
+--- scenario 21: 21_dkim_signing_policy.sh ---
+--- 21 (E2-06): unconfigured sender domain -> no signature, delivered unsigned
+PASS: 21 (E2-06): unconfigured-domain message delivered to sink
+PASS: 21 (E2-06): no DKIM-Signature added for unconfigured domain
+--- 21 (E2-06): From header domain differs from envelope sender -> signed with From domain
+PASS: 21 (E2-06): From-header message delivered to sink
+PASS: 21 (E2-06): From-header message verifies (both verifiers PASS)
+--- scenario 22: 22_dkim_message_content.sh ---
+--- 22 (E2-06): HTML body end-to-end signing
+PASS: 22 (E2-06): HTML signed message delivered to sink
+PASS: 22 (E2-06): HTML signed message verifies (both verifiers PASS)
+--- 22 (E2-06): tamper with delivered signed message -> both verifiers FAIL
+PASS: 22 (E2-06): tampered message fails verification (both verifiers FAIL)
+--- scenario 23: 23_dkim_receiving_relay.sh ---
+--- 23 (E2-07): port 25 plain relay -> no signature added by us
+PASS: 23 (E2-07): port25 plain message delivered to sink
+PASS: 23 (E2-07): no DKIM-Signature added on port 25 relay
+--- 23 (E2-07): port 25 relay of sender-signed message -> signature verifies after relay
+PASS: 23 (E2-07): sender-signed message delivered to sink via port 25
+PASS: 23 (E2-07): sender signature survives port 25 relay (both verifiers PASS)
+--- 23 (E2-07): authenticated submission -> signed; BCC personal copy carries the signature
+PASS: 23 (E2-07): BCC-submission message delivered to sink
+PASS: 23 (E2-07): BCC copy delivered to alice INBOX
+PASS: 23 (E2-07): BCC copy fetched from alice INBOX
+PASS: 23 (E2-07): BCC copy carries the DKIM signature
+PASS: 23 (E2-07): BCC copy signature verifies (both verifiers PASS)
+--- 23 (E2-07): port 25 relay to internal address -> BCC copy must stay unsigned
+PASS: 23 (E2-07): port25 BCC-submission message delivered to sink
+PASS: 23 (E2-07): port25 BCC copy delivered to alice INBOX
+PASS: 23 (E2-07): port25 BCC copy fetched from alice INBOX
+PASS: 23 (E2-07): BCC copy of port25-relayed mail has no signature (no signing on relay path)
+--- scenario 24: 24_dkim_signer_down.sh ---
+--- 24 (E2-08): signer down -> submission fails cleanly, nothing sent unsigned
+Traceback (most recent call last):
+  File "C:\Users\HP\diego\contingencia\prototype\tests\lib\smtp_send.py", line 93, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "C:\Users\HP\diego\contingencia\prototype\tests\lib\smtp_send.py", line 86, in main
+    s.login(args.auth_user, args.auth_pass)
+  File "C:\Users\HP\AppData\Local\Programs\Python\Python312\Lib\smtplib.py", line 750, in login
+    raise last_exception
+  File "C:\Users\HP\AppData\Local\Programs\Python\Python312\Lib\smtplib.py", line 739, in login
+    (code, resp) = self.auth(
+                   ^^^^^^^^^^
+  File "C:\Users\HP\AppData\Local\Programs\Python\Python312\Lib\smtplib.py", line 662, in auth
+    raise SMTPAuthenticationError(code, resp)
+smtplib.SMTPAuthenticationError: (454, b'4.3.0 Try again later')
+PASS: 24 (E2-08): signer down -> submission did not deliver to sink (tempfail/deferred)
+--- 24 (E2-08): port 25 unaffected while signer is down
+PASS: 24 (E2-08): port 25 relay unaffected by signer outage (delivered, unsigned)
+--- 24 (E2-08): signer restarted -> submission signs again
+PASS: 24 (E2-08): after dkim restart, submission signed and delivered
+PASS: 24 (E2-08): after restart, signed message verifies (both verifiers PASS)
+--- scenario 25: 25_dkim_carol_signed.sh ---
+--- 25 (E2-05): carol@other.test submission signed with other.test key
+PASS: 25 (E2-05): carol submission delivered to sink
+PASS: 25 (E2-05): carol-signed message verifies (both verifiers PASS)
+PASS: 25 (E2-05): carol signature uses d=other.test (other.test key, not the client.test key)
+--- scenario 26: 26_dkim_large_attachment.sh ---
+--- 26 (E2-06): large attachment end-to-end signing
+PASS: 26 (E2-06): large-attachment message delivered to sink
+PASS: 26 (E2-06): large-attachment signed message verifies (both verifiers PASS)
+PASS: 26 (E2-06): large-attachment message carries exactly one DKIM-Signature
+--- scenario 27: 27_dkim_utf8.sh ---
+--- 27 (E2-06): UTF-8 body end-to-end signing
+PASS: 27 (E2-06): UTF-8 signed message delivered to sink
+PASS: 27 (E2-06): UTF-8 signed message verifies (both verifiers PASS)
+--- scenario 28: 28_dkim_effective_postfix_settings.sh ---
+PASS: 28 (E2-05): effective settings: submission/inet/smtpd_milters = inet:dkim:8892
+PASS: 28 (E2-05): effective settings: submission/inet/milter_default_action = tempfail
+PASS: 28 (E2-05): effective settings: submission/inet/milter_protocol = 6
+PASS: 28 (E2-05): effective settings: port 25 (smtp/inet) has no milter
+PASS: 28 (E2-05): effective settings: no global milter in main.cf
+--- scenario 42: 42_webmail_healthy_pinned.sh ---
+--- scenario 42: webmail container healthy; image pinned ---
+PASS: webmail container is healthy
+PASS: webmail image pinned by digest: roundcube/roundcubemail:1.7.7-apache
+--- scenario 70: 70_admin_port_internal_only.sh ---
+PASS: 70 (E4-15): admin published on the loopback only (127.0.0.1:8080)
+--- scenario 71: 71_admin_add_domain.sh ---
+PASS: 71 (E4-15): domain added and verified
+PASS: 71 (E4-15): the signing key exists
+PASS: 71 (E4-15): the DKIM record is shown
+PASS: 71 (E4-15): mail for the new domain relayed to main
+PASS: 71 (E4-15): domain deleted again
+PASS: 71 (E4-15): the key folder is gone
+--- scenario 72: 72_admin_add_mailbox.sh ---
+PASS: 72 (E4-15): mailbox added, login verified
+PASS: 72 (E4-15): the new mailbox logs in over IMAP
+PASS: 72 (E4-15): the copy landed in its INBOX
+PASS: 72 (E4-15): it sends, signed for client.test
+--- scenario 75: 75_admin_change_password.sh ---
+PASS: 75 (E4-15): password changed and verified
+PASS: 75 (E4-15): the new password works
+PASS: 75 (E4-15): the old password stopped working
+--- scenario 76: 76_admin_delete_mailbox.sh ---
+PASS: 76 (E4-15): mailbox deleted
+PASS: 76 (E4-15): its mail folder is deleted
+PASS: 76 (E4-15): the re-created mailbox starts empty
+--- scenario 79: 79_admin_settings_effective.sh ---
+PASS: 79 (E4-15): queue lifetime effective (50d)
+PASS: 79 (E4-15): rate limit effective (2)
+PASS: 79 (E4-15): restored (100d)
+--- scenario 85: 85_admin_drift_repaired.sh ---
+PASS: 85 (E4-15): drift detected and shown
+PASS: 85 (E4-15): drift repaired by re-apply
+--- scenario 93: 93_admin_security.sh ---
+PASS: 93 (E4-15): protected pages need a session
+PASS: 93 (E4-15): a forged token is refused
+PASS: 93 (E4-15): security headers present
+PASS: 93 (E4-15): wrong logins are slowed (4s for 6)
+
+================ SCENARIO SUITE SUMMARY ================
+RESULT: 1 SCENARIO(S) FAILED:
+  - scenario-08
+=======================================================

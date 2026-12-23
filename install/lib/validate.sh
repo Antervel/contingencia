@@ -23,11 +23,12 @@ VALIDATE_KNOWN="COMPOSE_PROJECT_NAME CONTINGENCY_INTERNAL_DOMAIN CONTINGENCY_TAG
 CONTINGENCY_PUBLIC_HOSTNAME CONTINGENCY_SMTP_BIND CONTINGENCY_WEBMAIL_BIND
 CONTINGENCY_TRUSTED_PROXY DOCKER_GID CONTINGENCY_TLS_CERT CONTINGENCY_TLS_KEY
 CONTINGENCY_ADMIN_BIND CONTINGENCY_SECRETS_DIR CONTINGENCY_MESSAGE_SIZE_LIMIT
-CONTINGENCY_LANGUAGE TZ CONTINGENCY_LOG_LEVEL"
+CONTINGENCY_LANGUAGE TZ CONTINGENCY_LOG_LEVEL CONTINGENCY_TLS_DIR CONTINGENCY_MAIN_TLS"
 
 VALIDATE_REQUIRED="COMPOSE_PROJECT_NAME CONTINGENCY_INTERNAL_DOMAIN CONTINGENCY_TAG
 CONTINGENCY_PUBLIC_HOSTNAME CONTINGENCY_SMTP_BIND CONTINGENCY_WEBMAIL_BIND
-CONTINGENCY_TRUSTED_PROXY DOCKER_GID CONTINGENCY_TLS_CERT CONTINGENCY_TLS_KEY"
+CONTINGENCY_TRUSTED_PROXY DOCKER_GID CONTINGENCY_TLS_CERT CONTINGENCY_TLS_KEY
+CONTINGENCY_TLS_DIR"
 
 # The settings that cannot change on an installed appliance.
 VALIDATE_FIXED="COMPOSE_PROJECT_NAME CONTINGENCY_INTERNAL_DOMAIN"
@@ -225,6 +226,37 @@ v_check_tls() {
     fi
 }
 
+# The appliance's TLS folder (ticket E5-04): mail.pem, the key and its chain
+# written by install/tls/reload-hook.sh, must be there and private; it should
+# hold the certificate that CONTINGENCY_TLS_CERT names.
+v_check_tls_dir() {
+    dir=$(v_get CONTINGENCY_TLS_DIR)
+    [ -n "$dir" ] || return 0
+    if [ ! -d "$dir" ]; then
+        v_error CONTINGENCY_TLS_DIR "$dir does not exist; create it (mkdir -m 700 $dir), then run install/tls/reload-hook.sh"
+        return
+    fi
+    if v_others_can_read "$dir"; then
+        v_warn CONTINGENCY_TLS_DIR "$dir can be read by every user of the host; run: chmod 700 $dir"
+    fi
+    pem="$dir/mail.pem"
+    if [ ! -f "$pem" ]; then
+        v_error CONTINGENCY_TLS_DIR "$pem is not installed (the mta does not start without it); run install/tls/reload-hook.sh --env <this file>"
+        return
+    fi
+    if v_others_can_read "$pem"; then
+        v_error CONTINGENCY_TLS_DIR "$pem holds the private key and is readable by every user of the host; run: chmod 600 $pem"
+    fi
+    cert=$(v_get CONTINGENCY_TLS_CERT)
+    if [ -r "$pem" ] && [ -r "$cert" ] && command -v openssl >/dev/null 2>&1; then
+        a=$(openssl x509 -noout -fingerprint -sha256 -in "$pem" 2>/dev/null)
+        b=$(openssl x509 -noout -fingerprint -sha256 -in "$cert" 2>/dev/null)
+        if [ -n "$b" ] && [ "$a" != "$b" ]; then
+            v_warn CONTINGENCY_TLS_DIR "$pem is not the certificate of CONTINGENCY_TLS_CERT (renewed?); run install/tls/reload-hook.sh"
+        fi
+    fi
+}
+
 v_check_secrets_dir() {
     dir=$(v_get CONTINGENCY_SECRETS_DIR)
     [ -n "$dir" ] || dir=./secrets
@@ -404,6 +436,13 @@ validate_env_file() {
     fi
 
     v_check_tls
+    v_check_tls_dir
+
+    mt=$(v_get CONTINGENCY_MAIN_TLS)
+    case "$mt" in
+        ''|may|encrypt|verify) ;;
+        *) v_error CONTINGENCY_MAIN_TLS "\"$mt\" is not one of may, encrypt, verify" ;;
+    esac
 
     m=$(v_get CONTINGENCY_MESSAGE_SIZE_LIMIT)
     case "$m" in

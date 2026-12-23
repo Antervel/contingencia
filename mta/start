@@ -1,13 +1,60 @@
 #!/bin/sh
-# mta start (tickets E4-11, E5-03).
+# mta start (tickets E4-11, E5-03, E5-04).
 #
 # In production the root file system is read-only and /etc/postfix is a
 # memory file system: it is filled from the image's copy at each start, then
-# the appliance settings are applied (apply-settings writes main.cf with
-# postconf; so does each settings change of the admin service, through
-# "apply-settings reload"). Without the memory file system (the prototype
-# stack) the copy simply rewrites the same files.
+# the TLS settings and the appliance settings are applied (with postconf; so
+# does each settings change of the admin service, through "apply-settings
+# reload"). Without the memory file system (the prototype stack) the copy
+# simply rewrites the same files.
 set -eu
 cp -a /usr/local/share/contingency/postfix/. /etc/postfix/
+
+# The internal mailbox domain L (E5-04): copies are delivered to it, and no
+# client, from outside or authenticated, may send to it.
+internal=${CONTINGENCY_INTERNAL_DOMAIN:-copies.invalid}
+if ! printf '%s\n' "$internal" | grep -Eq '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$'; then
+    echo "mta-start: CONTINGENCY_INTERNAL_DOMAIN is not a domain name" >&2
+    exit 2
+fi
+postconf -e "virtual_mailbox_domains = $internal"
+# Refused recipients (regular expressions, case-insensitive): the internal
+# domain and its subdomains, and address literals (root@[a.b.c.d]): Postfix
+# counts a literal of its own address as local, and the container has no
+# local mailboxes.
+escaped=$(printf '%s' "$internal" | sed 's/[.]/\\./g')
+{
+    printf '/@(.+\\.)?%s$/ REJECT internal address\n' "$escaped"
+    printf '/@\\[.*\\]$/ REJECT address literals are not accepted\n'
+} > /etc/postfix/recipient_refused
+
+# Server TLS (E5-04): the key and its full chain in one file, so a renewal
+# replaces both with one rename (install/tls/reload-hook.sh).
+tls=/etc/contingency/tls/mail.pem
+if [ -r "$tls" ]; then
+    postconf -e "smtpd_tls_chain_files = $tls" "smtpd_tls_security_level = may"
+elif [ "${CONTINGENCY_TLS_REQUIRED:-0}" = 1 ]; then
+    echo "mta-start: $tls is missing; install the certificate with install/tls/reload-hook.sh" >&2
+    exit 1
+else
+    echo "mta-start: no certificate at $tls: TLS is not offered (prototype stack)" >&2
+fi
+
+# Client TLS: the authorities (system bundle, then the installer's optional
+# authority of main), and the level of the relay to main.
+cat /etc/ssl/certs/ca-certificates.crt > /etc/postfix/tls-ca.pem
+if [ -r /etc/contingency/tls/main-ca.pem ]; then
+    cat /etc/contingency/tls/main-ca.pem >> /etc/postfix/tls-ca.pem
+fi
+case "${CONTINGENCY_MAIN_TLS:-may}" in
+    may|encrypt|verify)
+        postconf -P "relay/unix/smtp_tls_security_level=${CONTINGENCY_MAIN_TLS:-may}"
+        ;;
+    *)
+        echo "mta-start: CONTINGENCY_MAIN_TLS must be may, encrypt or verify" >&2
+        exit 2
+        ;;
+esac
+
 /usr/local/bin/apply-settings
 exec /usr/sbin/postfix start-fg

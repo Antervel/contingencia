@@ -110,8 +110,7 @@ mounts_of() {
             "/keys|volume|false" ;;
         mta) printf '%s\n' \
             "/config|volume|false" \
-            "/etc/contingency/tls/fullchain.pem|bind|false" \
-            "/etc/contingency/tls/privkey.pem|bind|false" \
+            "/etc/contingency/tls|bind|false" \
             "/var/spool/postfix|volume|true" ;;
         webmail) printf '%s\n' \
             "/etc/apache2/sites-enabled/000-default.conf|bind|false" \

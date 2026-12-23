@@ -1,0 +1,15 @@
+PASS: 08 (E1-06): known address -> own mailbox (catch-all not used)
+PASS: 08 (E1-06): catch-all mailbox empty for known address
+PASS: 08 (E1-06): unknown address -> catch-all mailbox
+PASS: 08 (E1-06): known address -> own mailbox (catch-all not used)
+PASS: 08 (E1-06): catch-all mailbox empty for known address
+PASS: 08 (E1-06): unknown address -> catch-all mailbox
+PASS: 08 (E1-06): known address -> own mailbox (catch-all not used)
+PASS: 08 (E1-06): catch-all mailbox empty for known address
+PASS: 08 (E1-06): unknown address -> catch-all mailbox
+PASS: 08 (E1-06): known address -> own mailbox (catch-all not used)
+PASS: 08 (E1-06): catch-all mailbox empty for known address
+PASS: 08 (E1-06): unknown address -> catch-all mailbox
+PASS: 08 (E1-06): known address -> own mailbox (catch-all not used)
+PASS: 08 (E1-06): catch-all mailbox empty for known address
+PASS: 08 (E1-06): unknown address -> catch-all mailbox

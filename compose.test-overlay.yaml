@@ -54,6 +54,25 @@ services:
     environment:
       MP_DATABASE: /data/mailpit.db
 
+  # The outside sender domain of the tests (sender.test) must exist in DNS
+  # since E5-04 (the mta refuses sender domains that do not). Docker's resolver
+  # answers for a network alias; this container only holds the alias, and no
+  # scenario stops it (main is stopped by the "main down" scenarios).
+  sender-domain:
+    image: ghcr.io/antervel/contingencia/dkim:${CONTINGENCY_TAG}
+    entrypoint: ["sleep", "infinity"]
+    init: true
+    networks:
+      appliance:
+        aliases: [sender.test]
+    healthcheck:
+      # Trivial, so that "up --wait" can wait for it.
+      test: ["CMD", "true"]
+      interval: 30s
+      start_period: 5s
+      start_interval: 1s
+    restart: unless-stopped
+
   # Test-only services (Epic 2, tickets E2-04/E2-12), compose profile "test".
   dns:
     build:

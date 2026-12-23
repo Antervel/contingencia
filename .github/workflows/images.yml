@@ -200,7 +200,8 @@ jobs:
           echo "DOCKER_GID=$(stat -c %g /var/run/docker.sock)" >> "$GITHUB_ENV"
           # git checks the throwaway test key out world-readable; the check
           # (rightly) refuses that for a private key.
-          chmod 600 prototype/tls/test-privkey.pem
+          chmod 600 prototype/tls/test-privkey.pem prototype/tls/appliance/mail.pem
+          chmod 700 prototype/tls/appliance
 
       - name: Check the test settings with the installer's check
         run: |
@@ -262,6 +263,18 @@ jobs:
 
       - name: Run scenario suite
         run: sh prototype/tests/run-all.sh
+
+      # Ticket E5-04: port 25 seen from outside the stack (the host network):
+      # TLS range, compatibility matrix, protections, open relay, smuggling,
+      # then connection floods. Reports go to the job summary.
+      - name: Port 25 from the outside (TLS, matrix, open relay, floods)
+        run: |
+          set -euo pipefail
+          docker build -q -t contingency-e504-client -f prototype/tests/e5-04/client.Dockerfile prototype/tests/e5-04
+          docker run --rm --network host -v "$PWD:/src" contingency-e504-client \
+            bash prototype/tests/e5-04/port25-matrix.sh | tee -a "$GITHUB_STEP_SUMMARY"
+          docker run --rm --network host -v "$PWD:/src" contingency-e504-client \
+            bash prototype/tests/e5-04/flood.sh | tee -a "$GITHUB_STEP_SUMMARY"
 
       # Ticket E5-03: the hardening audit on the production definition alone
       # (the overlay's extra ports and services would rightly fail it), then

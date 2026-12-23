@@ -7,7 +7,7 @@
 # message naming it. Required variables: COMPOSE_PROJECT_NAME,
 # CONTINGENCY_INTERNAL_DOMAIN, CONTINGENCY_TAG, CONTINGENCY_PUBLIC_HOSTNAME,
 # CONTINGENCY_SMTP_BIND, CONTINGENCY_WEBMAIL_BIND, CONTINGENCY_TRUSTED_PROXY,
-# DOCKER_GID, CONTINGENCY_TLS_CERT, CONTINGENCY_TLS_KEY. Optional ones have the
+# DOCKER_GID, CONTINGENCY_TLS_DIR. Optional ones have the
 # defaults written below.
 #
 # Nothing here is a prototype or test setting: those are in
@@ -196,7 +196,14 @@ services:
     networks:
       - appliance
     environment:
+      # The internal domain L: the mta delivers copies to it and refuses it as
+      # a recipient from any client (E5-04).
+      CONTINGENCY_INTERNAL_DOMAIN: ${CONTINGENCY_INTERNAL_DOMAIN:?CONTINGENCY_INTERNAL_DOMAIN is required (fixed after install, see install/.env.example)}
       CONTINGENCY_MESSAGE_SIZE_LIMIT: ${CONTINGENCY_MESSAGE_SIZE_LIMIT:-10240000}
+      # TLS (E5-04): no start without the certificate; the level of the relay
+      # to main (may, encrypt or verify; docs/MAIL-TLS.md).
+      CONTINGENCY_TLS_REQUIRED: "1"
+      CONTINGENCY_MAIN_TLS: ${CONTINGENCY_MAIN_TLS:-may}
       TZ: ${TZ:-UTC}
     ports:
       # Port 25 only: submission (587) is used by the webmail inside the network.
@@ -218,17 +225,13 @@ services:
     volumes:
       - config:/config:ro
       - queue:/var/spool/postfix
-      # The mail TLS certificate and key (used by ticket E5-04). A missing file
-      # stops the start instead of creating an empty folder in its place.
+      # The mail TLS folder (ticket E5-04): mail.pem (the key and its full chain,
+      # written by install/tls/reload-hook.sh) and the optional main-ca.pem. A
+      # folder, not single files: a renewal renames a new file into it, which a
+      # single-file mount would never show. A missing folder stops the start.
       - type: bind
-        source: ${CONTINGENCY_TLS_CERT:?CONTINGENCY_TLS_CERT is required (the certificate path, see install/.env.example)}
-        target: /etc/contingency/tls/fullchain.pem
-        read_only: true
-        bind:
-          create_host_path: false
-      - type: bind
-        source: ${CONTINGENCY_TLS_KEY:?CONTINGENCY_TLS_KEY is required (the private key path, see install/.env.example)}
-        target: /etc/contingency/tls/privkey.pem
+        source: ${CONTINGENCY_TLS_DIR:?CONTINGENCY_TLS_DIR is required (the TLS folder, see install/.env.example)}
+        target: /etc/contingency/tls
         read_only: true
         bind:
           create_host_path: false

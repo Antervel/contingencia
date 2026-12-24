@@ -1,0 +1,41 @@
+=== The internal ports from the host itself, through its external address
+PASS  203.0.113.10:24 closed on the host
+PASS  203.0.113.10:143 closed on the host
+PASS  203.0.113.10:12345 closed on the host
+PASS  203.0.113.10:587 closed on the host
+PASS  203.0.113.10:8892 closed on the host
+PASS  203.0.113.10:2375 closed on the host
+PASS  203.0.113.10:2376 closed on the host
+--- the Docker API is a socket file only (no TCP listener)
+PASS  no Docker API listener
+=== From another machine with a route to the container networks through the host
+contingencia_admin 172.19.0.0/16
+contingencia_edge 172.21.0.0/16
+contingencia_mailbox 172.22.0.0/16
+contingencia_signing 172.20.0.0/16
+contingencia_web 172.18.0.0/16
+default via 203.0.113.1 dev eth0 
+172.18.0.0/16 via 203.0.113.10 dev eth0 
+172.19.0.0/16 via 203.0.113.10 dev eth0 
+172.20.0.0/16 via 203.0.113.10 dev eth0 
+172.21.0.0/16 via 203.0.113.10 dev eth0 
+172.22.0.0/16 via 203.0.113.10 dev eth0 
+203.0.113.0/24 dev eth0 proto kernel scope link src 203.0.113.99 
+INFO  172.21.0.2:25 (the mta's published port, at its container address) does not answer the routed stranger
+PASS  172.22.0.2:143 closed for the stranger (routed)
+PASS  172.22.0.2:24 closed for the stranger (routed)
+PASS  172.22.0.2:12345 closed for the stranger (routed)
+PASS  172.21.0.2:587 closed for the stranger (routed)
+PASS  172.22.0.3:587 closed for the stranger (routed)
+PASS  172.20.0.3:587 closed for the stranger (routed)
+--- the same without the template (Docker's own protection only)
+INFO  172.21.0.2:25 does not answer the routed stranger (no template)
+CLOSED 172.22.0.2:143 for the stranger (routed, no template)
+CLOSED 172.21.0.2:587 for the stranger (routed, no template)
+CLOSED 172.22.0.3:587 for the stranger (routed, no template)
+CLOSED 172.20.0.3:587 for the stranger (routed, no template)
+--- positive control: does the route work? A throwaway container on a network in
+    Docker's routed mode (direct access to published ports allowed by design)
+Connection to 172.30.0.2 80 port [tcp/*] succeeded!
+INFO  control 172.30.0.2:80 answers (no template): the route works
+PASS  control 172.30.0.2:80 blocked by the template (catch-all drop)

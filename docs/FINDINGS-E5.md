@@ -779,3 +779,139 @@ Pending on the test host:
 The renewal and `main` TLS tests run locally only. Making them CI gates
 (they assume the local project name) is for E5-14. The matrix and flood
 tests run in CI.
+
+## E5-05: Network exposure and the host firewall template
+
+Laptop (Docker Desktop 28.3.3), 2026-12-24. Design, tables and decisions:
+`docs/NETWORK.md`. Template: `install/firewall/`. Evidence:
+`docs/evidence/E5-05/`. On the laptop, every connection reaches the
+containers through Docker Desktop's port forwarding, so a firewall lab stands
+in for the test host. The lab is a Linux host of its own (Docker in Docker,
+with its own kernel firewall tables and engine), plus outside machines with
+known source addresses (`prototype/tests/e5-05/lab.sh`).
+
+### 1. Findings
+
+- **The trap is real on this Docker version.** An INPUT rule blocking the
+  webmail port for one source has no effect: the port still answers, and the
+  rule counts zero packets. The same rule in DOCKER-USER blocks it.
+- **A container that is only on internal networks cannot publish a port.**
+  Docker silently ignores the publication. This shaped the segmentation:
+  webmail and admin need a bridge of their own for their published port. The
+  test overlay gives imap a test-only bridge for its test IMAP port.
+- **Turning off address translation is not an outbound block.** On Docker
+  Desktop the VM translates anyway, so webmail and admin still reached the
+  outside. The block is a firewall rule on their bridges, which are named for
+  it (`ct-web`, `ct-admin`; `ct-edge` for the mta).
+- **Docker 28 drops direct routed access to container addresses** by itself.
+  A stranger with a route to the container networks reached nothing, even
+  without the template. A positive control proves the route works: a
+  throwaway container on a network in Docker's "routed" mode answered the
+  same stranger. The template's catch-all drop blocks even that control, so
+  it is a real second layer.
+- **The rules must load before Docker starts.** Docker keeps an existing
+  DOCKER-USER chain, so the rules load first and Docker keeps them. Without
+  the boot unit, a reboot exposes webmail and admin again.
+
+### 2. Segmentation (`reach.txt`)
+
+The single network is replaced by five:
+
+| Network | Members | Kind |
+|---|---|---|
+| edge | mta | the only route out |
+| mailbox | mta, imap, webmail | internal |
+| signing | mta, dkim | internal |
+| web | webmail | published port only |
+| admin | admin | published port only |
+
+From each container, the result is:
+
+- admin reaches no other container;
+- dkim reaches only the mta;
+- webmail does not reach dkim or admin;
+- imap and dkim have no route out.
+
+One residue remains: imap can open the webmail's port 80, because both are on
+`mailbox`. Separating them would need one more network for a minor gain.
+
+### 3. Scans and the template (`lab/`)
+
+| Check | Result |
+|---|---|
+| Full TCP scan, management network | 22, 25, 8080 only |
+| Full TCP scan, terminator | 25, 8081 only |
+| Full TCP scan, stranger | 25 only |
+| UDP (top 50) | nothing answers |
+| Internal ports at the host's external address (24, 143, 12345, 587, 8892, 2375, 2376) | closed |
+| Docker API on the network | none (socket file only) |
+| IPv6 | nothing answers |
+| Reboot with the rules loaded first | all scans pass |
+
+Each rule was removed in turn:
+
+- **Detected** for every rule whose effect a probe can see: mail, terminator
+  and management allows, SSH allow, the host's final drop, the mta's port 25
+  and DNS allows, and the final outbound drop. The webmail and admin drops are
+  detected when the catch-all is off.
+- **Not visible** for the backstops: the catch-all (Docker already drops
+  routed access), the webmail and admin outbound drops (no address
+  translation, plus the final drop), the invalid-packet drop, and host
+  housekeeping rules (loopback, ping, replies, host DNS).
+
+### 4. Outbound
+
+The suite passed 108/108 with the template's outbound rules loaded in Docker
+Desktop's VM, while the connection tracker recorded all 19,223 new
+connections. Every container connection went to another appliance container
+or to a test service (main, the test DNS). There were none to the outside:
+no update check, no revocation lookup, no time synchronization. Nothing hung.
+Unexpected attempts: none.
+
+In the lab, the mta reaches only TCP 25 and the resolver; webmail, admin,
+imap and dkim reach nothing outside.
+
+Limit: name lookups go to Docker's resolver inside each container, so the
+host-side watch does not show them.
+
+### 5. Decisions
+
+| Decision | Choice | Reason |
+|---|---|---|
+| Firewall tool | iptables (DOCKER-USER), with notes for ufw, firewalld and network firewalls | DOCKER-USER is an iptables chain; ufw and firewalld write INPUT, which the trap bypasses |
+| IPv6 | IPv4 only; the readiness check refuses an IPv6 bind address | the template has no IPv6 rules; an IPv6 publication would bypass them |
+| Segmentation | five networks, implemented | cheap, and the suite passes unchanged |
+| Bridge names | fixed (`ct-edge`, `ct-web`, `ct-admin`) | the firewall must name them; consequence: one appliance per host |
+
+### 6. Settings and checks changed
+
+- `compose.release.yaml`: the networks.
+- `compose.test-overlay.yaml`: test services on `edge`; imap's test bridge;
+  config-init without a network.
+- `install/lib/validate.sh`: IPv6 bind refused.
+- `check_compose.py`: networks, internal flags, address translation, bridge
+  names (5 new breaks).
+- `audit-hardening.sh`: networks per container and internal networks
+  (93 checks; new break detected).
+- `test-validate.sh`: 25 cases.
+
+### 7. Acceptance status
+
+| Criterion | Status |
+|---|---|
+| P5: the outside scan shows exactly the intended ports and sources; internal ports unreachable from other machines and from the host's external address | **PASS** in the lab; from a separate physical machine: pending: test host |
+| The trap reproduced and recorded; the template blocks port 80 from an unauthorized source despite publishing | PASS (`lab/trap.txt`, `lab/template.txt`) |
+| The test script passes against the template and fails when a rule is removed | PASS for every rule with a visible effect; the backstops are listed (`lab/breaks.txt`) |
+| Unexpected outbound attempts | none (`watch/report.txt`) |
+| The outbound-restricted run passes the suite | PASS (108/108) |
+| IPv6 decision recorded and tested | PASS (IPv4 only; `lab/ipv6.txt`) |
+| Evidence | `docs/evidence/E5-05/` |
+
+Pending on the test host:
+
+- a reboot with systemd;
+- the scan from a separate machine;
+- ufw or firewalld next to the template.
+
+Not yet in CI: the lab needs a privileged container and takes about 30
+minutes. Making it a CI gate is for E5-14.

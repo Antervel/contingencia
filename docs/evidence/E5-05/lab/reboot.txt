@@ -1,0 +1,93 @@
+=== Reboot WITHOUT the boot unit: the rules are gone
+ Container contingency-e505-lab-host-1  Restarting
+ Container contingency-e505-lab-host-1  Started
+rules absent
+PASS  8025/tcp test sink API: closed
+PASS  3306/tcp database: closed
+PASS  5432/tcp database: closed
+--- 18 PASS, 2 FAIL
+=== Reboot WITH the boot unit (rules loaded before the engine starts)
+ Container contingency-e505-lab-host-1  Restarting
+ Container contingency-e505-lab-host-1  Started
+contingency-firewall: 28 rules loaded
+contingencia-webmail-1 Up 7 seconds (healthy)
+contingencia-mta-1 Up 7 seconds (healthy)
+contingencia-imap-1 Up 7 seconds (healthy)
+contingencia-dkim-1 Up 7 seconds (healthy)
+contingencia-admin-1 Up 7 seconds (healthy)
+Chain DOCKER-USER (1 references)
+num  target     prot opt source               destination         
+1    CT-DOCKER  all  --  0.0.0.0/0            0.0.0.0/0           
+2    RETURN     all  --  0.0.0.0/0            0.0.0.0/0           
+[mgmt] --- 203.0.113.10, from this machine (allowed: admin,ssh)
+[mgmt] PASS  25/tcp mail (mta): open
+[mgmt] PASS  8081/tcp webmail (only the terminator): closed
+[mgmt] PASS  8080/tcp admin: open
+[mgmt] PASS  22/tcp host remote login: open
+[mgmt] PASS  24/tcp LMTP (imap): closed
+[mgmt] PASS  143/tcp IMAP (imap): closed
+[mgmt] PASS  993/tcp IMAPS: closed
+[mgmt] PASS  110/tcp POP3: closed
+[mgmt] PASS  995/tcp POP3S: closed
+[mgmt] PASS  4190/tcp ManageSieve: closed
+[mgmt] PASS  12345/tcp authentication (imap): closed
+[mgmt] PASS  587/tcp submission (mta): closed
+[mgmt] PASS  465/tcp submissions: closed
+[mgmt] PASS  8892/tcp milter (dkim): closed
+[mgmt] PASS  2375/tcp Docker API: closed
+[mgmt] PASS  2376/tcp Docker API (TLS): closed
+[mgmt] PASS  80/tcp HTTP (webmail container port): closed
+[mgmt] PASS  8025/tcp test sink API: closed
+[mgmt] PASS  3306/tcp database: closed
+[mgmt] PASS  5432/tcp database: closed
+[mgmt] --- all TCP ports (nmap -p- -sT)
+[mgmt] PASS  all TCP ports: open only 22,25,8080
+[mgmt] --- 21 PASS, 0 FAIL
+[terminator] --- 203.0.113.10, from this machine (allowed: web)
+[terminator] PASS  25/tcp mail (mta): open
+[terminator] PASS  8081/tcp webmail: open
+[terminator] PASS  8080/tcp admin (only the management network): closed
+[terminator] PASS  22/tcp host remote login (only the management network): closed
+[terminator] PASS  24/tcp LMTP (imap): closed
+[terminator] PASS  143/tcp IMAP (imap): closed
+[terminator] PASS  993/tcp IMAPS: closed
+[terminator] PASS  110/tcp POP3: closed
+[terminator] PASS  995/tcp POP3S: closed
+[terminator] PASS  4190/tcp ManageSieve: closed
+[terminator] PASS  12345/tcp authentication (imap): closed
+[terminator] PASS  587/tcp submission (mta): closed
+[terminator] PASS  465/tcp submissions: closed
+[terminator] PASS  8892/tcp milter (dkim): closed
+[terminator] PASS  2375/tcp Docker API: closed
+[terminator] PASS  2376/tcp Docker API (TLS): closed
+[terminator] PASS  80/tcp HTTP (webmail container port): closed
+[terminator] PASS  8025/tcp test sink API: closed
+[terminator] PASS  3306/tcp database: closed
+[terminator] PASS  5432/tcp database: closed
+[terminator] --- all TCP ports (nmap -p- -sT)
+[terminator] PASS  all TCP ports: open only 25,8081
+[terminator] --- 21 PASS, 0 FAIL
+[stranger] --- 203.0.113.10, from this machine (allowed: none)
+[stranger] PASS  25/tcp mail (mta): open
+[stranger] PASS  8081/tcp webmail (only the terminator): closed
+[stranger] PASS  8080/tcp admin (only the management network): closed
+[stranger] PASS  22/tcp host remote login (only the management network): closed
+[stranger] PASS  24/tcp LMTP (imap): closed
+[stranger] PASS  143/tcp IMAP (imap): closed
+[stranger] PASS  993/tcp IMAPS: closed
+[stranger] PASS  110/tcp POP3: closed
+[stranger] PASS  995/tcp POP3S: closed
+[stranger] PASS  4190/tcp ManageSieve: closed
+[stranger] PASS  12345/tcp authentication (imap): closed
+[stranger] PASS  587/tcp submission (mta): closed
+[stranger] PASS  465/tcp submissions: closed
+[stranger] PASS  8892/tcp milter (dkim): closed
+[stranger] PASS  2375/tcp Docker API: closed
+[stranger] PASS  2376/tcp Docker API (TLS): closed
+[stranger] PASS  80/tcp HTTP (webmail container port): closed
+[stranger] PASS  8025/tcp test sink API: closed
+[stranger] PASS  3306/tcp database: closed
+[stranger] PASS  5432/tcp database: closed
+[stranger] --- all TCP ports (nmap -p- -sT)
+[stranger] PASS  all TCP ports: open only 25
+[stranger] --- 21 PASS, 0 FAIL

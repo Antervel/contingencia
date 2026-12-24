@@ -92,6 +92,11 @@ services:
     tmpfs:
       - /var/tmp'
 
+case_break "webmail on the signing network (E5-05)" webmail "webmail: networks are" '
+services:
+  webmail:
+    networks: [web, mailbox, signing]'
+
 image=$(docker inspect --format '{{.Config.Image}}' "$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter label=com.docker.compose.service=admin)")
 docker tag "$image" "${image%:*}:latest"
 case_break "unpinned tag" admin "admin: image" "

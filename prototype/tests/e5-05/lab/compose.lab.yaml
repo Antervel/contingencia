@@ -1,0 +1,68 @@
+# The E5-05 firewall lab (test only; prototype/tests/e5-05/lab.sh drives it).
+# One "outside" network with fixed documentation addresses (TEST-NET-3), so
+# that each outside machine has a known source address:
+#   203.0.113.10  the appliance host (Docker in Docker)
+#   203.0.113.5   a machine of the management network (203.0.113.0/29)
+#   203.0.113.20  the client's web terminator
+#   203.0.113.99  a stranger (anyone on the internet)
+#   203.0.113.40  "the internet": listeners on 25, 80, 443 and 53
+name: contingency-e505-lab
+services:
+  host:
+    build: {context: ., dockerfile: host.Dockerfile}
+    image: contingency-e505-host
+    privileged: true
+    hostname: lab-host
+    environment:
+      DOCKER_TLS_CERTDIR: ""
+    volumes:
+      - host-docker:/var/lib/docker
+      - ./runtime:/lab
+    networks:
+      outside:
+        ipv4_address: 203.0.113.10
+        ipv6_address: fd00:e505::10
+  mgmt:
+    image: contingency-e505-client
+    command: ["sleep", "infinity"]
+    init: true
+    cap_add: [NET_ADMIN, NET_RAW]
+    networks:
+      outside: {ipv4_address: 203.0.113.5, ipv6_address: "fd00:e505::5"}
+  terminator:
+    image: contingency-e505-client
+    command: ["sleep", "infinity"]
+    init: true
+    cap_add: [NET_ADMIN, NET_RAW]
+    networks:
+      outside: {ipv4_address: 203.0.113.20, ipv6_address: "fd00:e505::20"}
+  stranger:
+    image: contingency-e505-client
+    command: ["sleep", "infinity"]
+    init: true
+    cap_add: [NET_ADMIN, NET_RAW]
+    networks:
+      outside: {ipv4_address: 203.0.113.99, ipv6_address: "fd00:e505::99"}
+  internet:
+    image: contingency-e505-client
+    init: true
+    command:
+      - sh
+      - -c
+      - |
+        socat -T5 TCP-LISTEN:25,fork,reuseaddr SYSTEM:'echo 220 internet.test ESMTP; sleep 1' &
+        socat -T5 TCP-LISTEN:80,fork,reuseaddr SYSTEM:'echo HTTP/1.0 200 OK; echo' &
+        socat -T5 TCP-LISTEN:443,fork,reuseaddr SYSTEM:'echo hello' &
+        socat -T5 TCP-LISTEN:53,fork,reuseaddr SYSTEM:'echo dns' &
+        wait
+    networks:
+      outside: {ipv4_address: 203.0.113.40, ipv6_address: "fd00:e505::40"}
+networks:
+  outside:
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: 203.0.113.0/24
+        - subnet: fd00:e505::/64
+volumes:
+  host-docker:

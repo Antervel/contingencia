@@ -7,7 +7,8 @@
 #
 # It adds: the seed of the prototype fixture state (config-init), the fake main
 # mail server (a Mailpit sink), the test DNS and verifier (profile "test"), and
-# the extra test ports on the loopback (submission and IMAP).
+# the extra test ports on the loopback (submission and IMAP). The test services
+# join the mta's "edge" network: main and the test DNS stand for the outside.
 
 services:
   # config-init (Epic 4, ticket E4-08): one-shot seed of the empty shared
@@ -15,8 +16,7 @@ services:
   config-init:
     image: ghcr.io/antervel/contingencia/dkim:${CONTINGENCY_TAG}
     entrypoint: ["/bin/sh", "/seed/seed.sh"]
-    networks:
-      - appliance
+    network_mode: none
     volumes:
       - ./prototype/init/seed.sh:/seed/seed.sh:ro
       - ./prototype/config/generated:/seed/generated:ro
@@ -38,6 +38,11 @@ services:
       - "127.0.0.1:5587:587"
 
   imap:
+    # The mailbox network is internal, and Docker publishes no port of a
+    # container that is only on internal networks: the test IMAP port needs a
+    # test-only bridge (E5-05).
+    networks:
+      - imap-test
     ports:
       - "127.0.0.1:1143:143"
 
@@ -45,7 +50,7 @@ services:
   main:
     image: axllent/mailpit:v1.21.8
     networks:
-      - appliance
+      - edge
     ports:
       - "127.0.0.1:2526:1025"
       - "127.0.0.1:8025:8025"
@@ -63,7 +68,7 @@ services:
     entrypoint: ["sleep", "infinity"]
     init: true
     networks:
-      appliance:
+      edge:
         aliases: [sender.test]
     healthcheck:
       # Trivial, so that "up --wait" can wait for it.
@@ -81,7 +86,7 @@ services:
     profiles:
       - test
     networks:
-      - appliance
+      - edge
     volumes:
       - ./prototype/dns/dkim.conf:/etc/dnsmasq.d/dkim.conf:ro
     healthcheck:
@@ -97,12 +102,16 @@ services:
     depends_on:
       - dns
     networks:
-      - appliance
+      - edge
     volumes:
       - ./prototype/keys:/keys:ro
     healthcheck:
       disable: true
     restart: "no"
+
+networks:
+  imap-test:
+    driver: bridge
 
 volumes:
   mailpit:

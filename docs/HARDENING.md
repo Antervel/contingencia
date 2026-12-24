@@ -23,6 +23,7 @@ volumes, the health checks, the whole scenario suite, the webmail smoke test
 | System call filter, access profile | Docker's defaults, never disabled (`unconfined` is refused by the audit) |
 | Privileged, host network / process / IPC space, devices | none |
 | Docker socket | `admin` only |
+| Networks (E5-05) | each container only on the networks of the containers it talks to; `mailbox` and `signing` internal; only `mta` reaches the outside (docs/NETWORK.md, section 4); checked by the audit |
 | Memory | limit with `memswap_limit` equal to it (no swap beyond the limit) |
 | Processes | `pids_limit` per container |
 | Open files | the runtime default, 1,048,576 per process (measured in mta and imap); far above what Dovecot (1,000 clients per service) and Postfix (100 processes per service) open, so no lower or higher limit is set |

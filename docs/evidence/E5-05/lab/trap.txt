@@ -1,0 +1,11 @@
+=== The trap: block the webmail port (8081) for the stranger with an ordinary INPUT rule
+1        0     0 DROP       tcp  --  *      *       203.0.113.99         0.0.0.0/0            tcp dpt:8081
+--- the stranger tries the webmail port
+Connection to 203.0.113.10 8081 port [tcp/*] succeeded!
+RESULT: 8081 ANSWERS the stranger despite the INPUT rule (trap reproduced)
+    0     0 DROP       tcp  --  *      *       203.0.113.99         0.0.0.0/0            tcp dpt:8081
+--- packets counted by the INPUT rule (0: the packets never reached INPUT)
+    0     0 DROP       tcp  --  *      *       203.0.113.99         0.0.0.0/0            tcp dpt:8081
+=== The same block in DOCKER-USER (original destination port 8081)
+RESULT: 8081 is blocked for the stranger by the DOCKER-USER rule
+    3   180 DROP       tcp  --  *      *       203.0.113.99         0.0.0.0/0            ctorigdstport 8081 ctdir ORIGINAL

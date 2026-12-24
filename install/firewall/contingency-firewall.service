@@ -1,0 +1,27 @@
+# contingency-firewall.service (ticket E5-05, docs/NETWORK.md): loads the
+# appliance firewall rules at boot, BEFORE Docker starts its containers, so
+# that no published port is ever open without them. Docker keeps the existing
+# DOCKER-USER chain and its rules when it starts or restarts.
+#
+#   install -m 0755 install/firewall/contingency-firewall.sh /usr/local/sbin/
+#   install -m 0644 install/firewall/contingency-firewall.service /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable contingency-firewall.service
+#
+# Only after the rules were tried with "contingency-firewall.sh trial" and
+# confirmed (see install/firewall/README.md).
+
+[Unit]
+Description=Contingency appliance firewall rules (DOCKER-USER and INPUT)
+Wants=network-pre.target
+Before=network-pre.target docker.service
+DefaultDependencies=no
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/contingency-firewall.sh --conf /etc/contingency/firewall.conf apply
+ExecStop=/usr/local/sbin/contingency-firewall.sh --conf /etc/contingency/firewall.conf remove
+
+[Install]
+WantedBy=multi-user.target

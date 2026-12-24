@@ -48,6 +48,7 @@ if [ -z "$PROJECT" ] && [ -f .env ]; then
     PROJECT=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' .env | tail -n 1)
 fi
 PROJECT=${PROJECT:-contingency}
+PROJECT_NET_PREFIX="${PROJECT}_"
 
 SERVICES="admin imap dkim mta webmail"
 FAILS=0
@@ -119,6 +120,17 @@ mounts_of() {
             "/usr/src/roundcubemail/config/config.inc.php|bind|false" \
             "/var/roundcube/config|bind|false" \
             "/var/roundcube/db|volume|true" ;;
+    esac
+}
+
+# Networks (E5-05, docs/NETWORK.md), without the project prefix, sorted.
+networks_of() {
+    case "$1" in
+        admin) echo "admin" ;;
+        imap) echo "mailbox" ;;
+        dkim) echo "signing" ;;
+        mta) echo "edge mailbox signing" ;;
+        webmail) echo "mailbox web" ;;
     esac
 }
 
@@ -221,6 +233,13 @@ for svc in $SERVICES; do
     [ "$(i '{{len .HostConfig.Devices}}')" = "0" ] && pass "$svc: no devices" \
         || fail "$svc: has devices"
 
+    # Networks: exactly the documented ones (E5-05).
+    nets=$(i '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' \
+        | tr ' ' '\n' | sed -n "s/^$PROJECT_NET_PREFIX//p" | sort | tr '\n' ' ' | sed 's/ $//')
+    want=$(networks_of "$svc")
+    [ "$nets" = "$want" ] && pass "$svc: networks $want" \
+        || fail "$svc: networks are '$nets', expected '$want'"
+
     # Published ports: exactly the documented one, at the configured address.
     ports=$(i '{{range $k, $v := .HostConfig.PortBindings}}{{$k}}={{range $v}}{{.HostIp}}:{{.HostPort}}{{end}} {{end}}' | sorted)
     # shellcheck disable=SC2046 # the three words of port_of
@@ -261,6 +280,12 @@ for svc in $SERVICES; do
             esac ;;
         *) fail "$svc: image '$image' is not pinned" ;;
     esac
+done
+
+# The mailbox and signing networks have no route out (E5-05).
+for n in mailbox signing; do
+    [ "$(docker network inspect -f '{{.Internal}}' "${PROJECT_NET_PREFIX}$n" 2>/dev/null)" = "true" ] \
+        && pass "network $n: internal" || fail "network $n: not internal (or missing)"
 done
 
 # No extra containers in the project.

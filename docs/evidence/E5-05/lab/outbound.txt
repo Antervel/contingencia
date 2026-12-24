@@ -1,0 +1,27 @@
+=== Outbound with RESTRICT_OUTBOUND=yes: from inside each container (its own network namespace)
+mta -> 203.0.113.40:25: open
+mta -> 203.0.113.40:53: open
+mta -> 203.0.113.40:80: blocked
+mta -> 203.0.113.40:443: blocked
+webmail -> 203.0.113.40:25: blocked
+webmail -> 203.0.113.40:53: blocked
+webmail -> 203.0.113.40:80: blocked
+webmail -> 203.0.113.40:443: blocked
+admin -> 203.0.113.40:25: blocked
+admin -> 203.0.113.40:53: blocked
+admin -> 203.0.113.40:80: blocked
+admin -> 203.0.113.40:443: blocked
+imap -> 203.0.113.40:25: blocked
+imap -> 203.0.113.40:53: blocked
+imap -> 203.0.113.40:80: blocked
+imap -> 203.0.113.40:443: blocked
+dkim -> 203.0.113.40:25: blocked
+dkim -> 203.0.113.40:53: blocked
+dkim -> 203.0.113.40:80: blocked
+dkim -> 203.0.113.40:443: blocked
+--- the drops counted (CT-DROP)
+Chain CT-DROP (8 references)
+ pkts bytes target     prot opt in     out     source               destination         
+   13   780 LOG        all  --  *      *       0.0.0.0/0            0.0.0.0/0            limit: avg 5/min burst 10 LOG flags 0 level 4 prefix "contingency-drop:"
+   30  1800 DROP       all  --  *      *       0.0.0.0/0            0.0.0.0/0           
+--- the kernel log of drops (limited)

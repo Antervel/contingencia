@@ -16,6 +16,9 @@ input and fails (exit 1) on any of:
     adds one outside its documented set, lacks no-new-privileges, disables a
     security profile, has a writable root file system, or mounts the Docker
     socket (only admin may).
+  - (E5-05, docs/NETWORK.md) a service on networks other than its own set,
+    a mailbox or signing network that is not internal, or a web or admin
+    network with outgoing address translation.
 
 Usage: docker compose --env-file install/test.env -f compose.release.yaml \
            config --format json | python3 install/tests/check_compose.py
@@ -35,6 +38,19 @@ ALLOWED_CAPS = {
     "mta": {"CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID", "SYS_CHROOT"},
     "webmail": {"CHOWN", "SETGID", "SETUID"},
 }
+
+# The networks of each service (docs/NETWORK.md, E5-05).
+EXPECTED_NETWORKS = {
+    "admin": {"admin"},
+    "imap": {"mailbox"},
+    "dkim": {"signing"},
+    "mta": {"edge", "mailbox", "signing"},
+    "webmail": {"web", "mailbox"},
+}
+INTERNAL_NETWORKS = {"mailbox", "signing"}
+NO_MASQUERADE_NETWORKS = {"web", "admin"}
+# The bridge names the host firewall rules refer to (install/firewall/).
+BRIDGE_NAMES = {"edge": "ct-edge", "web": "ct-web", "admin": "ct-admin"}
 
 errors = []
 
@@ -124,6 +140,25 @@ def main():
     for name, target, host_ip, pub in published:
         if not host_ip:
             err(f"{name}: port {target} is published on every address (no address configured)")
+    for name, svc in sorted(services.items()):
+        nets = set((svc.get("networks") or {}).keys())
+        if svc.get("network_mode"):
+            nets = {"mode:" + svc["network_mode"]}
+        want = EXPECTED_NETWORKS.get(name)
+        if want is not None and nets != want:
+            err(f"{name}: is on networks {sorted(nets)}, expected {sorted(want)}")
+    networks = config.get("networks") or {}
+    for nname in sorted(INTERNAL_NETWORKS):
+        if not (networks.get(nname) or {}).get("internal"):
+            err(f"network {nname}: is not internal")
+    for nname in sorted(NO_MASQUERADE_NETWORKS):
+        opts = (networks.get(nname) or {}).get("driver_opts") or {}
+        if str(opts.get("com.docker.network.bridge.enable_ip_masquerade", "")).lower() != "false":
+            err(f"network {nname}: has outgoing address translation")
+    for nname, bridge in sorted(BRIDGE_NAMES.items()):
+        opts = (networks.get(nname) or {}).get("driver_opts") or {}
+        if opts.get("com.docker.network.bridge.name") != bridge:
+            err(f"network {nname}: the bridge is not named {bridge} (the firewall rules name it)")
     for vname, vol in sorted((config.get("volumes") or {}).items()):
         if not vol.get("name") or vol.get("name") == vname:
             err(f"volume {vname}: no explicit name")

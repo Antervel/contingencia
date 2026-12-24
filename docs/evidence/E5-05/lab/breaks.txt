@@ -1,0 +1,40 @@
+=== The quick pattern with every rule (no line: all as expected)
+=== Each rule removed in turn (DROP_OTHER_FORWARD=yes)
+CT-DOCKER 1: -A CT-DOCKER -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN -> DETECTED: mgmt->203.0.113.10:25 closed (expected open);mgmt->203.0.113.10:8080 closed (expected open);terminator->203.0.113.10:8081 closed (expected open);
+CT-DOCKER 2: -A CT-DOCKER -m conntrack --ctstate INVALID -j CT-DROP -> not visible
+CT-DOCKER 3: -A CT-DOCKER -i eth0 -p tcp -m conntrack --ctorigdst 203.0.113.10 --ctorigdstport 25 --ctdir ORIGINAL -j RETURN -> DETECTED: mgmt->203.0.113.10:25 closed (expected open);stranger->203.0.113.10:25 closed (expected open);
+CT-DOCKER 4: -A CT-DOCKER -s 203.0.113.20/32 -i eth0 -p tcp -m conntrack --ctorigdst 203.0.113.10 --ctorigdstport 8081 --ctdir ORIGINAL -j RETURN -> DETECTED: terminator->203.0.113.10:8081 closed (expected open);
+CT-DOCKER 5: -A CT-DOCKER -i eth0 -p tcp -m conntrack --ctorigdst 203.0.113.10 --ctorigdstport 8081 --ctdir ORIGINAL -j CT-DROP -> not visible
+CT-DOCKER 6: -A CT-DOCKER -s 203.0.113.0/29 -i eth0 -p tcp -m conntrack --ctorigdst 203.0.113.10 --ctorigdstport 8080 --ctdir ORIGINAL -j RETURN -> DETECTED: mgmt->203.0.113.10:8080 closed (expected open);
+CT-DOCKER 7: -A CT-DOCKER -i eth0 -p tcp -m conntrack --ctorigdst 203.0.113.10 --ctorigdstport 8080 --ctdir ORIGINAL -j CT-DROP -> not visible
+CT-DOCKER 8: -A CT-DOCKER -i eth0 -j CT-DROP -> not visible
+CT-DOCKER 9: -A CT-DOCKER -i ct-web -o eth0 -j CT-DROP -> not visible
+CT-DOCKER 10: -A CT-DOCKER -i ct-admin -o eth0 -j CT-DROP -> not visible
+CT-DOCKER 11: -A CT-DOCKER -i ct-edge -o eth0 -p tcp -m tcp --dport 25 -j RETURN -> DETECTED: mta->203.0.113.40:25 closed (expected open);
+CT-DOCKER 12: -A CT-DOCKER -d 203.0.113.40/32 -i ct-edge -o eth0 -p udp -m udp --dport 53 -j RETURN -> not visible
+CT-DOCKER 13: -A CT-DOCKER -d 203.0.113.40/32 -i ct-edge -o eth0 -p tcp -m tcp --dport 53 -j RETURN -> DETECTED: mta->203.0.113.40:53 closed (expected open);
+CT-DOCKER 14: -A CT-DOCKER -o eth0 -j CT-DROP -> DETECTED: mta->203.0.113.40:80 open (expected closed);
+CT-DOCKER 15: -A CT-DOCKER -j RETURN -> not visible
+CT-INPUT 1: -A CT-INPUT -i lo -j ACCEPT -> not visible
+CT-INPUT 2: -A CT-INPUT -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT -> not visible
+CT-INPUT 3: -A CT-INPUT -m conntrack --ctstate INVALID -j DROP -> not visible
+CT-INPUT 4: -A CT-INPUT -p icmp -m icmp --icmp-type 8 -m limit --limit 10/sec -j ACCEPT -> not visible
+CT-INPUT 5: -A CT-INPUT -s 203.0.113.0/29 -p tcp -m tcp --dport 22 -j ACCEPT -> DETECTED: mgmt->203.0.113.10:22 closed (expected open);
+CT-INPUT 6: -A CT-INPUT -i ct-edge -p udp -m udp --dport 53 -j ACCEPT -> not visible
+CT-INPUT 7: -A CT-INPUT -i ct-edge -p tcp -m tcp --dport 53 -j ACCEPT -> not visible
+CT-INPUT 8: -A CT-INPUT -j CT-DROP -> DETECTED: terminator->203.0.113.10:22 open (expected closed);stranger->203.0.113.10:22 open (expected closed);
+=== Each rule removed in turn (DROP_OTHER_FORWARD=no: the per-port drops alone)
+CT-DOCKER 1: -A CT-DOCKER -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN -> DETECTED: mgmt->203.0.113.10:25 closed (expected open);mgmt->203.0.113.10:8080 closed (expected open);terminator->203.0.113.10:8081 closed (expected open);
+CT-DOCKER 2: -A CT-DOCKER -m conntrack --ctstate INVALID -j CT-DROP -> not visible
+CT-DOCKER 3: -A CT-DOCKER -i eth0 -p tcp -m conntrack --ctorigdst 203.0.113.10 --ctorigdstport 25 --ctdir ORIGINAL -j RETURN -> not visible
+CT-DOCKER 4: -A CT-DOCKER -s 203.0.113.20/32 -i eth0 -p tcp -m conntrack --ctorigdst 203.0.113.10 --ctorigdstport 8081 --ctdir ORIGINAL -j RETURN -> DETECTED: terminator->203.0.113.10:8081 closed (expected open);
+CT-DOCKER 5: -A CT-DOCKER -i eth0 -p tcp -m conntrack --ctorigdst 203.0.113.10 --ctorigdstport 8081 --ctdir ORIGINAL -j CT-DROP -> DETECTED: mgmt->203.0.113.10:8081 open (expected closed);stranger->203.0.113.10:8081 open (expected closed);
+CT-DOCKER 6: -A CT-DOCKER -s 203.0.113.0/29 -i eth0 -p tcp -m conntrack --ctorigdst 203.0.113.10 --ctorigdstport 8080 --ctdir ORIGINAL -j RETURN -> DETECTED: mgmt->203.0.113.10:8080 closed (expected open);
+CT-DOCKER 7: -A CT-DOCKER -i eth0 -p tcp -m conntrack --ctorigdst 203.0.113.10 --ctorigdstport 8080 --ctdir ORIGINAL -j CT-DROP -> DETECTED: terminator->203.0.113.10:8080 open (expected closed);stranger->203.0.113.10:8080 open (expected closed);
+CT-DOCKER 8: -A CT-DOCKER -i ct-web -o eth0 -j CT-DROP -> not visible
+CT-DOCKER 9: -A CT-DOCKER -i ct-admin -o eth0 -j CT-DROP -> not visible
+CT-DOCKER 10: -A CT-DOCKER -i ct-edge -o eth0 -p tcp -m tcp --dport 25 -j RETURN -> DETECTED: mta->203.0.113.40:25 closed (expected open);
+CT-DOCKER 11: -A CT-DOCKER -d 203.0.113.40/32 -i ct-edge -o eth0 -p udp -m udp --dport 53 -j RETURN -> not visible
+CT-DOCKER 12: -A CT-DOCKER -d 203.0.113.40/32 -i ct-edge -o eth0 -p tcp -m tcp --dport 53 -j RETURN -> DETECTED: mta->203.0.113.40:53 closed (expected open);
+CT-DOCKER 13: -A CT-DOCKER -o eth0 -j CT-DROP -> DETECTED: mta->203.0.113.40:80 open (expected closed);
+CT-DOCKER 14: -A CT-DOCKER -j RETURN -> not visible

@@ -1,0 +1,170 @@
+=== The template's rules (print), then apply
+iptables -N CT-DROP
+iptables -A CT-DROP -m limit --limit 5/min --limit-burst 10 -j LOG --log-prefix contingency-drop: --log-level 4
+iptables -A CT-DROP -j DROP
+iptables -N CT-DOCKER
+iptables -A CT-DOCKER -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+iptables -A CT-DOCKER -m conntrack --ctstate INVALID -j CT-DROP
+iptables -A CT-DOCKER -i eth0 -p tcp -m conntrack --ctorigdst 203.0.113.10 --ctorigdstport 25 --ctdir ORIGINAL -j RETURN
+iptables -A CT-DOCKER -i eth0 -s 203.0.113.20 -p tcp -m conntrack --ctorigdst 203.0.113.10 --ctorigdstport 8081 --ctdir ORIGINAL -j RETURN
+iptables -A CT-DOCKER -i eth0 -p tcp -m conntrack --ctorigdst 203.0.113.10 --ctorigdstport 8081 --ctdir ORIGINAL -j CT-DROP
+iptables -A CT-DOCKER -i eth0 -s 203.0.113.0/29 -p tcp -m conntrack --ctorigdst 203.0.113.10 --ctorigdstport 8080 --ctdir ORIGINAL -j RETURN
+iptables -A CT-DOCKER -i eth0 -p tcp -m conntrack --ctorigdst 203.0.113.10 --ctorigdstport 8080 --ctdir ORIGINAL -j CT-DROP
+iptables -A CT-DOCKER -i eth0 -j CT-DROP
+iptables -A CT-DOCKER -i ct-web -o eth0 -j CT-DROP
+iptables -A CT-DOCKER -i ct-admin -o eth0 -j CT-DROP
+iptables -A CT-DOCKER -i ct-edge -o eth0 -p tcp --dport 25 -j RETURN
+iptables -A CT-DOCKER -i ct-edge -o eth0 -d 203.0.113.40 -p udp --dport 53 -j RETURN
+iptables -A CT-DOCKER -i ct-edge -o eth0 -d 203.0.113.40 -p tcp --dport 53 -j RETURN
+iptables -A CT-DOCKER -o eth0 -j CT-DROP
+iptables -A CT-DOCKER -j RETURN
+iptables -N CT-INPUT
+iptables -A CT-INPUT -i lo -j ACCEPT
+iptables -A CT-INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+iptables -A CT-INPUT -m conntrack --ctstate INVALID -j DROP
+iptables -A CT-INPUT -p icmp --icmp-type echo-request -m limit --limit 10/s -j ACCEPT
+iptables -A CT-INPUT -s 203.0.113.0/29 -p tcp --dport 22 -j ACCEPT
+iptables -A CT-INPUT -i ct-edge -p udp --dport 53 -j ACCEPT
+iptables -A CT-INPUT -i ct-edge -p tcp --dport 53 -j ACCEPT
+iptables -A CT-INPUT -j CT-DROP
+contingency-firewall: 28 rules loaded
+Chain DOCKER-USER (1 references)
+num   pkts bytes target     prot opt in     out     source               destination         
+1        0     0 CT-DOCKER  all  --  *      *       0.0.0.0/0            0.0.0.0/0           
+
+Chain CT-DOCKER (1 references)
+num   pkts bytes target     prot opt in     out     source               destination         
+1        0     0 RETURN     all  --  *      *       0.0.0.0/0            0.0.0.0/0            ctstate RELATED,ESTABLISHED
+2        0     0 CT-DROP    all  --  *      *       0.0.0.0/0            0.0.0.0/0            ctstate INVALID
+3        0     0 RETURN     tcp  --  eth0   *       0.0.0.0/0            0.0.0.0/0            ctorigdst 203.0.113.10 ctorigdstport 25 ctdir ORIGINAL
+4        0     0 RETURN     tcp  --  eth0   *       203.0.113.20         0.0.0.0/0            ctorigdst 203.0.113.10 ctorigdstport 8081 ctdir ORIGINAL
+5        0     0 CT-DROP    tcp  --  eth0   *       0.0.0.0/0            0.0.0.0/0            ctorigdst 203.0.113.10 ctorigdstport 8081 ctdir ORIGINAL
+6        0     0 RETURN     tcp  --  eth0   *       203.0.113.0/29       0.0.0.0/0            ctorigdst 203.0.113.10 ctorigdstport 8080 ctdir ORIGINAL
+7        0     0 CT-DROP    tcp  --  eth0   *       0.0.0.0/0            0.0.0.0/0            ctorigdst 203.0.113.10 ctorigdstport 8080 ctdir ORIGINAL
+8        0     0 CT-DROP    all  --  eth0   *       0.0.0.0/0            0.0.0.0/0           
+9        0     0 CT-DROP    all  --  ct-web eth0    0.0.0.0/0            0.0.0.0/0           
+10       0     0 CT-DROP    all  --  ct-admin eth0    0.0.0.0/0            0.0.0.0/0           
+11       0     0 RETURN     tcp  --  ct-edge eth0    0.0.0.0/0            0.0.0.0/0            tcp dpt:25
+12       0     0 RETURN     udp  --  ct-edge eth0    0.0.0.0/0            203.0.113.40         udp dpt:53
+13       0     0 RETURN     tcp  --  ct-edge eth0    0.0.0.0/0            203.0.113.40         tcp dpt:53
+14       0     0 CT-DROP    all  --  *      eth0    0.0.0.0/0            0.0.0.0/0           
+15       0     0 RETURN     all  --  *      *       0.0.0.0/0            0.0.0.0/0           
+
+Chain INPUT (policy ACCEPT 0 packets, 0 bytes)
+num   pkts bytes target     prot opt in     out     source               destination         
+1        0     0 CT-INPUT   all  --  *      *       0.0.0.0/0            0.0.0.0/0           
+
+Chain CT-INPUT (1 references)
+num   pkts bytes target     prot opt in     out     source               destination         
+1        0     0 ACCEPT     all  --  lo     *       0.0.0.0/0            0.0.0.0/0           
+2        0     0 ACCEPT     all  --  *      *       0.0.0.0/0            0.0.0.0/0            ctstate RELATED,ESTABLISHED
+3        0     0 DROP       all  --  *      *       0.0.0.0/0            0.0.0.0/0            ctstate INVALID
+4        0     0 ACCEPT     icmp --  *      *       0.0.0.0/0            0.0.0.0/0            icmptype 8 limit: avg 10/sec burst 5
+5        0     0 ACCEPT     tcp  --  *      *       203.0.113.0/29       0.0.0.0/0            tcp dpt:22
+6        0     0 ACCEPT     udp  --  ct-edge *       0.0.0.0/0            0.0.0.0/0            udp dpt:53
+7        0     0 ACCEPT     tcp  --  ct-edge *       0.0.0.0/0            0.0.0.0/0            tcp dpt:53
+8        0     0 CT-DROP    all  --  *      *       0.0.0.0/0            0.0.0.0/0           
+
+Chain CT-DROP (8 references)
+num   pkts bytes target     prot opt in     out     source               destination         
+1        0     0 LOG        all  --  *      *       0.0.0.0/0            0.0.0.0/0            limit: avg 5/min burst 10 LOG flags 0 level 4 prefix "contingency-drop:"
+2        0     0 DROP       all  --  *      *       0.0.0.0/0            0.0.0.0/0           
+
+=== The pattern from the three sources, with the rules, all TCP ports
+[mgmt] --- 203.0.113.10, from this machine (allowed: admin,ssh)
+[mgmt] PASS  25/tcp mail (mta): open
+[mgmt] PASS  8081/tcp webmail (only the terminator): closed
+[mgmt] PASS  8080/tcp admin: open
+[mgmt] PASS  22/tcp host remote login: open
+[mgmt] PASS  24/tcp LMTP (imap): closed
+[mgmt] PASS  143/tcp IMAP (imap): closed
+[mgmt] PASS  993/tcp IMAPS: closed
+[mgmt] PASS  110/tcp POP3: closed
+[mgmt] PASS  995/tcp POP3S: closed
+[mgmt] PASS  4190/tcp ManageSieve: closed
+[mgmt] PASS  12345/tcp authentication (imap): closed
+[mgmt] PASS  587/tcp submission (mta): closed
+[mgmt] PASS  465/tcp submissions: closed
+[mgmt] PASS  8892/tcp milter (dkim): closed
+[mgmt] PASS  2375/tcp Docker API: closed
+[mgmt] PASS  2376/tcp Docker API (TLS): closed
+[mgmt] PASS  80/tcp HTTP (webmail container port): closed
+[mgmt] PASS  8025/tcp test sink API: closed
+[mgmt] PASS  3306/tcp database: closed
+[mgmt] PASS  5432/tcp database: closed
+[mgmt] --- all TCP ports (nmap -p- -sT)
+[mgmt] PASS  all TCP ports: open only 22,25,8080
+[mgmt] --- 21 PASS, 0 FAIL
+[terminator] --- 203.0.113.10, from this machine (allowed: web)
+[terminator] PASS  25/tcp mail (mta): open
+[terminator] PASS  8081/tcp webmail: open
+[terminator] PASS  8080/tcp admin (only the management network): closed
+[terminator] PASS  22/tcp host remote login (only the management network): closed
+[terminator] PASS  24/tcp LMTP (imap): closed
+[terminator] PASS  143/tcp IMAP (imap): closed
+[terminator] PASS  993/tcp IMAPS: closed
+[terminator] PASS  110/tcp POP3: closed
+[terminator] PASS  995/tcp POP3S: closed
+[terminator] PASS  4190/tcp ManageSieve: closed
+[terminator] PASS  12345/tcp authentication (imap): closed
+[terminator] PASS  587/tcp submission (mta): closed
+[terminator] PASS  465/tcp submissions: closed
+[terminator] PASS  8892/tcp milter (dkim): closed
+[terminator] PASS  2375/tcp Docker API: closed
+[terminator] PASS  2376/tcp Docker API (TLS): closed
+[terminator] PASS  80/tcp HTTP (webmail container port): closed
+[terminator] PASS  8025/tcp test sink API: closed
+[terminator] PASS  3306/tcp database: closed
+[terminator] PASS  5432/tcp database: closed
+[terminator] --- all TCP ports (nmap -p- -sT)
+[terminator] PASS  all TCP ports: open only 25,8081
+[terminator] --- 21 PASS, 0 FAIL
+[stranger] --- 203.0.113.10, from this machine (allowed: none)
+[stranger] PASS  25/tcp mail (mta): open
+[stranger] PASS  8081/tcp webmail (only the terminator): closed
+[stranger] PASS  8080/tcp admin (only the management network): closed
+[stranger] PASS  22/tcp host remote login (only the management network): closed
+[stranger] PASS  24/tcp LMTP (imap): closed
+[stranger] PASS  143/tcp IMAP (imap): closed
+[stranger] PASS  993/tcp IMAPS: closed
+[stranger] PASS  110/tcp POP3: closed
+[stranger] PASS  995/tcp POP3S: closed
+[stranger] PASS  4190/tcp ManageSieve: closed
+[stranger] PASS  12345/tcp authentication (imap): closed
+[stranger] PASS  587/tcp submission (mta): closed
+[stranger] PASS  465/tcp submissions: closed
+[stranger] PASS  8892/tcp milter (dkim): closed
+[stranger] PASS  2375/tcp Docker API: closed
+[stranger] PASS  2376/tcp Docker API (TLS): closed
+[stranger] PASS  80/tcp HTTP (webmail container port): closed
+[stranger] PASS  8025/tcp test sink API: closed
+[stranger] PASS  3306/tcp database: closed
+[stranger] PASS  5432/tcp database: closed
+[stranger] --- all TCP ports (nmap -p- -sT)
+[stranger] PASS  all TCP ports: open only 25
+[stranger] --- 21 PASS, 0 FAIL
+=== UDP sample from the stranger
+--- 203.0.113.10, from this machine (allowed: none)
+PASS  25/tcp mail (mta): open
+PASS  8081/tcp webmail (only the terminator): closed
+PASS  8080/tcp admin (only the management network): closed
+PASS  22/tcp host remote login (only the management network): closed
+PASS  24/tcp LMTP (imap): closed
+PASS  143/tcp IMAP (imap): closed
+PASS  993/tcp IMAPS: closed
+PASS  110/tcp POP3: closed
+PASS  995/tcp POP3S: closed
+PASS  4190/tcp ManageSieve: closed
+PASS  12345/tcp authentication (imap): closed
+PASS  587/tcp submission (mta): closed
+PASS  465/tcp submissions: closed
+PASS  8892/tcp milter (dkim): closed
+PASS  2375/tcp Docker API: closed
+PASS  2376/tcp Docker API (TLS): closed
+PASS  80/tcp HTTP (webmail container port): closed
+PASS  8025/tcp test sink API: closed
+PASS  3306/tcp database: closed
+PASS  5432/tcp database: closed
+--- the 50 most common UDP ports (nmap -sU)
+PASS  UDP: no port answers
+--- 21 PASS, 0 FAIL

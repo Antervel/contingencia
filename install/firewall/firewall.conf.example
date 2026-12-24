@@ -1,0 +1,61 @@
+# firewall.conf: the settings of install/firewall/contingency-firewall.sh
+# (ticket E5-05, docs/NETWORK.md). Copy it to /etc/contingency/firewall.conf
+# (owner root, mode 0600) and REPLACE EVERY EXAMPLE VALUE: the addresses below
+# are documentation addresses (192.0.2.0/24) and match nothing real.
+#
+# The published addresses and ports, and the web terminator's address, are NOT
+# repeated here: the script reads them from the appliance settings file
+# (CONTINGENCY_SMTP_BIND, CONTINGENCY_WEBMAIL_BIND, CONTINGENCY_ADMIN_BIND,
+# CONTINGENCY_TRUSTED_PROXY).
+
+# The appliance settings file (.env next to compose.release.yaml).
+ENV_FILE=/opt/contingency/.env
+
+# The host's external interface: the one the internet and the client's
+# networks reach. `ip route get 192.0.2.1` names it (dev ...).
+EXT_IF=eth0
+
+# The management network: the only sources allowed to reach the admin
+# interface and the host's remote login (SSH). One address or a range.
+MGMT_NET=192.0.2.0/28
+
+# The host's remote login port. Outside the product, but the host rules must
+# not lock the installer out: SSH from MGMT_NET stays allowed.
+SSH_PORT=22
+
+# yes: the host's own inbound traffic (INPUT) is dropped by default, except
+# loopback, replies, SSH from MGMT_NET, ICMP and EXTRA_INPUT. no: the host's
+# INPUT rules are left to the client's own tooling (the container rules are
+# applied either way).
+HOST_INPUT=yes
+
+# Other inbound services of the host, space separated, as
+# protocol:port:source (for example a monitoring agent:
+# "tcp:9100:192.0.2.5"). Empty: none.
+EXTRA_INPUT=
+
+# yes: the mta may only open connections for mail (TCP 25, to main and
+# to the internet) and name resolution (to RESOLVERS); everything else it
+# tries is dropped and logged. no: only the mta's outgoing traffic is left
+# unrestricted (the webmail and admin never reach the outside, either way; the
+# mailbox and signing networks have no route out at all).
+RESTRICT_OUTBOUND=yes
+
+# The DNS servers of the host (the ones Docker's resolver forwards to:
+# /etc/resolv.conf, or /run/systemd/resolve/resolv.conf with
+# systemd-resolved). Space separated. Used when RESTRICT_OUTBOUND=yes.
+RESOLVERS="192.0.2.53"
+
+# main, when it does not listen on TCP 25 (for example a submission port).
+# Empty: main is reached on 25 like any other mail server.
+MAIN_ADDR=
+MAIN_PORT=
+
+# yes: forwarded traffic from the outside that is not for a published port of
+# the appliance is dropped (also traffic for other containers on this host:
+# the appliance host is meant to run the appliance only).
+DROP_OTHER_FORWARD=yes
+
+# yes: dropped packets are logged (at most 5 per minute, prefix
+# "contingency-drop: ").
+LOG_DROPS=yes

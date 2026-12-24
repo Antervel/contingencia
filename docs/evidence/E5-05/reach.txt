@@ -1,0 +1,6 @@
+from     admin:8080   imap:143     imap:24      imap:12345   dkim:8892    mta:25       mta:587      webmail:80   1.1.1.1:443  1.1.1.1:53  
+admin    self         -            -            -            -            -            -            -            open         open        
+imap     -            self         self         self         -            open         open         open         -            -           
+dkim     -            -            -            -            self         open         open         -            -            -           
+mta      -            open         open         open         open         self         self         open         open         open        
+webmail  -            open         open         open         -            open         open         self         open         open        

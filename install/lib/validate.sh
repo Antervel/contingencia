@@ -124,7 +124,13 @@ v_check_bind() {
         v_error "$name" "the port $v_port is outside 1-65535"
         return
     fi
-    if [ "$v_addr" = "0.0.0.0" ] || [ "$v_addr" = "::" ]; then
+    # IPv4 only (E5-05, docs/NETWORK.md): the firewall template has no IPv6
+    # rules, so a port published on IPv6 would bypass them.
+    if v_is_ipv6 "$v_addr"; then
+        v_error "$name" "\"$v_addr\" is an IPv6 address; this version supports IPv4 only (docs/NETWORK.md)"
+        return
+    fi
+    if [ "$v_addr" = "0.0.0.0" ]; then
         v_warn "$name" "$value listens on every address of the host; give one address unless that is intended"
     fi
     v_binds="$v_binds $name=$v_addr:$v_port"

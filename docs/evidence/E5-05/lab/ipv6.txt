@@ -1,0 +1,12 @@
+=== IPv6: the host's IPv6 address, the published ports
+    inet6 fd00:e505::10/64 scope global nodad 
+    inet6 fe80::f4f9:40ff:fe4f:27b9/64 scope link proto kernel_ll 
+PASS  [fd00:e505::10]:25 closed
+PASS  [fd00:e505::10]:8081 closed
+PASS  [fd00:e505::10]:8080 closed
+PASS  [fd00:e505::10]:143 closed
+PASS  [fd00:e505::10]:587 closed
+--- ip6tables nat rules for the published ports (none expected)
+none
+--- listening sockets on IPv6
+none

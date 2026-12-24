@@ -33,7 +33,8 @@
 # Limits (E5-02, provisional until the sizing of E5-07): memory and process
 # count per container; logs rotate at 10 MB x 5 files per container.
 # Only three ports are published: 25 (mail), 80 (webmail, to the web
-# terminator) and 8080 (admin, internal address), each to its configured address.
+# terminator) and 8080 (admin, internal address), each to its configured
+# address (docs/NETWORK.md; the host firewall template is in install/firewall/).
 
 x-logging: &logging
   driver: json-file
@@ -51,8 +52,10 @@ services:
     read_only: true
     tmpfs:
       - /tmp:size=16m,mode=1777
+    # Its own network: it reaches the other containers only through the
+    # Docker socket, and no container can reach it (E5-05).
     networks:
-      - appliance
+      - admin
     environment:
       CONTINGENCY_DATA_DIR: /data/config
       CONTINGENCY_KEYS_DIR: /data/dkim-keys
@@ -115,7 +118,7 @@ services:
       admin:
         condition: service_healthy
     networks:
-      - appliance
+      - mailbox
     environment:
       TZ: ${TZ:-UTC}
     stop_grace_period: 20s
@@ -153,7 +156,7 @@ services:
       admin:
         condition: service_healthy
     networks:
-      - appliance
+      - signing
     environment:
       TZ: ${TZ:-UTC}
     stop_grace_period: 10s
@@ -194,7 +197,9 @@ services:
       dkim:
         condition: service_healthy
     networks:
-      - appliance
+      - edge
+      - mailbox
+      - signing
     environment:
       # The internal domain L: the mta delivers copies to it and refuses it as
       # a recipient from any client (E5-04).
@@ -258,7 +263,8 @@ services:
       mta:
         condition: service_healthy
     networks:
-      - appliance
+      - web
+      - mailbox
     ports:
       - "${CONTINGENCY_WEBMAIL_BIND:?CONTINGENCY_WEBMAIL_BIND is required (address:port for the web terminator, see install/.env.example)}:80"
     environment:
@@ -306,7 +312,37 @@ volumes:
   webmail-db:
     name: ${COMPOSE_PROJECT_NAME}_webmail-db
 
-# One private network; no container uses the host's network.
+# Networks (E5-05, docs/NETWORK.md): each container joins only the networks
+# of the containers it talks to, and only mta can open connections to the
+# outside. No container uses the host's network.
+#   edge     mta: port 25, and its outgoing mail (main, the internet) and DNS.
+#   mailbox  mta, imap, webmail (LMTP, authentication, IMAP, submission).
+#            Internal: no route out of the host.
+#   signing  mta, dkim (the milter). Internal.
+#   web      webmail: its published port only. No outgoing address
+#            translation; the host firewall drops its outgoing traffic.
+#   admin    admin: its published port only. Same as web.
+#
+# The bridges of edge, web and admin have fixed names, so that the host
+# firewall (install/firewall/) can name them: one appliance per host.
 networks:
-  appliance:
+  edge:
     driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: ct-edge
+  mailbox:
+    driver: bridge
+    internal: true
+  signing:
+    driver: bridge
+    internal: true
+  web:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: ct-web
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+  admin:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: ct-admin
+      com.docker.network.bridge.enable_ip_masquerade: "false"

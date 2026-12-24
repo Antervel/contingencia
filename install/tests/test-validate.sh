@@ -97,6 +97,20 @@ expect() {
     fi
 }
 
+# expect_warn NAME DESCRIPTION: a warning (not an error) for NAME.
+expect_warn() {
+    cases=$((cases + 1))
+    out=$(validate_env_file "$work/test.env")
+    if printf '%s\n' "$out" | grep -q "^WARNING $1:" && ! printf '%s\n' "$out" | grep -q '^ERROR'; then
+        echo "PASS  $2"
+        printf '%s\n' "$out" | grep "^WARNING $1:" | head -n 1 | sed 's/^/        /'
+    else
+        echo "FAIL  $2 (no warning for $1, or an error)"
+        printf '%s\n' "$out" | sed 's/^/        /'
+        failures=$((failures + 1))
+    fi
+}
+
 clean() {
     cases=$((cases + 1))
     out=$(validate_env_file "$work/test.env")
@@ -169,6 +183,12 @@ expect CONTINGENCY_ADMIN_PASSWORD "a password written in the settings file"
 
 make_env; set_value CONTINGENCY_WEBMAIL_BIND "127.0.0.1:39025"
 expect CONTINGENCY_WEBMAIL_BIND "two settings on the same port"
+
+make_env; set_value CONTINGENCY_SMTP_BIND "[2001:db8::10]:25"
+expect CONTINGENCY_SMTP_BIND "an IPv6 address to publish on (E5-05)"
+
+make_env; set_value CONTINGENCY_WEBMAIL_BIND "0.0.0.0:39081"
+expect_warn CONTINGENCY_WEBMAIL_BIND "every address of the host (E5-05)"
 
 make_env; set_value CONTINGENCY_TRUSTED_PROXY "terminator.example.com"
 expect CONTINGENCY_TRUSTED_PROXY "a terminator given by name"

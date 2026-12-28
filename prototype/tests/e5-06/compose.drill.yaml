@@ -1,0 +1,16 @@
+# Drill overlay (test only, ticket E5-06), on top of compose.release.yaml and
+# compose.test-overlay.yaml on the clean host of the restore drill:
+#   - main (the sink) starts only when asked (profile "later"), so that the
+#     restored queue is seen waiting before main comes back;
+#   - the test DNS also answers the DKIM record of one domain created by the
+#     admin service before the backup (written by drill.sh as "published"),
+#     so that a signature after the restore is checked against records that
+#     were published before it. dnsmasq then reads every .conf file of its
+#     folder (the image reads only dkim.conf).
+services:
+  main:
+    profiles: [later]
+  dns:
+    command: ["-k", "--conf-dir=/etc/dnsmasq.d/,*.conf", "--no-resolv"]
+    volumes:
+      - /drill/published-dns.conf:/etc/dnsmasq.d/published.conf:ro

@@ -1,0 +1,10 @@
+=== source: the test stack from empty volumes
+admin Up 18 seconds (healthy)
+dkim Up 15 seconds (healthy)
+dns Up 19 seconds
+imap Up 15 seconds (healthy)
+main Up 19 seconds (healthy)
+mta Up 13 seconds (healthy)
+sender-domain Up 19 seconds (healthy)
+verify Up 18 seconds
+webmail Up 7 seconds (healthy)

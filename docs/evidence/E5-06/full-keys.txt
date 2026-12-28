@@ -1,0 +1,8 @@
+=== keys: a full keys volume and a new domain
+free: 0 KB
+add a domain while full: Error: Failed, rolled back and verified (failing step: create-key:keysfull.test; error: create key folder keysfull.test: No space left on device (os error 28)). Nothing
+PASS the state is unchanged
+key folder: ls: cannot access '/v/keysfull.test': No such file or directory
+--- recovery
+add the domain again: Done: Applied and verified (verified 0 of 0 changed passwords by login, all 0 structurally)</div>
+remove it: Done: Applied and verified (verified 0 of 0 changed passwords by login, all 0 structurally)</div>

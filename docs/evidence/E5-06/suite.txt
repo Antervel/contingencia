@@ -1,0 +1,31 @@
+=== a subset of the scenario suite on the restored appliance
+PASS: 01 (E1-04): original relayed to main sink with main up
+PASS: 01 (E1-04): queue empty after successful relay
+PASS: 04 (E1-05): original delivered to sink with main up
+PASS: 04 (E1-05): BCC copy delivered to alice INBOX with main up
+PASS: 04 (E1-05): queue empty after copy scenario
+PASS: 05 (E1-05): no sink delivery while main down (original queued)
+PASS: 05 (E1-05): original queued while main down
+PASS: 05 (E1-05): queued original delivered after main returned
+PASS: 05 (E1-05): queue drained after recovery
+PASS: 12 (E1-07): queued original delivered after main returned
+PASS: 14 (E1-08): authenticated submission delivered
+PASS: 15 (E1-08): wrong password rejected
+PASS: 21 (E2-06): unconfigured-domain message delivered to sink
+PASS: 21 (E2-06): no DKIM-Signature added for unconfigured domain
+PASS: 21 (E2-06): From-header message delivered to sink
+PASS: 21 (E2-06): From-header message verifies (both verifiers PASS)
+PASS: 25 (E2-05): carol submission delivered to sink
+PASS: 25 (E2-05): carol-signed message verifies (both verifiers PASS)
+PASS: 25 (E2-05): carol signature uses d=other.test (other.test key, not the client.test key)
+FAIL: 71 (E4-15): no confirmation page
+PASS: 72 (E4-15): mailbox added, login verified
+PASS: 72 (E4-15): the new mailbox logs in over IMAP
+PASS: 72 (E4-15): the copy landed in its INBOX
+PASS: 72 (E4-15): it sends, signed for client.test
+PASS: 76 (E4-15): mailbox deleted
+PASS: 76 (E4-15): its mail folder is deleted
+PASS: 76 (E4-15): the re-created mailbox starts empty
+PASS: 85 (E4-15): drift detected and shown
+PASS: 85 (E4-15): drift repaired by re-apply
+class="message error" role="status"><span class="label">Error:</span>This domain name is not valid: invalid state: too many domains configured (limit 20)

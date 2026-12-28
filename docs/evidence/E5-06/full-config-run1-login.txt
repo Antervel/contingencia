@@ -1,0 +1,16 @@
+=== config: a full config volume and an apply
+fallocate: fallocate failed: No space left on device
+free: 0 KB
+CRIT config: 0% free (0 MB), inodes 99% free
+OK dkim-keys: 97% free (13 MB), inodes 99% free
+OK mail: 97% free (53 MB), inodes 99% free
+OK queue: 98% free (225 MB), inodes 99% free
+OK webmail-db: 88% free (912791 MB), inodes 98% free
+(guard exit status 2)
+add a mailbox while full: Error: login failed
+PASS the state files are unchanged
+config volume: FILL dns-output generated journal mail.toml pending-deletions previous settings.toml settings.toml.tmp 
+mail while config is full: accepted 250 2.0.0 Ok: queued as 4C9B12F
+--- recovery
+add the mailbox again: Done: Applied and verified (verified 1 of 1 changed passwords by login, all 1 structurally)</div>
+remove it: Done: Applied and verified (verified 0 of 0 changed passwords by login, all 0 structurally; 1 removed mailboxes checked absent (1 by login))</div>

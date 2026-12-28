@@ -227,6 +227,14 @@ pub struct Journal {
 }
 
 impl Journal {
+    /// A mark that changes whenever the journal is written (its size and
+    /// time): a reader compares two marks to see if an apply or a
+    /// reconcile wrote in between. None when the journal does not exist.
+    pub fn mark(&self) -> Option<(u64, std::time::SystemTime)> {
+        let meta = std::fs::metadata(&self.path).ok()?;
+        Some((meta.len(), meta.modified().ok()?))
+    }
+
     /// The journal of the data folder `root`.
     pub fn new(root: &Path) -> Self {
         Self {
@@ -301,6 +309,19 @@ impl Journal {
             }
         }
         Ok(applies)
+    }
+
+    /// Whether the last apply or reconcile recorded has not ended (no
+    /// `end` or `reconciled` line yet): one is running, or one was
+    /// interrupted and the reconcile at the next start handles it.
+    pub fn in_progress(&self) -> bool {
+        match self.last_apply() {
+            Ok(Some(last)) => !last
+                .records
+                .iter()
+                .any(|r| matches!(r.event, Event::End(_) | Event::Reconciled(_))),
+            _ => false,
+        }
     }
 
     /// The last apply recorded.

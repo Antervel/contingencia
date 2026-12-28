@@ -1,0 +1,13 @@
+=== clean host: a new engine, the release images loaded
+ contingency-e506-host  Built
+ Network contingency-e506-drill_default  Creating
+ Network contingency-e506-drill_default  Created
+ Volume "contingency-e506-drill_host-docker"  Creating
+ Volume "contingency-e506-drill_host-docker"  Created
+ Container contingency-e506-drill-host-1  Creating
+ Container contingency-e506-drill-host-1  Created
+ Container contingency-e506-drill-host-1  Starting
+ Container contingency-e506-drill-host-1  Started
+release images loaded in 57s (on a real host: the pull of the release)
+DOCKER_GID of the clean host: 2375
+volumes on the clean host: 0

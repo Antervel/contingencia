@@ -1,8 +1,8 @@
 // Real Docker control layer (Epic 4, ticket E4-05, part B).
 //
 // Implements the DockerControl trait with the bollard client. Containers
-// are found by the Compose service label (never by a fixed container
-// name). Commands are execs with an argument list (no shell), output
+// are found by the Compose labels of the appliance's own project (never
+// by a fixed container name; ticket E5-06: see `pick_container`). Commands are execs with an argument list (no shell), output
 // is capped at the command's maximum output size, the timeout is
 // enforced by cancelling the wait, and the exit code is read from
 // the exec inspect after the output ends.
@@ -29,6 +29,9 @@ const RESTART_POLL_MS: u64 = 500;
 
 pub struct RealDockerControl {
     client: Docker,
+    /// The Compose project of the appliance (CONTINGENCY_PROJECT); empty
+    /// in the tests, where any project matches.
+    project: String,
 }
 
 /// How many times to try to reach the Docker socket before giving
@@ -46,7 +49,12 @@ impl RealDockerControl {
             let client =
                 Docker::connect_with_socket_defaults().map_err(|_| ControlError::SocketMissing)?;
             match client.ping().await {
-                Ok(_) => return Ok(Self { client }),
+                Ok(_) => {
+                    return Ok(Self {
+                        client,
+                        project: std::env::var("CONTINGENCY_PROJECT").unwrap_or_default(),
+                    })
+                }
                 Err(_) => {
                     attempts += 1;
                     if attempts >= MAX_CONNECT_ATTEMPTS {
@@ -76,20 +84,8 @@ impl RealDockerControl {
             }))
             .await
             .map_err(map_bollard_error)?;
-        for c in containers {
-            if let Some(labels) = &c.labels {
-                if labels
-                    .get("com.docker.compose.service")
-                    .map(|s| s.as_str())
-                    .is_some_and(|s| s == service.name())
-                {
-                    if let Some(id) = c.id {
-                        return Ok(id);
-                    }
-                }
-            }
-        }
-        Err(ControlError::ContainerNotFound)
+        pick_container(&containers, service.name(), &self.project)
+            .ok_or(ControlError::ContainerNotFound)
     }
 
     async fn inspect_service(&self, service: Service) -> Result<ServiceInfo, ControlError> {
@@ -308,8 +304,50 @@ impl RealDockerControl {
     }
 }
 
-fn map_bollard_error(_e: bollard::errors::Error) -> ControlError {
+fn map_bollard_error(e: bollard::errors::Error) -> ControlError {
+    // The daemon's own words, for the operator (they hold no secret: a
+    // status code and a message about a container or an exec).
+    tracing::warn!(error = %e, "a Docker call failed");
     ControlError::DaemonRefused
+}
+
+/// The container of a service of the appliance, from a container list.
+///
+/// A service container has the labels Compose gives it at `up`: the
+/// project, the service, and `com.docker.compose.oneoff=False`. The
+/// first two are not enough (ticket E5-06): an image built by Compose
+/// carries the project and service labels, so every container made from
+/// it by hand (the backup helper, a `docker run` of the image) inherits
+/// them, and a container of another project can have the same service
+/// name. Such a container was taken for the service, and the commands
+/// of an apply ran in it and failed. So the project must match (when
+/// known), the container must not be a one-off, and a running container
+/// is preferred to a stopped one.
+fn pick_container(
+    containers: &[bollard::models::ContainerSummary],
+    service: &str,
+    project: &str,
+) -> Option<String> {
+    let label = |c: &bollard::models::ContainerSummary, key: &str| {
+        c.labels
+            .as_ref()
+            .and_then(|l| l.get(key))
+            .map(|v| v.as_str())
+            .unwrap_or("")
+            .to_string()
+    };
+    let candidates: Vec<&bollard::models::ContainerSummary> = containers
+        .iter()
+        .filter(|c| c.id.is_some())
+        .filter(|c| label(c, "com.docker.compose.service") == service)
+        .filter(|c| label(c, "com.docker.compose.oneoff") == "False")
+        .filter(|c| project.is_empty() || label(c, "com.docker.compose.project") == project)
+        .collect();
+    candidates
+        .iter()
+        .find(|c| c.state.as_deref() == Some("running"))
+        .or_else(|| candidates.first())
+        .and_then(|c| c.id.clone())
 }
 
 /// Whether the container inspect says the container is running.
@@ -449,6 +487,116 @@ impl RealDockerControl {
             }
         }
         Ok(logs)
+    }
+}
+
+#[cfg(test)]
+mod pick_tests {
+    use super::pick_container;
+    use bollard::models::ContainerSummary;
+    use std::collections::HashMap;
+
+    fn container(id: &str, labels: &[(&str, &str)], state: &str) -> ContainerSummary {
+        ContainerSummary {
+            id: Some(id.to_string()),
+            labels: Some(
+                labels
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect::<HashMap<_, _>>(),
+            ),
+            state: Some(state.to_string()),
+            ..Default::default()
+        }
+    }
+    fn service(id: &str, project: &str, name: &str, state: &str) -> ContainerSummary {
+        container(
+            id,
+            &[
+                ("com.docker.compose.project", project),
+                ("com.docker.compose.service", name),
+                ("com.docker.compose.oneoff", "False"),
+            ],
+            state,
+        )
+    }
+    /// A container made by hand from an image built by Compose: the
+    /// image's labels, no oneoff label.
+    fn from_image(id: &str, project: &str, name: &str) -> ContainerSummary {
+        container(
+            id,
+            &[
+                ("com.docker.compose.project", project),
+                ("com.docker.compose.service", name),
+                ("com.docker.compose.version", "2.39.2"),
+            ],
+            "running",
+        )
+    }
+
+    #[test]
+    fn the_service_container_is_found() {
+        let list = [
+            service("a", "p", "imap", "running"),
+            service("b", "p", "mta", "running"),
+        ];
+        assert_eq!(pick_container(&list, "imap", "p").as_deref(), Some("a"));
+        assert_eq!(pick_container(&list, "mta", "p").as_deref(), Some("b"));
+        assert_eq!(pick_container(&list, "dkim", "p"), None);
+    }
+
+    #[test]
+    fn a_container_made_from_the_image_is_not_the_service() {
+        // Listed first (the newest), as the backup helper was (E5-06).
+        let list = [
+            from_image("helper", "p", "imap"),
+            service("real", "p", "imap", "running"),
+        ];
+        assert_eq!(pick_container(&list, "imap", "p").as_deref(), Some("real"));
+        assert_eq!(
+            pick_container(&[from_image("helper", "p", "imap")], "imap", "p"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_one_off_container_is_not_the_service() {
+        let run = container(
+            "run",
+            &[
+                ("com.docker.compose.project", "p"),
+                ("com.docker.compose.service", "imap"),
+                ("com.docker.compose.oneoff", "True"),
+            ],
+            "running",
+        );
+        let list = [run, service("real", "p", "imap", "running")];
+        assert_eq!(pick_container(&list, "imap", "p").as_deref(), Some("real"));
+    }
+
+    #[test]
+    fn another_project_is_ignored() {
+        let list = [
+            service("other", "q", "imap", "running"),
+            service("mine", "p", "imap", "running"),
+        ];
+        assert_eq!(pick_container(&list, "imap", "p").as_deref(), Some("mine"));
+        assert_eq!(pick_container(&list[..1], "imap", "p"), None);
+        // No project known (the tests): any project matches.
+        assert_eq!(pick_container(&list, "imap", "").as_deref(), Some("other"));
+    }
+
+    #[test]
+    fn a_running_container_is_preferred() {
+        let list = [
+            service("old", "p", "imap", "exited"),
+            service("new", "p", "imap", "running"),
+        ];
+        assert_eq!(pick_container(&list, "imap", "p").as_deref(), Some("new"));
+        assert_eq!(
+            pick_container(&list[..1], "imap", "p").as_deref(),
+            Some("old")
+        );
     }
 }
 

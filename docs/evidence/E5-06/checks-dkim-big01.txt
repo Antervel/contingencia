@@ -1,0 +1,4 @@
+okFrom: u01@big01.test
+dkimpy: PASS
+opendkim: PASS (rc=0) stderr=''
+all_ok: True

@@ -1,0 +1,18 @@
+=== restore of contingency-backup-20261224T214421Z on the clean host
+restore: backup 20261224T214421Z of contingencia-release, release 0.0.0-local, parts: config keys mail queue webmail
+restore: checking the checksums of the archives
+restore: checking every file in the archives
+restore:   config: 66 files OK
+restore:   keys: 40 files OK
+restore:   mail: 9708 files OK
+restore:   queue: 2032 files OK
+restore:   webmail: 1 files OK
+restore: restoring config into contingencia-release_config
+restore: restoring keys into contingencia-release_dkim-keys
+restore: restoring mail into contingencia-release_mail
+restore: restoring queue into contingencia-release_queue
+restore: restoring webmail into contingencia-release_webmail-db
+restore: restored and checked in 13s
+restore: starting the appliance
+restore: all containers healthy in 17s
+restore: FAILED: no reconcile of the admin service after the restore (see docker compose --env-file /drill/drill.env logs admin)

@@ -187,6 +187,10 @@ async fn drift_checks(config: Config) {
             continue;
         }
         let report = executor(&config).check_drift(&mut control).await;
+        if report.busy() {
+            // An apply is running: keep the last report.
+            continue;
+        }
         if !report.drift.is_empty() || report.stale_services.is_some() {
             warn!(summary = %report.summary(), "drift");
         }

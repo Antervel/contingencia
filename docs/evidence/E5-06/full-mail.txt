@@ -1,0 +1,21 @@
+=== mail: a full mail volume and the original message
+fallocate: fallocate failed: No space left on device
+alice stored before: INBOX	25; free: 0 KB
+OK config: 97% free (24 MB), inodes 99% free
+OK dkim-keys: 97% free (13 MB), inodes 99% free
+CRIT mail: 0% free (0 MB), inodes 99% free
+OK queue: 98% free (225 MB), inodes 99% free
+OK webmail-db: 88% free (912791 MB), inodes 98% free
+(guard exit status 2)
+probe to alice@client.test: accepted 250 2.0.0 Ok: queued as B12032F
+at main: 1 (the original)
+queue: 1
+queue: -Queue ID-  --Size-- ----Arrival Time---- -Sender/Recipient-------
+queue: B12032F         296 Sat Dec 26 13:41:12  sender@sender.test
+queue: (host imap[172.21.0.2] said: 451 4.2.0 <alice^client.test@copies.invalid> Internal error occurred. Refer to server log for more information. [2026-12-26 13:41:12] (in reply to end of DATA command))
+queue:                                          alice^client.test@copies.invalid
+queue: 
+queue: -- 0 Kbytes in 1 Request.
+alice stored while full: INBOX	25
+--- recovery
+queue: 0; alice stored: INBOX	26 (before: INBOX	25); at main: 1

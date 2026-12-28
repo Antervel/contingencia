@@ -1,0 +1,45 @@
+=== the refusals, the failure handling and the partial restores (clean host)
+--- backup.sh refuses the keys unencrypted
+PASS no --encrypt (exit 2): backup: refused: the keys part holds the DKIM private keys; give --encrypt FILE, or --allow-unencrypted-keys if this backup is protected otherwise (docs/SECURITY.md) 
+--- a failed copy: the stopped services are started again
+PASS copy of mail failed on purpose (exit 1): backup: copying config (contingencia-release_config) backup: copying keys (contingencia-release_dkim-keys) 
+after the failed mail copy: admin=running dkim=running dns=running imap=running main=running mta=running sender-domain=running verify=running webmail=running 
+PASS copy of queue failed on purpose (exit 1): backup: copying config (contingencia-release_config) backup: copying keys (contingencia-release_dkim-keys) 
+after the failed queue copy: admin=running dkim=running dns=running imap=running main=running mta=running sender-domain=running verify=running webmail=running 
+--- releases
+PASS a backup of an older release (exit 2): restore: backup 20261224T214421Z of contingencia-release, release 0.0.0-local, parts: config keys mail queue webmail restore: the backup is of release 0.0.0-local, the configured release is 0.0.1-local: restore with release 0.0.0-local, or give --allow-version-mismatch (an older backup on a newer release) 
+PASS an older release with --allow-version-mismatch (dry run) (exit 0): restore: backup 20261224T214421Z of contingencia-release, release 0.0.0-local, parts: config keys mail queue webmail restore: WARNING: restoring a backup of release 0.0.0-local onto release 0.0.1-local (--allow-version-mismatch) 
+PASS a backup of a NEWER release, even with the option (exit 2): restore: backup 20261224T214421Z of contingencia-release, release 0.0.0-local, parts: config keys mail queue webmail restore: the backup is of release 0.0.0-local, NEWER than the configured 0.0.0-alpha: install release 0.0.0-local first (its state may not be readable by 0.0.0-alpha) 
+--- a damaged backup and a wrong passphrase
+PASS a damaged archive (exit 2): restore: backup 20261224T214421Z of contingencia-release, release 0.0.0-local, parts: config keys mail queue webmail ./queue.tar.gpg: FAILED 
+PASS a wrong passphrase (exit 2): 
+--- a clean-host restore onto an installation in use
+PASS --target clean on a used host (exit 2): restore: backup 20261224T214421Z of contingencia-release, release 0.0.0-local, parts: config keys mail queue webmail 
+PASS --target same without --replace (exit 2): restore: backup 20261224T214421Z of contingencia-release, release 0.0.0-local, parts: config keys mail queue webmail 
+--- a queue restored onto a queue that still holds messages
+queued on the host: 3
+PASS restore of the queue onto a queue with messages (exit 2): restore: backup 20261224T214421Z of contingencia-release, release 0.0.0-local, parts: config keys mail queue webmail restore: the queue on this host still holds 3 message files: restoring the backup's queue could deliver the same messages twice. Let them be delivered (or move them away by hand) first 
+--- partial: config and keys only (the mail volume is lost)
+PASS restore of config and keys onto a clean host (exit 0): restore: backup 20261224T214421Z of contingencia-release, release 0.0.0-local, parts: config keys mail queue webmail restore: restoring config into contingencia-release_config 
+took 21s; stored mail: 0; queue: 0
+probe to u01@big01.test: accepted 250 2.0.0 Ok: queued as 0E019EB0D4
+after the probe: stored 1 (the mailbox folder is created at the first copy)
+re-apply: Re-applied from the saved state: nothing to fix; key missing: outside.test; orphaned keys: main.
+PASS the password works
+--- partial: mail only, onto the installation
+PASS restore of mail onto the installation (exit 0): restore: backup 20261224T214421Z of contingencia-release, release 0.0.0-local, parts: config keys mail queue webmail restore: safety copy of contingencia-release_mail into /drill/safety/safety-20261225T210721Z/mail.tar 
+stored mail: 3000 (backup: 3000; the probe's copy is in the safety copy)
+--- partial: an older config onto newer mail (a mailbox the state does not have)
+add orphan1: Done: Applied and verified (verified 1 of 1 changed passwords by login, all 1 structurally)</div>
+PASS restore of the older config and keys (exit 0): restore: backup 20261224T214421Z of contingencia-release, release 0.0.0-local, parts: config keys mail queue webmail restore: safety copy of contingencia-release_config into /drill/safety/safety-20261225T210815Z/config.tar 
+orphan1 mail folder still present (count): 1
+status page: orphan1@big01.test.
+status page: orphaned keys: main; 1 orphaned mail directories
+--- a queue restored onto another state
+PASS restore of another state (config and keys of a small backup) (exit 0): restore: backup 20261224T211521Z of contingencia-release, release 0.0.0-local, parts: config keys mail queue webmail restore: safety copy of contingencia-release_config into /drill/safety/safety-20261225T210900Z/config.tar 
+PASS the large backup's queue onto that state (exit 2): restore: backup 20261224T214421Z of contingencia-release, release 0.0.0-local, parts: config keys mail queue webmail restore: the queue would be restored onto a configuration other than the one it was backed up with: restore config and keys too, or give --allow-state-mismatch 
+PASS the same with --allow-state-mismatch (main down) (exit 0): restore: backup 20261224T214421Z of contingencia-release, release 0.0.0-local, parts: config keys mail queue webmail restore: safety copy of contingencia-release_queue into /drill/safety/safety-20261225T210958Z/queue.tar 
+queue: 1000; where its messages would go now:
+    995 delivery temporarily suspended: connect to sender.test[172.18.0.2]:25: Connection refused
+      5 connect to sender.test[172.18.0.2]:25: Connection refused
+queue deleted (test only): 0

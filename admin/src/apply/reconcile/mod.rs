@@ -60,6 +60,13 @@ pub enum FileDrift {
     Extra { path: String },
 }
 
+impl Report {
+    /// The check did not run: an apply held the lock.
+    pub fn busy(&self) -> bool {
+        matches!(self.repair, Some(ApplyResult::Refused { .. }))
+    }
+}
+
 impl FileDrift {
     pub fn path(&self) -> &str {
         match self {
@@ -309,11 +316,30 @@ impl Executor {
     }
 
     /// The drift check (ticket E4-09, part C): compare and check, write
-    /// nothing.
+    /// nothing. A check that overlapped an apply compared the new files
+    /// with the old state and reported a drift that was not there, shown
+    /// until the next check (ticket E5-06). The check does not take the
+    /// apply lock (the pages refuse a change while it is held); instead its
+    /// result is dropped as busy (see `Report::busy`) when the journal shows
+    /// an apply in progress at its start, or was written meanwhile. The
+    /// callers then keep the last report.
     pub async fn check_drift<C: DockerControl>(&self, control: &mut C) -> Report {
+        let busy = || Report {
+            repair: Some(ApplyResult::Refused {
+                reason: "another apply is running".to_string(),
+            }),
+            ..Report::default()
+        };
+        if self.journal.in_progress() {
+            return busy();
+        }
+        let before = self.journal.mark();
         let mut report = Report::default();
         if let Some(state) = self.examine(control, &mut report).await {
             report.orphaned_mail = self.orphaned_mail(control, &state).await;
+        }
+        if self.journal.mark() != before {
+            return busy();
         }
         report
     }
@@ -841,6 +867,30 @@ mod tests {
             .calls
             .iter()
             .any(|c| matches!(c.command, KnownCommand::Reload)));
+    }
+
+    /// The drift check is busy (the callers keep the last report) while
+    /// the journal shows an apply in progress, and runs again once the
+    /// apply has ended (ticket E5-06).
+    #[tokio::test]
+    async fn the_drift_check_is_busy_during_an_apply() {
+        let state = base_state();
+        let root = setup("drift-busy", &state, &["client.test"]);
+        let mut control = fake(&root);
+        let executor = executor(&root);
+        executor
+            .journal
+            .record("busy-1", Event::StepBegin("reload:mta".to_string()))
+            .unwrap();
+        let check = executor.check_drift(&mut control).await;
+        assert!(check.busy(), "{check:?}");
+        assert!(check.drift.is_empty());
+        executor
+            .journal
+            .record("busy-1", Event::End("Applied and verified".to_string()))
+            .unwrap();
+        let check = executor.check_drift(&mut control).await;
+        assert!(!check.busy(), "{check:?}");
     }
 
     /// Drift (ticket E4-09, part C): a changed, a missing and an extra

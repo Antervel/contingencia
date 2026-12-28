@@ -915,3 +915,176 @@ Pending on the test host:
 
 Not yet in CI: the lab needs a privileged container and takes about 30
 minutes. Making it a CI gate is for E5-14.
+
+## E5-06: Persistence, backup, restore and disk-full behavior
+
+Laptop (Docker Desktop 28.3.3), 2026-12-26 to 2026-12-28. Scripts:
+`install/backup.sh`, `install/restore.sh`, `install/check-space.sh`.
+Procedures: `docs/RUNBOOKS.md` (1 to 5), `docs/OPERATOR-GUIDE.md` section 12;
+key protection: `docs/SECURITY.md`. Tests: `prototype/tests/e5-06/`. Evidence:
+`docs/evidence/E5-06/`. The "clean host" is a Docker-in-Docker host of its own
+(own engine, own volumes, images loaded from files as a release pull would),
+standing in for the second machine (pending: test host).
+
+### 1. Findings
+
+- **F1 (fixed): admin could act on the wrong container.** It picked a
+  container by the Compose service label only: any project, stopped or
+  one-off containers included. Helper containers made from the appliance's
+  images inherit those labels, so an apply during a backup could stop or exec
+  in a helper (`DaemonRefused`, reproduced 6 times in 6). admin now requires
+  the project label, `oneoff=False`, and prefers a running container; the
+  scripts also blank the labels on their helpers. The race test passes 6/6.
+- **F2: mail for a domain the state does not know goes straight to the
+  internet** (`default_transport = smtp`, no relay host). A queue restored onto
+  a different state therefore sends its messages elsewhere: shown with
+  `--allow-state-mismatch` (1000 messages tried `sender.test`, not `main`).
+  `restore.sh` refuses a queue whose configuration is not the one it was
+  backed up with.
+- **F3: the admin UI cannot replace a DKIM key.** It creates a key only when
+  none exists; replacing a key after a lost backup means deleting the key
+  folder first (`docs/SECURITY.md` section 2).
+- **F4: the domain limit is reported as an invalid name** ("This domain name
+  is not valid: invalid state: too many domains configured (limit 20)").
+- **F5: out of inodes, Postfix does not refuse.** Its free-space check counts
+  bytes only; with no inode left, cleanup retries the queue file and the
+  client waits until it times out. Nothing is lost (the sender keeps an
+  unaccepted message and retries), but it is slower to notice than a 452.
+  `check-space.sh` reports inodes; there is no Postfix setting for it.
+- **F6 (fixed): failures before any change were reported as "rollback
+  failed".** A full config volume failed the apply at staging, with nothing
+  live changed, but the result asked for a repair. admin now reports these
+  failures (staging, pre-check, snapshot) as "Failed before any change", and
+  removes the staging folder and any key the run created. A unit test that
+  was meant to reach a rollback stopped at the pre-check because of this; it
+  now reaches the reload.
+- **F7 (fixed): the Status page could show a drift that was not there.** The
+  periodic drift check (every 5 minutes) did not take the apply lock. One that
+  ran between an apply's swap and its commit compared the new files with the
+  old state, and the page showed "The live configuration differs from the
+  saved state" until the next check; "Check now" found nothing. Seen once,
+  during the full-config test. A check now drops its result when the
+  journal shows an apply in progress at its start or was written while it
+  ran; the last report is kept ("Check now" says a change is being
+  applied). A first version held the apply lock instead: the pages refuse a
+  change while that lock is held, so a save made during a check was
+  refused, and scenario 79 caught it.
+
+### 2. Backup and restore decisions
+
+| Part | Volume | How it is copied | Why |
+|---|---|---|---|
+| config | `_config` | online, when the journal's last line is `end` or `reconciled`; rechecked after the copy (3 tries) | applies are rare and journaled; no stop needed |
+| keys | `_dkim-keys` | online, same rule | written only by an apply |
+| mail | `_mail` | imap and webmail stopped | Maildir plus Dovecot indexes |
+| webmail | `_webmail-db` | with mail | sqlite |
+| queue | `_queue` | mta stopped (limit 300 s) | the Postfix queue has no safe online copy |
+
+- Encryption: gpg, symmetric AES-256, passphrase file. The keys part is
+  refused unencrypted unless `--allow-unencrypted-keys`.
+- Checksums: one SHA-256 list per part, built inside the archive stream after
+  the services are back (the stop windows went from 66 s and 17 s to 14 s and
+  5 s); `SHA256SUMS` covers the manifest, archives and lists.
+- The services stopped are restarted by a trap, also on failure (shown by
+  failing the mail and queue copies on purpose).
+- `restore.sh` checks the format, the passphrase, every checksum, the
+  release (newer always refused, older only with the option), the target (a
+  host with data needs `--target same --replace`; safety copies first), and
+  the queue (refused onto a non-empty queue, or without its configuration).
+- After a backup, `postqueue -f` retries at once the copies that waited while
+  imap was stopped (they otherwise wait for Postfix's next retry).
+
+### 3. Restore drill (P6)
+
+Large state on the source: 20 domains, 1000 mailboxes, 3000 stored messages
+of about 20 KB, 1000 queued with `main` down (mail volume 109 MB, queue
+28 MB, 14728 and 2108 inodes).
+
+| Stage | Time |
+|---|---|
+| Backup (all parts, encrypted, 97 MB) | 92–100 s; mail/webmail stopped 14 s, mta 5 s |
+| Clean host: release images loaded | 53 s |
+| Restore: verification | about 45 s |
+| Restore: extraction | 12–16 s |
+| Restore: all services healthy | 14–17 s |
+| Restore total, to reconcile "nothing to fix" | 94 s |
+
+Against the target of 1 hour: **PASS**. Repeated with the final scripts and
+admin on 2026-12-28 (`restore-final.txt`): 206 s, the laptop being about ten
+times slower that day (the admin's hash timing test showed the same factor);
+reconcile "nothing to fix". Checks (`checks.txt`): the 40 key
+files byte-identical; 20 domains and 1000 mailboxes; passwords work and a
+wrong one is refused; 3000 stored, none corrupt; the 1000 queued messages at
+`main` exactly once (1000 distinct, 0 duplicates, 0 missing); DKIM PASS
+against the unchanged DNS records for client.test and big01.test. Scenario
+suite against the restored appliance: 28 of 29 (scenario 71 adds a domain;
+the large state is at the 20-domain limit, F4).
+
+Refusals and partial restores (`cases.txt`), all as intended: unencrypted
+keys; failed copies leave every service running; older release refused and
+allowed with the option; newer release refused even with it; damaged
+archive; wrong passphrase; clean target on a used host; same host without
+`--replace`; queue onto a non-empty queue; queue onto another state.
+config+keys alone on a clean host: 21 s, working appliance with empty
+mailboxes. Older config onto newer mail: the orphaned mailbox folder is
+kept and shown on the Status page.
+
+Loop under traffic (`loop.txt`, one message every 2 s to port 25, 20
+cycles): **20 of 20 PASS**. Each cycle: backup about 100 s (mail/webmail
+stopped 13–14 s, mta 4–5 s), restore 85–103 s, keys byte-identical, no
+corrupted index, no duplicate at `main`, nothing lost. 1890 messages sent,
+1847 accepted, 43 refused while mta was stopped for the queue copy (a
+connection refused: the sender keeps the message and retries). In 17 cycles
+the backup's queue held 1 or 2 messages that had already reached `main` and
+waited only for their copy (they arrived while imap was stopped); after the
+restore each added its copy, so the stored count is 1–2 above the backup's
+mail part. A first run counted before the queue was delivered and flagged 7
+cycles for this reason (`loop-run1.txt`); the check was corrected, and
+`backup.sh` now retries the queue right after the mail copy.
+
+### 4. Disk full (P7)
+
+Each volume on an ext4 file system of its own (loop devices on the clean
+host: queue 256 MB, mail 64, config 32, keys 16; queue with 2048 inodes for
+the inode case). The approach to full, full, and the recovery. One inode run
+(`full-inodes-run2-noloop.txt`) ran after the clean host's loop devices were
+used up: the small queue volume was not created and the fill wrote 516030
+empty files to the ordinary volume, on the whole Docker disk, before it was
+stopped and the files deleted. The test now releases its loop devices and
+refuses to fill anything but a small test file system.
+
+| Volume | Approach | Full | Recovery | Lost |
+|---|---|---|---|---|
+| queue (space) | check-space WARN at 16%, CRIT at 8%; mail accepted | `452 4.3.1 Insufficient system storage` at MAIL once free < 1.5 × message size limit (at 9 MB free) | 24 of 24 queued delivered; new mail accepted | none |
+| queue (inodes) | CRIT at 0% inodes | connections wait until the client times out (F5) | queue empty, every accepted message at `main` once | none |
+| mail | CRIT | the original reaches `main`; the copy is deferred (`451 4.2.0` from imap) | the copy stored (25 → 26) | none |
+| config | CRIT | the change fails with nothing changed: refused when the journal cannot be written (volume at 0 bytes), or failed at staging when a few blocks remain (F6); the state files unchanged; mail accepted | the same change applies and verifies | none |
+| keys | CRIT | the domain creation fails, rolled back, no key folder left | the same change applies and verifies | none |
+| host disk | not tested (one shared disk on the laptop) | container logs capped at 10 MB (E5-02) | | |
+
+**A full mail volume and the original message:** the copy is not a separate
+message. It is an extra recipient (`recipient_bcc_maps`) in the same queue
+file; the original recipient is delivered and marked done, and the queue file
+stays with only the copy recipient until imap accepts it. The original is
+never rejected or delayed (P7 confirmed).
+
+`queue_minfree` is not set: Postfix's own check (1.5 × the message size
+limit) already refuses before the disk is full, and no setting covers inodes.
+
+### 5. Acceptance status
+
+| Criterion | Status |
+|---|---|
+| P6: restore drill on a clean host, within target, keys byte-identical, DKIM verifies, queue exactly once, mailboxes, passwords, mail | **PASS** on the Docker-in-Docker clean host (94 s); on a second machine: pending: test host |
+| 20 backup and restore cycles under traffic | **PASS** (20 of 20) |
+| Dry runs, checksums, refusals, mta always restarted | **PASS** (`cases.txt`) |
+| Unencrypted-keys refusal | **PASS** |
+| P7: safe behavior per volume, nothing lost, no manual repair; full mail volume documented | **PASS** (table above); the status page shows no disk condition (owner decision, below) |
+| Free-space and inode guards: WARN and CRIT at the thresholds | **PASS** for `check-space.sh` |
+| Key protection guidance | **PASS** (`docs/SECURITY.md`) |
+| Full scenario suite on the release stack (admin changed) | all pass but 79 with the first F7 fix; with the final admin the admin scenarios (70–93) pass (`suite-release.txt`) |
+| Evidence | `docs/evidence/E5-06/` |
+
+Open for the owner: a disk condition on the Status page (a change to E4-14,
+not made here); `check-space.sh` is the guard until then, and E5-07's check
+script will call it.

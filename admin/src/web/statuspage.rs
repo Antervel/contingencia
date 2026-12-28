@@ -596,6 +596,16 @@ pub async fn check(
     Extension(session): Extension<SessionInfo>,
 ) -> Response {
     match (state.runner)(Work::CheckDrift).await {
+        Ok(Done::Reconciled(report)) if report.busy() => {
+            render(
+                &state,
+                &session,
+                vec![Message::error(
+                    "A change is being applied: check again when it ends.",
+                )],
+            )
+            .await
+        }
         Ok(Done::Reconciled(report)) => {
             let summary = if report.drift.is_empty() && report.stale_services.is_none() {
                 "No drift found.".to_string()

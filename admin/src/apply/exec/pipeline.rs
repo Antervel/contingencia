@@ -388,20 +388,26 @@ impl Executor {
         }
         let staging_rel = format!("{STAGING_PREFIX}{id}");
         let staging_dir = self.volume_root.join(&staging_rel);
+        // A failure before the swap changed nothing live: remove what
+        // this run wrote (the staging folder, the keys it created).
+        let before_change = |failing_step: String, error: String| {
+            let _ = fs::remove_dir_all(&staging_dir);
+            for k in &job.created_keys {
+                let _ = crate::apply::keys::delete_key_folder(keys_dir, k);
+            }
+            ApplyResult::FailedBeforeChange {
+                failing_step,
+                error,
+            }
+        };
         for file in &job.new_set.files {
             if let Err(e) = write_file(&staging_dir, &file.path, &file.content, file.mode) {
-                return ApplyResult::FailedAndRollbackFailed {
-                    failing_step: format!("stage:{}", file.path),
-                    error: format!("{e:?}"),
-                };
+                return before_change(format!("stage:{}", file.path), format!("{e:?}"));
             }
         }
         if job.commit {
             if let Err(e) = stage_state(&staging_dir, job.state) {
-                return ApplyResult::FailedAndRollbackFailed {
-                    failing_step: "stage:state".to_string(),
-                    error: e,
-                };
+                return before_change("stage:state".to_string(), e);
             }
         }
         self.end(id, "stage");
@@ -417,7 +423,7 @@ impl Executor {
             for k in &job.created_keys {
                 let _ = crate::apply::keys::delete_key_folder(keys_dir, k);
             }
-            return ApplyResult::FailedAndRollbackFailed {
+            return ApplyResult::FailedBeforeChange {
                 failing_step: "precheck".to_string(),
                 error: reason,
             };
@@ -453,10 +459,7 @@ impl Executor {
                 }
             });
             if let Err(e) = copied {
-                return ApplyResult::FailedAndRollbackFailed {
-                    failing_step: format!("snapshot:{}", file.path),
-                    error: format!("{e:?}"),
-                };
+                return before_change(format!("snapshot:{}", file.path), format!("{e:?}"));
             }
         }
         self.end(id, "snapshot");
@@ -1380,8 +1383,11 @@ mod tests {
         fs::write(dir.join("mail.toml"), "committed mail").unwrap();
         let executor = Executor::new(dir.clone());
         let mut control = FakeDockerControl::new();
-        // Fail at the first reload (no verify outputs are
-        // scripted, so the apply fails no later than verify).
+        // Fail at the first reload. The pre-check outputs are scripted
+        // so that the apply reaches the swap and the reload (without
+        // them the pre-check failed, before any change: this test then
+        // passed without a rollback, ticket E5-06).
+        script_verify_outputs(&mut control, &executor);
         control.set_failure_injection(FailureInjection::FirstOfCommand(KnownCommand::Reload));
         let result = executor.apply(&mut control, old, state_with_carol()).await;
         // The injected reload failure also hits the rollback's
@@ -1445,10 +1451,10 @@ mod tests3 {
         let executor = Executor::new(dir.clone());
         let result = executor.apply(&mut control, state, new).await;
         match result {
-            ApplyResult::FailedAndRollbackFailed { failing_step, .. } => {
+            ApplyResult::FailedBeforeChange { failing_step, .. } => {
                 assert_eq!(failing_step, "precheck");
             }
-            other => panic!("expected FailedAndRollbackFailed, got {other:?}"),
+            other => panic!("expected FailedBeforeChange, got {other:?}"),
         }
         // No live file changed (the pre-check stopped the
         // pipeline before anything live changed) and no
@@ -1520,10 +1526,10 @@ mod tests3 {
         let executor = Executor::new(dir.clone());
         let result = executor.apply(&mut control, state, new).await;
         match result {
-            ApplyResult::FailedAndRollbackFailed { failing_step, .. } => {
+            ApplyResult::FailedBeforeChange { failing_step, .. } => {
                 assert_eq!(failing_step, "precheck");
             }
-            other => panic!("expected FailedAndRollbackFailed, got {other:?}"),
+            other => panic!("expected FailedBeforeChange, got {other:?}"),
         }
         // No live file changed and no state file written.
         let content = fs::read_to_string(dir.join("generated/postfix/recipient_bcc")).unwrap();

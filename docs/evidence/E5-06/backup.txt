@@ -1,0 +1,39 @@
+=== backup (encrypted; main down, 1000 queued)
+key files before: 40
+source: 3000 stored messages, 1000 queued
+backup: writing prototype/tests/output/e5-06/data/backups/contingency-backup-20261224T214421Z
+backup: copying config (contingencia-release_config)
+backup: copying keys (contingencia-release_dkim-keys)
+backup: checksums of config
+backup: checksums of keys
+backup: stopping webmail
+backup: stopping imap
+backup: copying mail (contingencia-release_mail)
+backup: copying webmail (contingencia-release_webmail-db)
+backup: starting imap again
+backup: starting webmail again
+backup: checksums of mail
+backup: checksums of webmail
+backup: stopping mta
+backup: copying queue (contingencia-release_queue)
+backup: starting mta again
+backup: checksums of queue
+backup: done: prototype/tests/output/e5-06/data/backups/contingency-backup-20261224T214421Z (99017 KB, 93s)
+backup: check it with: sh install/restore.sh --from prototype/tests/output/e5-06/data/backups/contingency-backup-20261224T214421Z --verify-only
+backup took 99s
+backup size: 97M
+queue.files=1000
+domains=20
+part.config.bytes=1280628
+part.config.files=66
+part.keys.bytes=92270
+part.keys.files=40
+window.mail_webmail_seconds=14
+part.mail.bytes=75246049
+part.mail.files=9708
+part.webmail.bytes=235688
+part.webmail.files=1
+window.mta_seconds=5
+part.queue.bytes=23132187
+part.queue.files=2032
+seconds=92

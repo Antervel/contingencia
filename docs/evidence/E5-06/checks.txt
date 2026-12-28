@@ -1,0 +1,18 @@
+=== checks on the restored appliance
+PASS keys byte-identical (40 files)
+state: 20 domains, 1000 mailboxes
+PASS passwords (4 mailboxes; a wrong one refused)
+PASS stored mail: 3000 messages (source: 3000)
+imap log lines about corrupted indexes: 0
+queue after the restore (main down): 1000 (source: 1000)
+queue empty after 10s
+sink: 1000 messages, 1000 distinct queued ids, duplicates 0, missing 0, other 0
+PASS queue delivered exactly once
+From: u01@big01.test
+dkimpy: FAIL
+opendkim: FAIL (rc=70) stderr='opendkim-testmsg: dkim_eom(): Key retrieval failed'
+all_ok: False
+From: alice@client.test
+dkimpy: PASS
+opendkim: PASS (rc=0) stderr=''
+all_ok: True

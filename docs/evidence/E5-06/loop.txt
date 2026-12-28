@@ -1,0 +1,23 @@
+=== 20 backup and restore cycles under traffic
+source queue at the start: 0
+cycle 1: PASS; backup 97s (stopped: mail_webmail 14 mta 4 ), restore 95s; keys same; stored 4794 of 4794, corrupt 0; queue 0, at main 0 distinct, 0 duplicates; traffic (sent ok refused) 92 90 2
+cycle 2: PASS; backup 95s (stopped: mail_webmail 13 mta 5 ), restore 87s; keys same; stored 4881 of 4881, corrupt 0; queue 0, at main 0 distinct, 0 duplicates; traffic (sent ok refused) 182 178 4
+cycle 3: PASS; backup 94s (stopped: mail_webmail 14 mta 4 ), restore 99s; keys same; stored 4970 of 4969, corrupt 0; queue 1, at main 0 distinct, 0 duplicates; traffic (sent ok refused) 277 271 6
+cycle 4: PASS; backup 94s (stopped: mail_webmail 14 mta 5 ), restore 96s; keys same; stored 5061 of 5060, corrupt 0; queue 1, at main 0 distinct, 0 duplicates; traffic (sent ok refused) 371 363 8
+cycle 5: PASS; backup 97s (stopped: mail_webmail 13 mta 4 ), restore 85s; keys same; stored 5153 of 5151, corrupt 0; queue 2, at main 0 distinct, 0 duplicates; traffic (sent ok refused) 460 450 10
+cycle 6: PASS; backup 96s (stopped: mail_webmail 14 mta 5 ), restore 88s; keys same; stored 5239 of 5237, corrupt 0; queue 2, at main 0 distinct, 0 duplicates; traffic (sent ok refused) 551 539 12
+cycle 7: PASS; backup 95s (stopped: mail_webmail 14 mta 5 ), restore 98s; keys same; stored 5327 of 5326, corrupt 0; queue 1, at main 0 distinct, 0 duplicates; traffic (sent ok refused) 645 631 14
+cycle 8: PASS; backup 98s (stopped: mail_webmail 14 mta 5 ), restore 88s; keys same; stored 5418 of 5418, corrupt 0; queue 0, at main 0 distinct, 0 duplicates; traffic (sent ok refused) 738 721 17
+cycle 9: PASS; backup 96s (stopped: mail_webmail 13 mta 4 ), restore 101s; keys same; stored 5512 of 5511, corrupt 0; queue 1, at main 0 distinct, 0 duplicates; traffic (sent ok refused) 834 815 19
+cycle 10: PASS; backup 97s (stopped: mail_webmail 13 mta 4 ), restore 99s; keys same; stored 5604 of 5603, corrupt 0; queue 1, at main 0 distinct, 0 duplicates; traffic (sent ok refused) 929 907 22
+cycle 11: PASS; backup 99s (stopped: mail_webmail 14 mta 5 ), restore 89s; keys same; stored 5695 of 5694, corrupt 0; queue 1, at main 0 distinct, 0 duplicates; traffic (sent ok refused) 1022 998 24
+cycle 12: PASS; backup 98s (stopped: mail_webmail 13 mta 4 ), restore 102s; keys same; stored 5786 of 5785, corrupt 0; queue 1, at main 0 distinct, 0 duplicates; traffic (sent ok refused) 1119 1092 27
+cycle 13: PASS; backup 99s (stopped: mail_webmail 14 mta 4 ), restore 90s; keys same; stored 5880 of 5879, corrupt 0; queue 1, at main 0 distinct, 0 duplicates; traffic (sent ok refused) 1211 1182 29
+cycle 14: PASS; backup 100s (stopped: mail_webmail 14 mta 5 ), restore 101s; keys same; stored 5971 of 5970, corrupt 0; queue 1, at main 0 distinct, 0 duplicates; traffic (sent ok refused) 1310 1279 31
+cycle 15: PASS; backup 100s (stopped: mail_webmail 13 mta 4 ), restore 103s; keys same; stored 6069 of 6067, corrupt 0; queue 2, at main 0 distinct, 0 duplicates; traffic (sent ok refused) 1408 1376 32
+cycle 16: PASS; backup 100s (stopped: mail_webmail 14 mta 5 ), restore 92s; keys same; stored 6163 of 6162, corrupt 0; queue 1, at main 0 distinct, 0 duplicates; traffic (sent ok refused) 1502 1468 34
+cycle 17: PASS; backup 101s (stopped: mail_webmail 14 mta 5 ), restore 102s; keys same; stored 6258 of 6257, corrupt 0; queue 1, at main 0 distinct, 0 duplicates; traffic (sent ok refused) 1602 1566 36
+cycle 18: PASS; backup 104s (stopped: mail_webmail 14 mta 5 ), restore 92s; keys same; stored 6355 of 6353, corrupt 0; queue 2, at main 0 distinct, 0 duplicates; traffic (sent ok refused) 1697 1659 38
+cycle 19: PASS; backup 104s (stopped: mail_webmail 14 mta 4 ), restore 92s; keys same; stored 6446 of 6445, corrupt 0; queue 1, at main 0 distinct, 0 duplicates; traffic (sent ok refused) 1794 1753 41
+cycle 20: PASS; backup 101s (stopped: mail_webmail 14 mta 5 ), restore 91s; keys same; stored 6542 of 6541, corrupt 0; queue 1, at main 0 distinct, 0 duplicates; traffic (sent ok refused) 1889 1846 43
+=== 20 of 20 cycles passed; traffic (sent ok refused): 1890 1847 43

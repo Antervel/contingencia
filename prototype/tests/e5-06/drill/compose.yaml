@@ -1,0 +1,21 @@
+# The E5-06 restore drill (test only; prototype/tests/e5-06/drill.sh drives it).
+#   host  the clean host: Docker in Docker, privileged (its own engine, loop
+#         devices for the small volumes of the disk-full tests)
+# Mounts: the repository at /src (the release files: compose.release.yaml,
+# webmail/, the test overlay and its fixtures), and the drill's data folder at
+# /drill (the backups, the passphrase file, the settings file).
+name: contingency-e506-drill
+services:
+  host:
+    build: {context: ., dockerfile: host.Dockerfile}
+    image: contingency-e506-host
+    privileged: true
+    hostname: drill-host
+    environment:
+      DOCKER_TLS_CERTDIR: ""
+    volumes:
+      - host-docker:/var/lib/docker
+      - ../../../..:/src
+      - ${DRILL_DATA:?DRILL_DATA is the drill data folder}:/drill
+volumes:
+  host-docker:

@@ -33,6 +33,12 @@ pub enum ApplyResult {
     },
     /// The apply failed and the rollback itself failed.
     FailedAndRollbackFailed { failing_step: String, error: String },
+    /// The apply failed before anything live changed (staging, the
+    /// pre-check or the snapshot): there was nothing to roll back, and
+    /// the staged files and the keys this run created were removed.
+    /// (Ticket E5-06: these failures were reported as "rollback
+    /// failed", which asks for a repair that is not needed.)
+    FailedBeforeChange { failing_step: String, error: String },
     /// The apply was refused (another apply is running, or a
     /// precondition failed).
     Refused { reason: String },
@@ -77,6 +83,15 @@ impl fmt::Display for ApplyResult {
                 write!(
                     f,
                     "Failed and rollback failed (failing step: {failing_step}; error: {error})"
+                )
+            }
+            ApplyResult::FailedBeforeChange {
+                failing_step,
+                error,
+            } => {
+                write!(
+                    f,
+                    "Failed before any change, nothing was changed (failing step: {failing_step}; error: {error})"
                 )
             }
             ApplyResult::Refused { reason } => write!(f, "Refused ({reason})"),

@@ -1,0 +1,15 @@
+=== setup: small volumes on their own file systems
+admin Up 18 seconds (healthy)
+dkim Up 15 seconds (healthy)
+imap Up 15 seconds (healthy)
+main Up 4 seconds (health: starting)
+mta Up 12 seconds (healthy)
+sender-domain Up 18 seconds (healthy)
+webmail Up 7 seconds (healthy)
+OK config: 97% free (24 MB), inodes 99% free
+OK dkim-keys: 97% free (13 MB), inodes 99% free
+OK mail: 97% free (53 MB), inodes 99% free
+OK queue: 98% free (225 MB), inodes 99% free
+OK webmail-db: 88% free (912296 MB), inodes 98% free
+(guard exit status 0)
+probe: accepted 250 2.0.0 Ok: queued as 4F6DE2F

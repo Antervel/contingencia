@@ -1,0 +1,7 @@
+=== applies while containers of the imap image come and go
+PASS add race1: Done: Applied and verified (verified 1 of 1 changed passwords by login, all 1 structurally)</div>
+PASS delete race1: Done: Applied and verified (verified 0 of 0 changed passwords by login, all 0 structurally; 1 removed mailboxes checked absent (1 by login))</div>
+PASS add race2: Done: Applied and verified (verified 1 of 1 changed passwords by login, all 1 structurally)</div>
+PASS delete race2: Done: Applied and verified (verified 0 of 0 changed passwords by login, all 0 structurally; 1 removed mailboxes checked absent (1 by login))</div>
+PASS add race3: Done: Applied and verified (verified 1 of 1 changed passwords by login, all 1 structurally)</div>
+PASS delete race3: Done: Applied and verified (verified 0 of 0 changed passwords by login, all 0 structurally; 1 removed mailboxes checked absent (1 by login))</div>

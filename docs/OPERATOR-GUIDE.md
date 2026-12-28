@@ -248,13 +248,65 @@ Restart a component (there is no button): `docker compose restart <service>`.
 
 ## 12. Backups and restore
 
-Back up the **config volume** (state, journal) and the **keys volume** (the
-signing keys): together they define the appliance. The **mail volume** holds
-the stored copies; the **queue volume** holds mail waiting for `main`. The
-generated files need no backup.
+Use the scripts (ticket E5-06; the decisions behind them are in
+docs/FINDINGS-E5.md). Run them from the installation folder (where
+`compose.release.yaml` and `.env` are).
 
-Restore onto a clean machine: create the volumes, copy the backups in, start
-the stack; the admin service reconciles at start.
+| Volume | Holds | Back up | How the script copies it |
+|---|---|---|---|
+| config | the state (domains, mailboxes, password hashes), the journal, the generated files | **must** | while running, between applies (it waits for an apply to end) |
+| dkim-keys | the DKIM private keys | **must** (losing them means new DNS records) | together with config |
+| queue | mail waiting for `main`: possibly its only copy | **must** when not empty | during a short stop of `mta` (port 25 refuses connections; senders retry) |
+| mail | the stored copies users read | **should** | during a short stop of `imap` and webmail (copies wait in the queue) |
+| webmail-db | webmail preferences and contacts | need not (optional) | while webmail is stopped |
+
+**Back up** (the passphrase file is yours to choose and to keep apart from
+the backups; docs/SECURITY.md):
+
+    sh install/backup.sh --dest /backups --encrypt /root/backup-passphrase --dry-run
+    sh install/backup.sh --dest /backups --encrypt /root/backup-passphrase
+
+It writes `/backups/contingency-backup-<time>/` (owner-only): one archive per
+part, a `MANIFEST` (release, images, domains and mailbox counts, sizes) and
+checksums of every file. It refuses to write the keys unencrypted unless
+`--allow-unencrypted-keys` is given. Every service it stops is started again,
+also after an error. It never deletes an older backup. Copy the folder off
+the host. Check a backup at any time with
+`sh install/restore.sh --from <folder> --decrypt <file> --verify-only`.
+
+**Restore** onto a clean host: install the same release (the images, the
+release files, the `.env` file, the TLS folder and the secrets folder), then:
+
+    sh install/restore.sh --from /backups/contingency-backup-<time> --decrypt <file> --dry-run
+    sh install/restore.sh --from /backups/contingency-backup-<time> --decrypt <file>
+
+It checks every checksum first and refuses a damaged backup, a backup of a
+different release, and a host that already holds data. It restores config
+and keys, then mail, then queue, starts the appliance and waits for its
+reconcile. The keys come back byte for byte: **the DNS records need no
+change**. To restore onto the same host after a failure, add `--target same
+--replace`: a safety copy of every volume it replaces is taken first. It
+refuses to restore a queue onto a host whose queue still holds messages (they
+could be delivered twice), and a queue without the configuration it was
+backed up with. A restore of `--parts config,keys` alone (a lost mail volume)
+gives a working appliance with empty mailboxes.
+
+**Free space**: `sh install/check-space.sh` prints the free space and inodes of
+each volume (warning below 20%, critical below 10%). The volumes normally
+share the host's disk. What a full volume does (tested, ticket E5-06):
+
+- **queue**: when less than 1.5 times the message size limit is free, `mta`
+  refuses new mail with `452 4.3.1 Insufficient system storage` and senders
+  retry later. The queued mail is kept and delivered once `main` is back. When
+  the queue's disk runs out of **inodes** instead, new connections are not
+  refused but wait until the sender gives up (also a temporary failure, so the
+  sender retries); `check-space.sh` reports it as CRIT.
+- **mail**: the original still goes to `main`; the copy waits in the queue and
+  is stored once space is freed.
+- **config** or **keys**: a change in the admin UI fails with nothing
+  changed; mail keeps flowing. Retry the change once space is freed.
+
+In every case, freeing space is enough: nothing needs repairing.
 
 The volumes are named `<project>_config`, `<project>_dkim-keys`,
 `<project>_mail`, `<project>_queue` and `<project>_webmail-db`. `docker compose

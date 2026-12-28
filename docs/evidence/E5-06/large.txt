@@ -1,0 +1,13 @@
+=== large: 20 domains, 1000 mailboxes, stored mail, a 1000-message queue
+Re-applied from the saved state: nothing to fix; key missing: outside.test; orphaned keys: main.
+17 domains added (20 in all) in 188s
+996 mailboxes added (1000 in all) in 512s
+state: 20 domains, 1000 mailboxes
+2000 messages delivered (originals and copies) in 41s; stored: 4000
+queue: 1000 messages waiting for main (in 31s); stored: 6000
+mail volume: 109M
+queue volume: 28M
+queue inodes used: 908078
+mail inodes used: 908078
+
+(note: the "stored" figures above count every mailbox twice, as itself and as its copy address; the real figures are 2000 and 3000)

@@ -192,3 +192,16 @@ privileged mode, host namespaces, devices, the published port and its address
 and that the project has no other container. On a stack started with the test
 overlay it reports the overlay's extra ports and services, as it should; the
 pipeline audits the production definition alone.
+
+## 8. Backup helper containers (ticket E5-06)
+
+`install/backup.sh`, `restore.sh` and `check-space.sh` read and write the
+volumes through short-lived helper containers made from the appliance's own
+`imap` image (no other image is pulled). Each runs with no network, a
+read-only root, every capability dropped except `CHOWN DAC_OVERRIDE
+DAC_READ_SEARCH FOWNER` (to read and restore files of every owner, keeping
+owners and modes), the label `contingency.backup-helper=1`, and the Compose
+project and service labels **blanked**: the image carries them, and without
+the blanking admin could take a helper for a service container (finding F1)
+and the audit would count it as an extra container of the project. The
+volumes are mounted read-only for every read.

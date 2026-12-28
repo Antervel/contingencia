@@ -1,0 +1,26 @@
+=== restore of contingency-backup-20261224T214421Z on the clean host
+restore: backup 20261224T214421Z of contingencia-release, release 0.0.0-local, parts: config keys mail queue webmail
+restore: checking the checksums of the archives
+restore: checking every file in the archives
+restore:   config: 66 files OK
+restore:   keys: 40 files OK
+restore:   mail: 9708 files OK
+restore:   queue: 2032 files OK
+restore:   webmail: 1 files OK
+restore: restoring config into contingencia-release_config
+restore: restoring keys into contingencia-release_dkim-keys
+restore: restoring mail into contingencia-release_mail
+restore: restoring queue into contingencia-release_queue
+restore: restoring webmail into contingencia-release_webmail-db
+restore: restored and checked in 12s
+restore: starting the appliance
+restore: all containers healthy in 17s
+restore: reconcile: services were stale; repair: Failed and rollback failed (failing step: precheck; error: user lookup failed: DaemonRefused); key missing: outside.test; orphaned keys: main
+restore: done in 36s; check the Status page of the admin interface
+restore took 96s
+admin Up 23 seconds (healthy)
+dkim Up 20 seconds (healthy)
+imap Up 20 seconds (healthy)
+mta Up 17 seconds (healthy)
+sender-domain Up 23 seconds (healthy)
+webmail Up 11 seconds (healthy)

@@ -90,7 +90,8 @@ case "$QUEUE_WARN$QUEUE_CRIT$CERT_WARN$CERT_CRIT$SPACE_WARN$SPACE_CRIT$BACKUP_DA
 esac
 unknown() { echo "UNKNOWN: $*"; exit 3; }
 [ -r "$ENV_FILE" ] || unknown "the settings file $ENV_FILE cannot be read"
-command -v docker >/dev/null 2>&1 || unknown "the docker command is not installed"
+# (Not "command -v docker": the wrapper function above would answer.)
+(unset -f docker; command -v docker) >/dev/null 2>&1 || unknown "the docker command is not installed"
 
 env_value() {
     sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$ENV_FILE" | tail -n 1 | tr -d '\r' \

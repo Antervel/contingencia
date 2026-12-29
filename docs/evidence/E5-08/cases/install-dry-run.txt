@@ -1,0 +1,88 @@
+Contingency Mail Appliance: installation of release 0.0.0-local, project contingency
+(dry run: nothing is changed)
+
+=== Step 1 of 7: readiness check (install/preflight.sh)
+== Host
+WARN    operating system: alpine 3.22.1 is not a supported system
+        -> supported: Ubuntu 24.04, Debian 12 (docs/SIZING.md); other systems are untested
+PASS    architecture: x86_64
+PASS    container runtime: Docker Engine 28.3.3
+PASS    Compose: v2.39.2
+PASS    disk: 880 GB free in Docker's storage (/var/lib/docker)
+PASS    memory: 31762 MB
+PASS    processors: 16
+UNKNOWN clock: neither timedatectl nor chronyc is installed: synchronization not checked
+        -> install systemd-timesyncd or chrony
+INFO    host firewall: active services: none found (the template: install/firewall/)
+== Container runtime
+PASS    socket: /var/run/docker.sock, group 2375 (DOCKER_GID=2375)
+WARN    daemon logs: json-file without a size limit (the appliance caps its own logs)
+        -> set log-opts max-size in /etc/docker/daemon.json for the other containers (docs/SIZING.md section 5)
+INFO    live restore: false (false is Docker's default and the tested choice: docs/SIZING.md section 6)
+== Network
+WARN    DNS: backup.client.test does not resolve
+        -> publish its A record (a human task: the DNS checklist, E5-10); mail cannot arrive until it does
+WARN    outgoing port 25: gmail-smtp-in.l.google.com does not answer within 10 s
+        -> many providers block outgoing port 25; ask the provider to open it (the appliance sends to main and, for non-relayed domains, to the internet)
+INFO    main: not checked (give --main HOST to test that it accepts this host)
+== Settings (/etc/contingency/.env)
+WARN    settings: CONTINGENCY_TLS_DIR: /etc/contingency/tls does not exist yet; install.sh creates it and installs the certificate
+PASS    settings: the file passes the validation (1 warning(s))
+== Certificate (/etc/contingency/cert/fullchain.pem)
+PASS    certificate: full chain (2 certificates)
+== Images (release 0.0.0-local)
+PASS    bundle: every file in /bundle matches its checksum
+== Existing installation
+PASS    no installation of "contingency" on this host
+== Result: 11 passed, 6 warning(s), 0 failure(s)
+READY (read the warnings above)
+
+=== Step 2 of 7: volumes
+  created:   would run: docker volume create --label com.docker.compose.project=contingency --label com.docker.compose.volume=config contingency_config
+  created:   would run: docker volume create --label com.docker.compose.project=contingency --label com.docker.compose.volume=dkim-keys contingency_dkim-keys
+  created:   would run: docker volume create --label com.docker.compose.project=contingency --label com.docker.compose.volume=mail contingency_mail
+  created:   would run: docker volume create --label com.docker.compose.project=contingency --label com.docker.compose.volume=queue contingency_queue
+  created:   would run: docker volume create --label com.docker.compose.project=contingency --label com.docker.compose.volume=webmail-db contingency_webmail-db
+
+=== Step 3 of 7: initial administrator password
+  would generate a password into /etc/contingency/secrets/admin-password (owner uid 9999, mode 0400) and show it once at the end
+
+=== Step 4 of 7: mail TLS certificate
+  would create /etc/contingency/tls (mode 0700) and install the certificate with install/tls/reload-hook.sh
+
+=== Step 5 of 7: images
+  loading admin.tar
+  loading dkim.tar
+  loading imap.tar
+  loading mta.tar
+  ghcr.io/antervel/contingencia/admin:0.0.0-local is not in the bundle: pulling it
+  pulling ghcr.io/antervel/contingencia/admin:0.0.0-local
+  ghcr.io/antervel/contingencia/dkim:0.0.0-local is not in the bundle: pulling it
+  pulling ghcr.io/antervel/contingencia/dkim:0.0.0-local
+  ghcr.io/antervel/contingencia/imap:0.0.0-local is not in the bundle: pulling it
+  pulling ghcr.io/antervel/contingencia/imap:0.0.0-local
+  ghcr.io/antervel/contingencia/mta:0.0.0-local is not in the bundle: pulling it
+  pulling ghcr.io/antervel/contingencia/mta:0.0.0-local
+  roundcube/roundcubemail@sha256:65a1481cbf7517c35c1eb8e3ff533839fcce05dfb0c88de27bc6b1d1d09b1894 is not in the bundle: pulling it
+  pulling roundcube/roundcubemail@sha256:65a1481cbf7517c35c1eb8e3ff533839fcce05dfb0c88de27bc6b1d1d09b1894
+  no images.lock in /opt/contingency: the images are not compared with a release list (E5-09)
+
+=== Step 6 of 7: start
+  would run: docker compose --project-directory /opt/contingency --env-file /etc/contingency/.env -f /opt/contingency/compose.release.yaml up -d admin   (then wait for healthy)
+  would run: docker compose --project-directory /opt/contingency --env-file /etc/contingency/.env -f /opt/contingency/compose.release.yaml up -d         (then wait for every service)
+
+=== Step 7 of 7: next steps
+  1. The admin interface: http://127.0.0.1:8080/ (an internal address: from
+     another machine, use an SSH tunnel: ssh -L 8080:127.0.0.1:8080 <this host>).
+     The one-time setup code is in the admin log:
+       docker compose --project-directory /opt/contingency --env-file /etc/contingency/.env -f /opt/contingency/compose.release.yaml logs admin | grep 'setup code'
+  2. The webmail, through the client's web terminator (HTTPS), which forwards
+     to 127.0.0.1:8081.
+  3. DNS (a human task, the checklist of E5-10): the A record of backup.client.test, its
+     reverse name, the MX records of each domain, and the DKIM record that
+     the admin interface shows for each domain once it is added.
+  4. Main: it must accept mail from this host's address (the checklist).
+  5. Check the installation:
+       sh install/verify-install.sh --env /etc/contingency/.env
+
+Done.

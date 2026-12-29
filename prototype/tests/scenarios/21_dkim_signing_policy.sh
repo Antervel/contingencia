@@ -30,6 +30,9 @@ fi
 echo "--- 21 (E2-06): From header domain differs from envelope sender -> signed with From domain"
 
 sh "$SCRIPT_DIR/sink.sh" clear >/dev/null 2>&1
+# The submission port takes one message a second per client (E1-08): a
+# pause after the previous send (found when the laptop was fast, E5-08).
+sleep 2
 python3 "$SCRIPT_DIR/smtp_send.py" --server 127.0.0.1:5587 --from alice@client.test --header-from friend@client.test --to friend@outside.test --subject "E2-06 header-from" --body "hello header-from" --auth-user alice@client.test --auth-pass alice-pass
 
 if wait_for_sink 1 90; then

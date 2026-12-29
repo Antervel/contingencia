@@ -20,10 +20,18 @@ passwords are its own), or filter spam or viruses.
 
 ## 2. First start
 
-There are two ways to create the administrator; the installer chooses one.
+The installation kit (`install/preflight.sh`, `install/install.sh`,
+`install/verify-install.sh`; installation guide, E5-13) creates the
+administrator in one of two ways; the installer chooses.
 
-- **Setup code** (the default). At its first start the service prints a
-  one-time code to its log:
+- **Generated initial password** (the kit's default). `install.sh` generates
+  a password, shows it **once** at the end of its run, and deletes its file
+  once the admin service has stored it hashed. Log in with it, then go to
+  **Settings**: set the **address of the main mail server** (it is empty) and
+  check the DKIM selector before adding the first domain; change the password
+  there too.
+- **Setup code** (`install.sh --no-password`). At its first start the service
+  prints a one-time code to its log:
 
   ```
   docker compose logs admin | grep "setup code"
@@ -33,11 +41,12 @@ There are two ways to create the administrator; the installer chooses one.
   release stack) and you land on **First-run setup**. Enter the code and fill
   in the form. Five wrong codes lock the page until the service is restarted
   (`docker compose restart admin`, then read the new code from the log).
-- **Initial password file**. The installer puts the password in a file and
-  sets `CONTINGENCY_ADMIN_PASSWORD_FILE` (and `CONTINGENCY_PUBLIC_HOSTNAME`)
-  for the admin service. The administrator is created at start with default
-  settings, the setup page is never offered, and you go straight to **Log in**;
-  check the **Settings** page afterwards.
+- **Your own initial password file**: `admin-password` in the secrets folder
+  (`CONTINGENCY_SECRETS_DIR`), owned by uid 9999, mode 0400, before
+  `install.sh` runs. As with the generated password, the administrator is
+  created at start with default settings, the setup page is never offered,
+  and you go straight to **Log in**; set the main server's address on the
+  **Settings** page, and delete the file.
 
 The setup form:
 

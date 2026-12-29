@@ -1,0 +1,35 @@
+== Host
+WARN    operating system: alpine 3.22.1 is not a supported system
+        -> supported: Ubuntu 24.04, Debian 12 (docs/SIZING.md); other systems are untested
+PASS    architecture: x86_64
+PASS    container runtime: Docker Engine 28.3.3
+PASS    Compose: v2.39.2
+PASS    disk: 880 GB free in Docker's storage (/var/lib/docker)
+PASS    memory: 31762 MB
+PASS    processors: 16
+UNKNOWN clock: neither timedatectl nor chronyc is installed: synchronization not checked
+        -> install systemd-timesyncd or chrony
+INFO    host firewall: active services: none found (the template: install/firewall/)
+== Container runtime
+PASS    socket: /var/run/docker.sock, group 2375 (DOCKER_GID=2375)
+WARN    daemon logs: json-file without a size limit (the appliance caps its own logs)
+        -> set log-opts max-size in /etc/docker/daemon.json for the other containers (docs/SIZING.md section 5)
+INFO    live restore: false (false is Docker's default and the tested choice: docs/SIZING.md section 6)
+== Network
+WARN    DNS: backup.client.test does not resolve
+        -> publish its A record (a human task: the DNS checklist, E5-10); mail cannot arrive until it does
+WARN    outgoing port 25: gmail-smtp-in.l.google.com does not answer within 10 s
+        -> many providers block outgoing port 25; ask the provider to open it (the appliance sends to main and, for non-relayed domains, to the internet)
+INFO    main: not checked (give --main HOST to test that it accepts this host)
+== Settings (/etc/contingency/.env)
+WARN    settings: CONTINGENCY_TLS_DIR: /etc/contingency/tls does not exist yet; install.sh creates it and installs the certificate
+PASS    settings: the file passes the validation (1 warning(s))
+== Certificate (/etc/contingency/cert/fullchain.pem)
+PASS    certificate: full chain (2 certificates)
+== Images (release 0.0.0-local)
+FAIL    bundle: a file in /tmp/bad does not match its checksum
+        -> copy the bundle again
+== Existing installation
+PASS    no installation of "contingency" on this host
+== Result: 10 passed, 6 warning(s), 1 failure(s)
+NOT READY: fix every FAIL above, then run this check again.

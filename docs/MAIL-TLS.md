@@ -25,8 +25,8 @@ Requirements (checked by `install/preflight.sh` and by the hook):
   certificates. A file without intermediates gets a warning from the hook.
 - The key is PEM, **not encrypted** (no pass phrase), readable by its owner
   only (mode 0600).
-- Valid now; the check warns 14 days before expiry, the monitoring check
-  21 days before (section 6).
+- Valid now; the readiness check and the monitoring check warn 21 days
+  before expiry (section 6).
 
 ### Where the files go
 
@@ -154,7 +154,7 @@ How the administrator finds out, **before** expiry:
   CRITICAL when expired, not yet valid, for another name or missing (exit
   2), WARNING when port 25 serves another certificate than the installed
   one (a reload was missed). The monitoring check script (E5-07) runs it.
-- `install/preflight.sh` warns 14 days before expiry.
+- `install/preflight.sh` warns 21 days before expiry (E5-08, the same threshold as the monitoring check).
 - **Requested change to the status page (E4-14):** a condition "the mail
   certificate expires within 21 days / has expired". The admin service has
   no access to the certificate today (only `mta` mounts the TLS folder); the

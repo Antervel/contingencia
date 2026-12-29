@@ -1,0 +1,2 @@
+volumes: 5; password file: admin-password 
+secret kept for the next run

@@ -126,8 +126,11 @@ pub fn parse_key_generator_output(output: &str) -> Result<(String, String), Stri
         .find(END)
         .ok_or_else(|| "no private key end in the key generator output".to_string())?;
     let e = b + e_rel;
-    let body = &output[b + BEGIN.len()..e];
-    if body.trim().is_empty() {
+    // Trimmed: the generator's lines end with a newline, and a blank line
+    // after the header or before the footer is not standard PEM (OpenSSL 3
+    // refuses such a file; OpenDKIM accepts it). Found in E5-08.
+    let body = output[b + BEGIN.len()..e].trim();
+    if body.is_empty() {
         return Err("empty private key PEM body".to_string());
     }
     let pem = format!("{BEGIN}\n{body}\n{END}\n");
@@ -464,6 +467,9 @@ mod tests {
         assert!(pem.contains("-----BEGIN PRIVATE KEY-----"));
         assert!(pem.contains("-----END PRIVATE KEY-----"));
         assert!(record.contains("v=DKIM1;"));
+        // Standard PEM: no blank line (E5-08).
+        assert!(!pem.contains("\n\n"), "a blank line in the PEM: {pem:?}");
+        assert!(pem.starts_with("-----BEGIN PRIVATE KEY-----\nMII"));
     }
 
     #[test]

@@ -1,0 +1,35 @@
+Installation check of the Contingency Mail Appliance
+  date:     2026-12-29T18:44:03Z
+  host:     kit-host, Alpine Linux v3.22
+  runtime:  Docker 28.3.3, Compose 2.39.2
+  release:  0.0.0-local, project contingency
+  images:
+    ghcr.io/antervel/contingencia/admin:0.0.0-local fingerprint c155a95bbe82f750198dea02503a8f57076d6f9f8ac7a393027fe2a7185511c5
+    ghcr.io/antervel/contingencia/dkim:0.0.0-local fingerprint 17097152d8a602c7fd7dbc35e9ed9c5bfd8c758ef03ea4ac644e3c47a6de297f
+    ghcr.io/antervel/contingencia/imap:0.0.0-local fingerprint 63e1a68e2f846b9510c549919c604a5735d67b6559288b7b7f8c08ab593e0f37
+    ghcr.io/antervel/contingencia/mta:0.0.0-local fingerprint a38844683521816a181fcc75d9aed61e004332df78886215441d8e6bae262d70
+    roundcube/roundcubemail@sha256:65a1481cbf7517c35c1eb8e3ff533839fcce05dfb0c88de27bc6b1d1d09b1894 fingerprint 1d9f1b166e184e4ee51ad488e0ab4858d9fabae23e67ecbf1de31ca3d6fee3b0
+== Services
+PASS    admin: running and healthy
+PASS    dkim: running and healthy
+PASS    imap: running and healthy
+PASS    mta: running and healthy
+PASS    webmail: running and healthy
+PASS    hardening audit: 93 checks, 0 failed (rules, published ports and addresses)
+== Mail port and certificate
+PASS    certificate: OK: installed certificate: valid until Dec 29 18:31:44 2027 GMT; OK: served on port 25: valid until Dec 29 18:31:44 2027 GMT
+PASS    port 25 (127.0.0.1:25): STARTTLS with the full chain (2 certificates)
+== Web
+PASS    admin: answers on 127.0.0.1:8080, its state is valid
+PASS    webmail: answers on 127.0.0.1:8081
+INFO    webmail through the terminator: not checked (give --url https://...)
+== Appliance conditions (install/check.sh)
+PASS    check: OK: main unreachable; queue empty
+== Signing keys
+PASS    signing key: client.test, matches the record the admin interface shows
+== Backups
+INFO    backup: not checked (give --backup-dir)
+== Smoke test
+INFO    smoke test: not run (it needs --smoke-mailbox; see --help)
+== Result: 12 passed, 0 warning(s), 0 failure(s)
+THE INSTALLATION WORKS

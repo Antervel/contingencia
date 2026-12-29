@@ -1,0 +1,40 @@
+== Host
+WARN    operating system: alpine 3.22.1 is not a supported system
+        -> supported: Ubuntu 24.04, Debian 12 (docs/SIZING.md); other systems are untested
+PASS    architecture: x86_64
+PASS    container runtime: Docker Engine 28.3.3
+PASS    Compose: v2.39.2
+PASS    disk: 880 GB free in Docker's storage (/var/lib/docker)
+PASS    memory: 31762 MB
+PASS    processors: 16
+UNKNOWN clock: neither timedatectl nor chronyc is installed: synchronization not checked
+        -> install systemd-timesyncd or chrony
+INFO    host firewall: active services: none found (the template: install/firewall/)
+== Container runtime
+PASS    socket: /var/run/docker.sock, group 2375 (DOCKER_GID=2375)
+WARN    daemon logs: json-file without a size limit (the appliance caps its own logs)
+        -> set log-opts max-size in /etc/docker/daemon.json for the other containers (docs/SIZING.md section 5)
+INFO    live restore: false (false is Docker's default and the tested choice: docs/SIZING.md section 6)
+== Network
+INFO    public DNS, reverse DNS, outgoing port 25: not checked (--no-outside)
+INFO    main: not checked (give --main HOST to test that it accepts this host)
+== Settings (/etc/contingency/.env)
+WARN    settings: CONTINGENCY_TLS_DIR: /etc/contingency/tls does not exist yet; install.sh creates it and installs the certificate
+PASS    settings: the file passes the validation (1 warning(s))
+== Certificate (/etc/contingency/cert/fullchain.pem)
+PASS    certificate: full chain (2 certificates)
+== Images (release 0.0.0-local)
+WARN    image: ghcr.io/antervel/contingencia/admin:0.0.0-local is not present, and the registry was not checked (--no-outside)
+        -> use the offline bundle (--bundle)
+WARN    image: ghcr.io/antervel/contingencia/dkim:0.0.0-local is not present, and the registry was not checked (--no-outside)
+        -> use the offline bundle (--bundle)
+WARN    image: ghcr.io/antervel/contingencia/imap:0.0.0-local is not present, and the registry was not checked (--no-outside)
+        -> use the offline bundle (--bundle)
+WARN    image: ghcr.io/antervel/contingencia/mta:0.0.0-local is not present, and the registry was not checked (--no-outside)
+        -> use the offline bundle (--bundle)
+WARN    image: roundcube/roundcubemail@sha256:65a1481cbf7517c35c1eb8e3ff533839fcce05dfb0c88de27bc6b1d1d09b1894 is not present, and the registry was not checked (--no-outside)
+        -> use the offline bundle (--bundle)
+== Existing installation
+PASS    no installation of "contingency" on this host
+== Result: 10 passed, 9 warning(s), 0 failure(s)
+READY (read the warnings above)

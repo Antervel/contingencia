@@ -14,6 +14,9 @@
 #                          installation instead of asking Docker
 #   VALIDATE_NO_DOCKER=1   do not ask Docker anything
 #   VALIDATE_NO_PORTS=1    skip the "port in use" check
+# Set by preflight.sh before an installation (E5-08):
+#   VALIDATE_TLS_DIR_LATER=1  a missing TLS folder or mail.pem is a warning:
+#                             install.sh installs them from the certificate
 
 VALIDATE_ERRORS=0
 VALIDATE_WARNINGS=0
@@ -210,8 +213,8 @@ v_check_tls() {
     fi
     if ! openssl x509 -noout -checkend 0 -in "$cert" >/dev/null 2>&1; then
         v_error CONTINGENCY_TLS_CERT "$cert has expired ($(openssl x509 -noout -enddate -in "$cert" | cut -d= -f2)); install a renewed certificate"
-    elif ! openssl x509 -noout -checkend 1209600 -in "$cert" >/dev/null 2>&1; then
-        v_warn CONTINGENCY_TLS_CERT "$cert expires within 14 days ($(openssl x509 -noout -enddate -in "$cert" | cut -d= -f2))"
+    elif ! openssl x509 -noout -checkend 1814400 -in "$cert" >/dev/null 2>&1; then
+        v_warn CONTINGENCY_TLS_CERT "$cert expires within 21 days ($(openssl x509 -noout -enddate -in "$cert" | cut -d= -f2))"
     fi
     start=$(openssl x509 -noout -startdate -in "$cert" | cut -d= -f2)
     if [ -n "$start" ] && command -v date >/dev/null 2>&1; then
@@ -238,6 +241,10 @@ v_check_tls() {
 v_check_tls_dir() {
     dir=$(v_get CONTINGENCY_TLS_DIR)
     [ -n "$dir" ] || return 0
+    if [ ! -d "$dir" ] && [ "${VALIDATE_TLS_DIR_LATER:-}" = 1 ]; then
+        v_warn CONTINGENCY_TLS_DIR "$dir does not exist yet; install.sh creates it and installs the certificate"
+        return
+    fi
     if [ ! -d "$dir" ]; then
         v_error CONTINGENCY_TLS_DIR "$dir does not exist; create it (mkdir -m 700 $dir), then run install/tls/reload-hook.sh"
         return
@@ -246,6 +253,10 @@ v_check_tls_dir() {
         v_warn CONTINGENCY_TLS_DIR "$dir can be read by every user of the host; run: chmod 700 $dir"
     fi
     pem="$dir/mail.pem"
+    if [ ! -f "$pem" ] && [ "${VALIDATE_TLS_DIR_LATER:-}" = 1 ]; then
+        v_warn CONTINGENCY_TLS_DIR "$pem is not installed yet; install.sh installs it from CONTINGENCY_TLS_CERT"
+        return
+    fi
     if [ ! -f "$pem" ]; then
         v_error CONTINGENCY_TLS_DIR "$pem is not installed (the mta does not start without it); run install/tls/reload-hook.sh --env <this file>"
         return

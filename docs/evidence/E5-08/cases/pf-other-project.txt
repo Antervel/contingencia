@@ -1,0 +1,34 @@
+== Host
+WARN    operating system: alpine 3.22.1 is not a supported system
+        -> supported: Ubuntu 24.04, Debian 12 (docs/SIZING.md); other systems are untested
+PASS    architecture: x86_64
+PASS    container runtime: Docker Engine 28.3.3
+PASS    Compose: v2.39.2
+PASS    disk: 879 GB free in Docker's storage (/var/lib/docker)
+PASS    memory: 31762 MB
+PASS    processors: 16
+UNKNOWN clock: neither timedatectl nor chronyc is installed: synchronization not checked
+        -> install systemd-timesyncd or chrony
+INFO    host firewall: active services: none found (the template: install/firewall/)
+== Container runtime
+PASS    socket: /var/run/docker.sock, group 2375 (DOCKER_GID=2375)
+WARN    daemon logs: json-file without a size limit (the appliance caps its own logs)
+        -> set log-opts max-size in /etc/docker/daemon.json for the other containers (docs/SIZING.md section 5)
+INFO    live restore: false (false is Docker's default and the tested choice: docs/SIZING.md section 6)
+== Network
+WARN    DNS: backup.client.test does not resolve
+        -> publish its A record (a human task: the DNS checklist, E5-10); mail cannot arrive until it does
+WARN    outgoing port 25: gmail-smtp-in.l.google.com does not answer within 10 s
+        -> many providers block outgoing port 25; ask the provider to open it (the appliance sends to main and, for non-relayed domains, to the internet)
+INFO    main: not checked (give --main HOST to test that it accepts this host)
+== Settings (/etc/contingency/otherproject.env)
+FAIL    settings: COMPOSE_PROJECT_NAME: the installed appliance uses "contingency"; it cannot be changed to "second" (a migration, see the operator guide)
+== Certificate (/etc/contingency/cert/fullchain.pem)
+PASS    certificate: full chain (2 certificates)
+== Images (release 0.0.0-local)
+PASS    bundle: every file in /bundle matches its checksum
+== Existing installation
+FAIL    an appliance with the project name "contingency" exists on this host
+        -> one appliance per host; use its settings file, or remove it first (a migration)
+== Result: 9 passed, 5 warning(s), 2 failure(s)
+NOT READY: fix every FAIL above, then run this check again.

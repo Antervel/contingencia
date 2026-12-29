@@ -1,0 +1,93 @@
+Contingency Mail Appliance: installation of release 0.0.0-local, project contingency
+
+=== Step 1 of 7: readiness check (install/preflight.sh)
+== Host
+WARN    operating system: alpine 3.22.1 is not a supported system
+        -> supported: Ubuntu 24.04, Debian 12 (docs/SIZING.md); other systems are untested
+PASS    architecture: x86_64
+PASS    container runtime: Docker Engine 28.3.3
+PASS    Compose: v2.39.2
+PASS    disk: 880 GB free in Docker's storage (/var/lib/docker)
+PASS    memory: 31762 MB
+PASS    processors: 16
+UNKNOWN clock: neither timedatectl nor chronyc is installed: synchronization not checked
+        -> install systemd-timesyncd or chrony
+INFO    host firewall: active services: none found (the template: install/firewall/)
+== Container runtime
+PASS    socket: /var/run/docker.sock, group 2375 (DOCKER_GID=2375)
+WARN    daemon logs: json-file without a size limit (the appliance caps its own logs)
+        -> set log-opts max-size in /etc/docker/daemon.json for the other containers (docs/SIZING.md section 5)
+INFO    live restore: false (false is Docker's default and the tested choice: docs/SIZING.md section 6)
+== Network
+WARN    DNS: backup.client.test does not resolve
+        -> publish its A record (a human task: the DNS checklist, E5-10); mail cannot arrive until it does
+WARN    outgoing port 25: gmail-smtp-in.l.google.com does not answer within 10 s
+        -> many providers block outgoing port 25; ask the provider to open it (the appliance sends to main and, for non-relayed domains, to the internet)
+INFO    main: not checked (give --main HOST to test that it accepts this host)
+== Settings (/etc/contingency/.env)
+WARN    settings: CONTINGENCY_TLS_DIR: /etc/contingency/tls does not exist yet; install.sh creates it and installs the certificate
+PASS    settings: the file passes the validation (1 warning(s))
+== Certificate (/etc/contingency/cert/fullchain.pem)
+PASS    certificate: full chain (2 certificates)
+== Images (release 0.0.0-local)
+PASS    bundle: every file in /bundle matches its checksum
+== Existing installation
+PASS    no installation of "contingency" on this host
+== Result: 11 passed, 6 warning(s), 0 failure(s)
+READY (read the warnings above)
+
+=== Step 2 of 7: volumes
+  created: contingency_config
+  created: contingency_dkim-keys
+  created: contingency_mail
+  created: contingency_queue
+  created: contingency_webmail-db
+
+=== Step 3 of 7: initial administrator password
+  generated (shown once at the end)
+
+=== Step 4 of 7: mail TLS certificate
+  reload-hook: installed /etc/contingency/tls/mail.pem (SHA-256 9C:F0:4B:25:61:9C:C6:FB:20:92:BC:53:EC:D3:36:5A:94:BE:5D:F3:F1:DE:FA:89:AA:59:19:2E:4B:34:8B:09, valid until Dec 29 18:31:44 2027 GMT)
+  reload-hook: the mta is not running: the certificate is used at its next start
+
+=== Step 5 of 7: images
+  loading admin.tar
+  loading dkim.tar
+  loading imap.tar
+  loading mta.tar
+  ghcr.io/antervel/contingencia/admin:0.0.0-local present
+  ghcr.io/antervel/contingencia/dkim:0.0.0-local present
+  ghcr.io/antervel/contingencia/imap:0.0.0-local present
+  ghcr.io/antervel/contingencia/mta:0.0.0-local present
+  roundcube/roundcubemail@sha256:65a1481cbf7517c35c1eb8e3ff533839fcce05dfb0c88de27bc6b1d1d09b1894 is not in the bundle: pulling it
+  pulling roundcube/roundcubemail@sha256:65a1481cbf7517c35c1eb8e3ff533839fcce05dfb0c88de27bc6b1d1d09b1894
+  every image matches the release's list (images.lock)
+
+=== Step 6 of 7: start
+  waiting for admin to be healthy
+  waiting for every service to be healthy (up to 300s)
+  every service is healthy
+
+=== Step 7 of 7: next steps
+  1. The admin interface: http://127.0.0.1:8080/ (an internal address: from
+     another machine, use an SSH tunnel: ssh -L 8080:127.0.0.1:8080 <this host>).
+     Log in with the initial password, then on the Settings page set the
+     address of the main mail server (empty until then: mail waits in the
+     queue), check the DKIM selector before the first domain, and change
+     the password.
+  2. The webmail, through the client's web terminator (HTTPS), which forwards
+     to 127.0.0.1:8081.
+  3. DNS (a human task, the checklist of E5-10): the A record of backup.client.test, its
+     reverse name, the MX records of each domain, and the DKIM record that
+     the admin interface shows for each domain once it is added.
+  4. Main: it must accept mail from this host's address (the checklist).
+  5. Check the installation:
+       sh install/verify-install.sh --env /etc/contingency/.env
+  (no terminal: the password goes to the standard output; do not keep this output)
+
+  INITIAL ADMINISTRATOR PASSWORD (shown once, never stored in clear):
+      (redacted from the evidence: a test host's password)
+  Log in with it, then change it on the settings page.
+  The password file was deleted (the admin service stores the password hashed).
+
+Done.

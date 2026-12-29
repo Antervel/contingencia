@@ -1,0 +1,10 @@
+check.sh cases, 2026-12-29T13:26:40Z, stack: compose.release.yaml:compose.test-overlay.yaml
+=== outage: main down, mail queued (the situation the product exists for: no alarm)
+PASS outage: exit 0 (10s): OK: main unreachable; queue 3 (oldest 0 min)
+PASS outage-old-queue: exit 0 (10s): OK: main unreachable; queue 3 (oldest 1 min)
+=== queue-age: main back but the queue not leaving (age over the threshold while main is reachable)
+PASS queue-age-warning: exit 1 (9s): WARNING: queue: the oldest message is 1 minutes old while main is reachable; main reachable; queue 3 (oldest 1 min)
+PASS queue-age-critical: exit 2 (9s): CRITICAL: queue: the oldest message is 1 minutes old while main is reachable; main reachable; queue 3 (oldest 1 min)
+PASS queue-age-recovered: exit 0 (10s): OK: main reachable; queue empty
+final re-apply: Error: nothing to fix; key missing: outside.test; orphaned keys: main. Nothing
+=== 5 PASS, 0 FAIL

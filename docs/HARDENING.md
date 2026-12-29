@@ -26,7 +26,7 @@ volumes, the health checks, the whole scenario suite, the webmail smoke test
 | Networks (E5-05) | each container only on the networks of the containers it talks to; `mailbox` and `signing` internal; only `mta` reaches the outside (docs/NETWORK.md, section 4); checked by the audit |
 | Memory | limit with `memswap_limit` equal to it (no swap beyond the limit) |
 | Processes | `pids_limit` per container |
-| Open files | the runtime default, 1,048,576 per process (measured in mta and imap); far above what Dovecot (1,000 clients per service) and Postfix (100 processes per service) open, so no lower or higher limit is set |
+| Open files | 65,536 for `mta` and `imap`, set in the definition (E5-07): the runtime default was 1,048,576 on the engines tested, but some hosts give containers 1024, below what Dovecot (1,000 clients per service) and Postfix need under load; the other services keep the default; checked by the compose test |
 | Logs | `json-file`, 10 MB × 5 files |
 | Restart | `unless-stopped` |
 | Images | pinned: release tag (preflight refuses `latest`) or digest |

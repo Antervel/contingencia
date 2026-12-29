@@ -305,8 +305,10 @@ EOF'
     # admin service, checked against the records published before the backup.
     app --profile test up -d dns verify >/dev/null 2>&1
     on_drill 'curl -sf -X DELETE http://127.0.0.1:8025/api/v1/messages >/dev/null'
+    # Two sends from one client: the submission port takes one message a second
+    # per client (ticket E1-08), hence the pause between them.
     pw=$(pw_of u01 big01.test)
-    on_drill "cd /src && python3 prototype/tests/lib/smtp_send.py --server 127.0.0.1:5587 --from alice@client.test --to friend@outside.test --subject 'E5-06 drill alice' --body 'after the restore' --auth-user alice@client.test --auth-pass alice-pass >/dev/null && python3 prototype/tests/lib/smtp_send.py --server 127.0.0.1:5587 --from u01@big01.test --to friend@outside.test --subject 'E5-06 drill big01' --body 'after the restore' --auth-user u01@big01.test --auth-pass '$pw' >/dev/null"
+    on_drill "cd /src && python3 prototype/tests/lib/smtp_send.py --server 127.0.0.1:5587 --from alice@client.test --to friend@outside.test --subject 'E5-06 drill alice' --body 'after the restore' --auth-user alice@client.test --auth-pass alice-pass >/dev/null && sleep 2 && python3 prototype/tests/lib/smtp_send.py --server 127.0.0.1:5587 --from u01@big01.test --to friend@outside.test --subject 'E5-06 drill big01' --body 'after the restore' --auth-user u01@big01.test --auth-pass '$pw' >/dev/null"
     sleep 8
     for n in 1 2; do
         on_drill "id=\$(curl -sf 'http://127.0.0.1:8025/api/v1/messages?limit=5' | python3 -c 'import json,sys; print(json.load(sys.stdin)[\"messages\"][$n-1][\"ID\"])'); curl -sf http://127.0.0.1:8025/api/v1/message/\$id/raw > /tmp/m$n.eml; grep -m1 '^From:' /tmp/m$n.eml; cd /src && COMPOSE_FILE=$DAPP_FILES docker compose --env-file /drill/drill.env --profile test exec -T verify python3 /verify/verify_msg.py - < /tmp/m$n.eml | tail -n 3"

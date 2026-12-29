@@ -342,6 +342,53 @@ problems found".
 | Mail waits in the queue | `main` is down or its address is wrong | Settings; **Flush the queue** once `main` is back. |
 | A condition stays on the Status page | | The table in section 9. |
 
+## 16. Monitoring (technical person)
+
+`install/check.sh` is the appliance's health check for your monitoring
+system. It only reads: it starts, stops and writes nothing. Run it from the
+installation folder, as a user in the `docker` group (no root needed):
+
+    sh install/check.sh                      # one status line
+    sh install/check.sh --detail             # one line per check, then the status line
+    sh install/check.sh --backup-dir /backups --backup-days 2
+
+It prints one line, for example `OK: main reachable; queue empty`, and exits
+with the standard monitoring codes: **0 OK, 1 WARNING, 2 CRITICAL, 3 UNKNOWN**
+(the check could not run). It takes under 10 seconds. What each message means
+and what to do: docs/RUNBOOKS.md, section 6.
+
+**During an outage of `main` it stays OK** (`OK: main unreachable; queue 120
+(oldest 95 min)`): holding the mail is what the appliance is for. Read the
+text to see the outage: a dashboard can show "main unreachable" without an
+alarm. The age of the queue is an alarm only while `main` accepts
+connections (mail should then be leaving): warning at 60 minutes, critical
+at 24 hours (`--queue-warn`, `--queue-crit`, in minutes).
+
+Connecting it:
+
+- **Nagios, Icinga, Zabbix agent, Checkmk, Sensu** and most others run a
+  command and read its exit code and first line: define a check command
+  `sh /path/to/install/check.sh` (or `cd /path && sh install/check.sh`),
+  every 5 minutes, run by a user in the `docker` group.
+- **Without a monitoring system:** a scheduled job that sends a message when
+  the result is not OK. The message **must not go through the appliance**:
+  the appliance may be the thing that is broken, and its alarm would wait in
+  its own queue. Use another path: a webhook, a chat service, or the
+  company's normal mail server. For example, in the crontab of a user in the
+  `docker` group:
+
+      */5 * * * * cd /opt/contingency && out=$(sh install/check.sh) || \
+          curl -fsS --max-time 10 -d "backup mail server: $out" https://alerts.example.invalid/hook
+
+  (`alerts.example.invalid` stands for your alerting service.)
+- A check right during a backup sees the stopped services (CRITICAL for
+  some seconds). Schedule the backup and the check apart, or accept one
+  failed check during the backup window; the check after it is OK.
+
+Thresholds: `--cert-warn 21 --cert-crit 7` (days), `--space-warn 20
+--space-crit 10` (% free, space or inodes), `--no-clock` where the host has
+neither `timedatectl` nor `chronyc`. `--help` lists all.
+
 ---
 
 Version 0.1.0 of the admin service; commands checked against the prototype

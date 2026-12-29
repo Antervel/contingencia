@@ -1,0 +1,17 @@
+clock effects, 2026-12-29T11:39:47Z
+=== DKIM: signed at real time + offset, verified now (selector backup)
+offset -259200s (-72 h): dkimpy: PASS opendkim: PASS (rc=0) stderr='' all_ok: True 
+offset -600s (0 h): dkimpy: PASS opendkim: PASS (rc=0) stderr='' all_ok: True 
+offset 0s (0 h): dkimpy: PASS opendkim: PASS (rc=0) stderr='' all_ok: True 
+offset 300s (0 h): dkimpy: PASS opendkim: PASS (rc=0) stderr='' all_ok: True 
+offset 600s (0 h): dkimpy: PASS opendkim: FAIL (rc=70) stderr='opendkim-testmsg: dkim_eom(): Unable to verify' all_ok: False 
+offset 39600s (11 h): dkimpy: FAIL opendkim: FAIL (rc=70) stderr='opendkim-testmsg: dkim_eom(): Unable to verify' all_ok: False 
+offset 259200s (72 h): dkimpy: FAIL opendkim: FAIL (rc=70) stderr='opendkim-testmsg: dkim_eom(): Unable to verify' all_ok: False 
+=== TLS: a certificate issued now, checked at real time + offset (openssl verify -attime)
+offset -259200s (-72 h): certificate is not yet valid
+offset -600s (0 h): certificate is not yet valid
+offset 0s (0 h): OK
+offset 600s (0 h): OK
+offset 39600s (11 h): OK
+offset 259200s (72 h): OK
+offset 7862400s (2184 h): certificate has expired

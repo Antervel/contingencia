@@ -1,0 +1,53 @@
+check.sh cases, 2026-12-29T11:41:32Z, stack: compose.release.yaml:compose.test-overlay.yaml
+=== healthy: everything up, main up, queue empty
+PASS healthy: exit 0 (8s): OK: main reachable; queue empty
+runtime on a healthy system: 8093 ms (limit 10 s)
+=== stopped: each service stopped in turn
+PASS stopped-dkim: exit 2 (8s): CRITICAL: dkim is not running (exited); main reachable; queue empty
+PASS stopped-imap: exit 2 (7s): CRITICAL: imap is not running (exited); main reachable; queue empty
+PASS stopped-mta: exit 2 (6s): CRITICAL: mta is not running (exited); port 25 (127.0.0.1:2525) does not answer with a mail greeting; main and the queue: not checked (mta is not running)
+PASS stopped-webmail: exit 2 (10s): CRITICAL: webmail is not running (exited); webmail does not answer on 127.0.0.1:8081; main reachable; queue empty
+PASS stopped-admin: exit 2 (10s): CRITICAL: admin is not running (exited); admin does not answer on 127.0.0.1:8080; main reachable; queue empty
+PASS stopped-recovered: exit 0 (8s): OK: main reachable; queue empty
+=== unhealthy: admin's state file made invalid (admin's health check fails)
+PASS unhealthy-admin: exit 2 (8s): CRITICAL: admin is unhealthy; admin does not answer on 127.0.0.1:8080; main reachable; queue empty
+PASS unhealthy-recovered: exit 0 (8s): OK: main reachable; queue empty
+=== cert: a certificate 10 days from expiry (warning), 5 days (critical), expired (critical)
+PASS cert-10-days: exit 1 (8s): WARNING: certificate: installed certificate: expires on Jan  8 11:44:16 2027 GMT, within 21 days;  check that the renewal runs; port 25 serves another certificate than the installed one;  run install/tls/reload-hook.sh; main reachable; queue empty
+FAIL cert-5-days: exit 2, wanted 2 and /within 7 days; renew it now/ (8s): CRITICAL: certificate: installed certificate: expires on Jan  3 11:44:16 2027 GMT, within 7 days;  renew it now; port 25 serves another certificate than the installed one;  run install/tls/reload-hook.sh; main reachable; queue empty
+PASS cert-expired: exit 2 (7s): CRITICAL: certificate: installed certificate: EXPIRED on Dec 28 11:44:16 2026 GMT;  renew it now (senders that verify refuse it;  docs/RUNBOOKS.md); port 25 serves another certificate than the installed one;  run install/tls/reload-hook.sh; main reachable; queue empty
+=== outage: main down, mail queued (the situation the product exists for: no alarm)
+PASS outage: exit 0 (15s): OK: main unreachable; queue 3 (oldest 0 min)
+PASS outage-old-queue: exit 0 (16s): OK: main unreachable; queue 3 (oldest 1 min)
+=== queue-age: main back but the queue not leaving (age over the threshold while main is reachable)
+PASS queue-age-warning: exit 1 (8s): WARNING: queue: the oldest message is 1 minutes old while main is reachable; main reachable; queue 3 (oldest 1 min)
+PASS queue-age-critical: exit 2 (8s): CRITICAL: queue: the oldest message is 2 minutes old while main is reachable; main reachable; queue 3 (oldest 2 min)
+PASS queue-age-recovered: exit 0 (7s): OK: main reachable; queue empty
+=== crash: mta's master process (PID 1) ended from inside, no docker command: one crash, then a crash loop
+FAIL crash-once: exit 0, wanted 1 and /mta crashed 1 time(s) in the last hour/ (9s): OK: main reachable; queue empty
+FAIL crash-loop: exit 0, wanted 2 and /mta crashed 3 times in the last hour (crash loop)/ (7s): OK: main reachable; queue empty
+(the crash count clears an hour after the last crash)
+=== key: a signing key folder removed
+PASS key-missing: exit 1 (8s): WARNING: the signing key is missing for: other.test (its mail is not signed); main reachable; queue empty
+PASS key-back: exit 0 (8s): OK: main reachable; queue empty
+=== journal (simulated): lines appended to the test journal
+PASS journal-unfinished: exit 1 (8s): WARNING: admin: an apply did not finish (last step at 2026-12-29T11:27:56Z); see the Status page; main reachable; queue empty
+PASS journal-rollback-failed: exit 2 (8s): CRITICAL: admin: the last apply failed and its rollback failed (inconsistent); see the Status page; main reachable; queue empty
+PASS journal-restored: exit 0 (8s): OK: main reachable; queue empty
+=== space (thresholds raised above the laptop disk's free percentage; real full volumes: E5-06)
+PASS space-warning: exit 1 (7s): WARNING: config: 88% free (910351 MB), inodes 98% free; dkim-keys: 88% free (910351 MB), inodes 98% free; mail: 88% free (910351 MB), inodes 98% free; queue: 88% free (910351 MB), inodes 98% free; webmail-db: 88% free (910351 MB), inodes 98% free; container-storage: 88% free (910351 MB), inodes 98% free; main reachable; queue empty
+PASS space-critical: exit 2 (8s): CRITICAL: config: 88% free (910351 MB), inodes 98% free; dkim-keys: 88% free (910351 MB), inodes 98% free; mail: 88% free (910351 MB), inodes 98% free; queue: 88% free (910351 MB), inodes 98% free; webmail-db: 88% free (910351 MB), inodes 98% free; container-storage: 88% free (910351 MB), inodes 98% free; main reachable; queue empty
+=== clock (simulated: a stand-in timedatectl; Docker Desktop has none; real test pending: test host)
+PASS clock-unsynchronized: exit 1 (8s): WARNING: the host clock is not synchronized (DKIM signature times, certificates and queue ages depend on it); main reachable; queue empty
+PASS clock-synchronized: exit 0 (8s): OK: main reachable; queue empty
+PASS clock-skipped: exit 0 (8s): OK: main reachable; queue empty
+=== backup age
+PASS backup-none: exit 1 (8s): WARNING: backup: none in prototype/tests/output/e5-07/work/backups/none; main reachable; queue empty
+PASS backup-old: exit 1 (8s): WARNING: backup: the newest is 28 days old; main reachable; queue empty
+PASS backup-new: exit 0 (9s): OK: main reachable; queue empty
+PASS backup-not-set: exit 0 (8s): OK: main reachable; queue empty
+=== drift: a generated file changed by hand; admin's periodic check (every 5 minutes) logs it
+PASS drift: exit 1 (7s): WARNING: admin: drift found by its periodic check; see the Status page; main reachable; queue empty
+re-apply: Error: 1 files differed; repair: Applied and verified (verified 0 of 0 changed passwords by login, all 0 structurally); orphaned keys: main. Nothing
+(the drift line stays in admin's log for 11 minutes after the last periodic check that found it)
+=== 31 PASS, 3 FAIL

@@ -1088,3 +1088,141 @@ limit) already refuses before the disk is full, and no setting covers inodes.
 Open for the owner: a disk condition on the Status page (a change to E4-14,
 not made here); `check-space.sh` is the guard until then, and E5-07's check
 script will call it.
+(E5-07: the check script applies the same thresholds itself, in one helper
+container, instead of calling it.)
+
+## E5-07: Host requirements, sizing and the monitoring check script
+
+Laptop (Docker Desktop 28.3.3), 2026-12-29. Results: `docs/SIZING.md`;
+the check script `install/check.sh` (operator guide section 16, runbooks
+section 6). Tests: `prototype/tests/e5-07/`. Evidence: `docs/evidence/E5-07/`.
+Sizing, versions and the daemon restart ran on Docker-in-Docker clean hosts
+holding the E5-06 large state (20 domains, 1000 mailboxes).
+
+Owner decisions (2026-12-29): supported hosts Ubuntu 24.04 and Debian 12,
+Docker Engine 26+, Compose v2.24+; the load profile of the ticket run for 15
+minutes per case instead of an hour; queue age thresholds 1 hour (warning)
+and 24 hours (critical), raised only while `main` accepts connections; the
+admin conditions read from its files, with no change to admin.
+
+### 1. Findings
+
+- **F1: the copies grow without end.** Every message received is kept as a
+  copy in the `mail` volume, with `main` up or down, and nothing removes
+  them. At the profile: about 6 GB a day, 2.3 TB a year. The queue is
+  bounded (100 days, and only during outages); the mail volume is not.
+  Change request below.
+- **F2: a clock a few minutes fast breaks signatures.** OpenDKIM refuses a
+  signature dated more than about 5 minutes ahead (dkimpy accepts up to 10
+  hours): at +10 minutes the appliance's mail fails DKIM at receivers using
+  OpenDKIM. A clock behind makes a renewed certificate "not yet valid". A
+  jump past 100 days would expire the whole queue (from the documentation;
+  pending: test host). Time synchronization is required (SIZING section 5).
+- **F3 (fixed): Dovecot's log was lost** (the E5-04 finding). `log_path =
+  /dev/stderr` in `dovecot.conf`; `docker logs imap` now shows Dovecot's
+  lines. They include the user name of logins (as Postfix's include
+  addresses); the logs stay on the host, capped.
+- **F4 (fixed): the open-file limit was left to the host.** 1,048,576 on the
+  engines tested, but hosts can give containers 1024. The release definition
+  sets 65,536 for `mta` and `imap`; the compose test refuses a definition
+  without it. The behavior above 1000 simultaneous connections with the low
+  limit was not tested.
+- **F5: one heavy sender gets temporary refusals.** Above 60 connections a
+  minute from one address (E5-04) Postfix answers 421; the first load tool,
+  one connection per message, was refused 80 times in 200 at the peak rate.
+  Senders retry; large senders reuse connections. Recorded in SIZING
+  section 8; no change.
+- **F6: the runtime's event history cannot count crashes.** It keeps the
+  last 256 events, about one minute on a host with health checks. The check
+  script reads the restart count instead (raised only by the restart
+  policy, so an operator's stop and start is not counted); it counts since
+  the container was created.
+- **F7: drift is known to the script only from admin's log.** The periodic
+  drift check keeps its result in memory; the script looks for its log line
+  in the last 11 minutes. A restart of admin, or a log rotation, hides it
+  until the next check finds it again. A machine-readable status (change
+  request) would remove this gap.
+
+### 2. Sizing (`docs/SIZING.md`)
+
+- Load profile, 995 messages in 15 minutes each case, all accepted: the
+  appliance under 0.1 processor on average, peak 0.66 of one (`imap`);
+  memory peak 125 MB (`mta`, 995 queued), all five under 300 MB. The E5-02
+  limits are kept, with margins of 4 to 19 times (table in SIZING section 2).
+- Disk per message: `mail` S + 4 KB per copy, `queue` 1.02 S + 8 KB, 2 queue
+  files; the formulas predict the runs within 1 %.
+- After a 15-minute outage the 995 queued messages reached `main` in 29 s.
+- Cold start, 2 processors 2 GB and 4 processors 4 GB: 16–17 s (target 5
+  minutes).
+- Versions: Engine 26.0.2 with Compose 2.24.0, and Engine 28.3.3 with Compose
+  2.39.2 (E5-06): restore of the large state and every check passed. The
+  drill's two sends after the restore were 1 s apart on the faster engine
+  and hit the submission rate limit (1 a second, E1-08): the drill now
+  waits 2 s between them.
+- Daemon restart: live restore off, every service healthy 8 s after the
+  daemon was back; on, nothing restarted but port 25 did not answer the host
+  meanwhile. Decision: Docker's default (off).
+
+### 3. The check script
+
+`install/check.sh`: read only; one line or `--detail`; exit 0, 1, 2, 3;
+about 8 s on the laptop, 3.6 s on the clean host (target 10 s); at most 4 s more when `main` does not answer. It checks
+the five services (running, healthy, restarted after a crash, crash loop),
+port 25 and STARTTLS from the host, the certificate (21 and 7 days, the one
+served against the installed one), the admin and webmail routes, the queue
+(count, oldest; alarms only while `main` answers), `main` reachable or not
+(in the text), space and inodes of every volume and of the container
+storage (20 % and 10 %), missing signing keys, an unfinished apply, a failed
+rollback, drift, the host clock, and the age of the newest backup when a
+folder is given. Never prints an address or a secret.
+
+Conditions produced for real (`cases.txt`): **36 of 36**. Each service
+stopped in turn (critical, named) and back (OK); admin's state file made
+invalid (critical: unhealthy); certificates 10 days, 5 days from expiry and
+expired (warning, critical, critical); **`main` down with mail queued: OK,
+"main unreachable; queue 3"**, also past the age thresholds (no false
+alarm); `main` back with the queue held (warning, then critical, then OK);
+a key folder removed (warning); an unfinished apply and a failed rollback in
+the journal (warning, critical); space thresholds (warning, critical); the
+clock unsynchronized, synchronized, not checkable (warning, OK, OK); backups
+missing, 28 days old, new, not configured (warning, warning, OK, OK); right
+after `backup.sh` (OK: its stops are not crashes); drift (warning); mta's
+master ended from inside once, three times, and a minute later (warning,
+critical, warning).
+
+Simulated, because the laptop cannot produce them for real: the clock state
+(a stand-in `timedatectl`; Docker Desktop's clock is shared by every
+container and was not touched), the journal lines (appended to the test
+journal, then restored), and the space thresholds (raised above the laptop
+disk's free share; the real full volumes are E5-06's tests). Real tests:
+pending: test host.
+
+The first run had 31 of 34; the failures were in the test or the text. A
+stopped `main`, whose name then does not resolve, made the check take 16 s:
+the probe of `main` is now cut off at 4 s and counts as unreachable (10 s on
+the laptop with `main` down, `cases-outage-final.txt`).
+
+### 4. Change requests for the owner
+
+- **Copy retention (F1):** an optional limit on the age of copies in the
+  `mail` volume (for example, delete copies older than N days, set by the
+  client), or a documented manual procedure. Without it the volume needs
+  sizing for years.
+- **A machine-readable status (F7):** a local, read-only status route or
+  file written by admin (inconsistent, drift, missing keys, last apply), so
+  the script does not read admin's files and log.
+- **The Status page:** the check script's conditions that the page does not
+  show (disk space, certificate expiry, backup age, clock) could be shown
+  there as well (with the E5-06 request for a disk condition).
+
+### 5. Acceptance status
+
+| Criterion | Status |
+|---|---|
+| `docs/SIZING.md`: supported combinations, each tested; measured numbers; formulas within a stated tolerance | **PASS** for the engine and Compose versions (oldest and newest); operating systems: pending: test host; formulas within 1 % |
+| Wrong clock documented with evidence; detected by the install check and the monitoring script | **PASS** for the evidence (`clock.txt`) and the script (`cases.txt`); the install check is E5-08 |
+| Resource limits from the measurements; whole suite passes | Limits kept with recorded margins; open-file limit added; suite: **PASS**, all 38 scenarios, 108 checks (`suite-release.txt`) |
+| Cold start on minimum and recommended host | **PASS** (16–17 s, target 5 minutes) |
+| `check.sh` read only, right code and message for each condition, no false alarm during an outage | **PASS** (36 of 36; clock, journal and space simulated, real: pending: test host) |
+| Runtime under 10 s | **PASS** healthy (8 s on the laptop, 3.6 s on the clean host); 10 s on the laptop with `main` unreachable by name |
+| Evidence | `docs/evidence/E5-07/` |

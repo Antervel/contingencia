@@ -1,0 +1,17 @@
+=== calib: disk per message (mail KB, mail files, queue KB, queue files, queued)
+# sent 200 ok 200 failed 0 bytes 20809046 attachments 0 seconds 4
+main up, 200 plain: before 252272 10054 348 32 0; after 273328 10294 348 32 0
+  # sent 200 ok 200 failed 0 bytes 20809046 attachments 0 seconds 4
+  per accepted message (average size on the wire 101 KB): mail 105 KB; queue 0 KB; queued 0; files: mail 240, queue 0
+# sent 20 ok 20 failed 0 bytes 58713066 attachments 20 seconds 3
+main up, 20 attachment: before 273328 10294 348 32 0; after 330732 10317 348 32 0
+  # sent 20 ok 20 failed 0 bytes 58713066 attachments 20 seconds 3
+  per accepted message (average size on the wire 2866 KB): mail 2870 KB; queue 0 KB; queued 0; files: mail 23, queue 0
+# sent 200 ok 200 failed 0 bytes 21409806 attachments 0 seconds 3
+main down, 200 plain: before 330732 10317 348 32 0; after 352316 10552 23108 433 200
+  # sent 200 ok 200 failed 0 bytes 21409806 attachments 0 seconds 3
+  per accepted message (average size on the wire 104 KB): mail 107 KB; queue 113 KB; queued 200; files: mail 235, queue 401
+# sent 20 ok 20 failed 0 bytes 58877996 attachments 20 seconds 3
+main down, 20 attachment: before 352316 10552 23108 433 200; after 409880 10575 81508 473 220
+  # sent 20 ok 20 failed 0 bytes 58877996 attachments 20 seconds 3
+  per accepted message (average size on the wire 2874 KB): mail 2878 KB; queue 2920 KB; queued 20; files: mail 23, queue 40

@@ -7,8 +7,13 @@
 name: contingency-e506-drill
 services:
   host:
-    build: {context: ., dockerfile: host.Dockerfile}
-    image: contingency-e506-host
+    # DRILL_DIND and DRILL_COMPOSE: the engine and Compose versions (ticket
+    # E5-07 tests the oldest and the newest supported).
+    build:
+      context: .
+      dockerfile: host.Dockerfile
+      args: {DIND: "${DRILL_DIND:-28.3.3}", COMPOSE: "${DRILL_COMPOSE:-}"}
+    image: contingency-e506-host:${DRILL_DIND:-28.3.3}-${DRILL_COMPOSE:-bundled}
     privileged: true
     hostname: drill-host
     environment:

@@ -1,0 +1,4 @@
+=== cold start (CPUS=2 MEMORY=2g)
+run 1: all healthy in 17s
+run 2: all healthy in 17s
+run 3: all healthy in 16s

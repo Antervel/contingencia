@@ -3,11 +3,13 @@
 # expires. The monitoring check script (ticket E5-07) runs it; it can also run
 # alone, for example daily from cron.
 #
-#   install/tls/check-cert.sh [--env FILE] [--days N]
+#   install/tls/check-cert.sh [--env FILE] [--days N] [--crit-days N]
 #
 # Checks the installed certificate (CONTINGENCY_TLS_DIR/mail.pem) and the one
 # port 25 serves (CONTINGENCY_SMTP_BIND), which is what other mail servers see:
-#   CRITICAL  expired, not valid yet, missing, or not for the public host name
+#   CRITICAL  expired, not valid yet, missing, or not for the public host name,
+#             or expires within --crit-days (default 0: only when expired;
+#             the check script of E5-07 passes 7)
 #   WARNING   expires within N days (default 21), or port 25 serves another
 #             certificate than the installed one (a reload was missed), or
 #             port 25 cannot be checked
@@ -19,15 +21,17 @@ set -u
 
 env_file=.env
 days=21
+crit_days=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --env) env_file=${2:?--env needs a file}; shift 2 ;;
         --days) days=${2:?--days needs a number}; shift 2 ;;
-        -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+        --crit-days) crit_days=${2:?--crit-days needs a number}; shift 2 ;;
+        -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
         *) echo "check-cert: unknown argument $1" >&2; exit 2 ;;
     esac
 done
-case "$days" in ''|*[!0-9]*) echo "check-cert: --days needs a number" >&2; exit 2 ;; esac
+case "$days$crit_days" in ''|*[!0-9]*) echo "check-cert: --days and --crit-days need a number" >&2; exit 2 ;; esac
 
 level=0
 report() { # 0|1|2 message
@@ -51,6 +55,7 @@ dir=$(setting CONTINGENCY_TLS_DIR)
 host=$(setting CONTINGENCY_PUBLIC_HOSTNAME)
 bind=$(setting CONTINGENCY_SMTP_BIND)
 secs=$((days * 86400))
+crit_secs=$((crit_days * 86400))
 
 # check_cert LABEL FILE: expiry, start date and name of one certificate.
 check_cert() {
@@ -63,6 +68,8 @@ check_cert() {
     fi
     if ! openssl x509 -noout -checkend 0 -in "$file" >/dev/null 2>&1; then
         report 2 "$label: EXPIRED on $end; renew it now (senders that verify refuse it; docs/RUNBOOKS.md)"
+    elif [ "$crit_days" -gt 0 ] && ! openssl x509 -noout -checkend "$crit_secs" -in "$file" >/dev/null 2>&1; then
+        report 2 "$label: expires on $end, within $crit_days days; renew it now"
     elif ! openssl x509 -noout -checkend "$secs" -in "$file" >/dev/null 2>&1; then
         report 1 "$label: expires on $end, within $days days; check that the renewal runs"
     else

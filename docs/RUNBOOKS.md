@@ -1,7 +1,8 @@
 # Runbooks
 
 What to do when something happens. Started by ticket E5-06 (backups,
-restores, a full disk); ticket E5-10 adds the others. Every command runs in
+restores, a full disk) and E5-07 (what the check script reports); ticket
+E5-10 adds the others. Every command runs in
 the installation folder (where `compose.release.yaml` and `.env` are). The
 scripts' own help (`--help`) lists their options; the decisions behind them
 are in docs/FINDINGS-E5.md (E5-06).
@@ -105,3 +106,31 @@ than 20% free, space or inodes) or CRIT (less than 10%).
    volumes and was not filled in the tests. The container logs are capped
    (ticket E5-02), so they cannot fill it on their own; check `docker system
    df` and free images first.
+
+## 6. The check script reports a problem
+
+When: `sh install/check.sh` (section 16 of the operator guide) exits 1
+(WARNING) or 2 (CRITICAL). Run `sh install/check.sh --detail` to see every
+line. The status line lists the problems first, then `main reachable` or
+`main unreachable` and the queue.
+
+| Message | What it means | What to do |
+|---|---|---|
+| `<service> is not running` | A container stopped and did not come back | `docker compose -f compose.release.yaml ps`; `docker compose -f compose.release.yaml up -d`; then `docker compose -f compose.release.yaml logs --tail 50 <service>`. |
+| `<service> is unhealthy` | It runs but fails its own check | The logs of the service. For `admin`: an invalid state file (operator guide, section 11). For `dkim`: a key file listed but missing (re-apply on the Status page). |
+| `<service> is starting` | It was started a moment ago | Run the check again in a minute. |
+| `<service> was restarted after a crash N minutes ago` | It ended by itself and the runtime started it again | The logs from before the restart (`logs --since 1h <service>`). Clears an hour after the restart. |
+| `<service> is in a crash loop` | It keeps ending right after starting | The logs; a full disk (section 5) and a missing file are the usual causes. Mail waits at the senders meanwhile (temporary errors). |
+| `port 25 ... does not answer with a mail greeting` | No mail can arrive | `mta` first; then the host firewall (docs/NETWORK.md). |
+| `certificate: ... within 21 days` / `within 7 days` / `EXPIRED` | The mail certificate is about to expire | Check that the renewal runs (docs/MAIL-TLS.md); renew; `install/tls/reload-hook.sh`. |
+| `port 25 serves another certificate than the installed one` | A renewal was not loaded | `install/tls/reload-hook.sh`. |
+| `queue: the oldest message is N minutes old while main is reachable` | Mail is not leaving although `main` answers | The Status page's queue; `docker compose -f compose.release.yaml logs --tail 50 mta`; `main` may answer but refuse (its log). After a long outage, **Flush the queue** sends at once instead of at the next retry. |
+| `<volume>: N% free` | A volume is filling up | Section 5. |
+| `the signing key is missing for: <domain>` | That domain's mail leaves unsigned (receivers may refuse it) | The domain's page in the admin interface: create the key; publish its record. |
+| `admin: an apply did not finish` | A change stopped half-way (admin restarted or the host stopped) | The Status page; **Re-apply**. |
+| `admin: the last apply failed and its rollback failed` | The configuration may not match the state | The Status page (it says what failed); **Re-apply**; operator guide, section 10. |
+| `admin: drift found by its periodic check` | A generated file was changed by hand | The Status page lists the files; **Re-apply** puts them back. |
+| `the host clock is not synchronized` | The time may drift: signatures dated in the future are refused by receivers when the clock is about 10 minutes fast; a renewed certificate looks "not yet valid" to a clock behind | `timedatectl status`; enable the time service (`timedatectl set-ntp true`); docs/SIZING.md, host settings. |
+| `backup: the newest is N days old` / `none in` | Backups stopped | Section 1; the backup job's log. |
+| `UNKNOWN: ...` | The check could not run (settings file, docker) | The message says which; run it as a user in the `docker` group, from the installation folder. |
+

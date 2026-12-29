@@ -101,6 +101,12 @@ def main():
             err(f"{name}: swap is not limited (memswap_limit must equal mem_limit)")
         if not svc.get("pids_limit"):
             err(f"{name}: no process limit")
+        if name in ("mta", "imap"):
+            # E5-07: not left to the host (some give containers 1024).
+            nofile = (svc.get("ulimits") or {}).get("nofile") or {}
+            soft = nofile.get("soft", 0) if isinstance(nofile, dict) else nofile
+            if int(soft or 0) < 65536:
+                err(f"{name}: open-file limit below 65536 (ulimits.nofile)")
         if not svc.get("stop_grace_period"):
             err(f"{name}: no stop grace period")
         for dep, spec in (svc.get("depends_on") or {}).items():

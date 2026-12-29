@@ -1,0 +1,13 @@
+=== up: the load profile for 15 minutes with main up
+# sent 995 ok 995 failed 0 bytes 252606716 attachments 52 seconds 899
+sent in 898s
+before 409880 10575 352 33 0; after 659420 11667 352 33 0 (mail KB, mail files, queue KB, queue files, queued)
+(summary recomputed from the samples, with the network and disk columns fixed:)
+admin              0.3%     4.7%      18M      18M       0.0M       0.0M       0.0M       0.0M
+container       cpu avg cpu peak  mem avg mem peak     net in    net out    disk rd    disk wr
+dkim               0.8%    15.1%      16M      16M       0.0M       0.0M       0.0M       0.0M
+imap               3.4%    65.7%      24M      27M     260.0M       3.8M       0.0M     256.0M
+main               3.6%    16.4%     418M     513M     259.5M       2.7M       0.0M     630.0M
+mta                1.8%     9.4%      39M      42M     260.0M     525.0M       0.0M     259.0M
+sender-domain      0.0%     1.9%       1M       1M       0.0M       0.0M       0.0M       0.0M
+webmail            0.0%     0.0%      26M      26M       0.0M       0.0M       0.0M       1.2M

@@ -133,6 +133,12 @@ services:
     mem_limit: 512m
     memswap_limit: 512m
     pids_limit: 512
+    # Open files: set here, not left to the host (ticket E5-07). Docker 25 and
+    # later can start containers with a soft limit of 1024 on some hosts;
+    # Docker Desktop gives 1048576. Measured: 1024 starts without a warning,
+    # but hundreds of simultaneous connections need more.
+    ulimits:
+      nofile: {soft: 65536, hard: 65536}
     logging: *logging
     volumes:
       - config:/config:ro
@@ -226,6 +232,12 @@ services:
     mem_limit: 512m
     memswap_limit: 512m
     pids_limit: 512
+    # Open files: set here, not left to the host (ticket E5-07). Docker 25 and
+    # later can start containers with a soft limit of 1024 on some hosts;
+    # Docker Desktop gives 1048576. Measured: 1024 starts without a warning,
+    # but hundreds of simultaneous connections need more.
+    ulimits:
+      nofile: {soft: 65536, hard: 65536}
     logging: *logging
     volumes:
       - config:/config:ro

@@ -1,0 +1,11 @@
+=== daemon restart, live-restore false
+before: admin-1 Up 17 seconds (healthy);config-init-1 Exited (0) 15 seconds ago;dkim-1 Up 17 seconds (healthy);dns-1 Up 16 seconds;imap-1 Up 17 seconds (healthy);main-1 Up 16 seconds (healthy);mta-1 Up 17 seconds (healthy);sender-domain-1 Up 17 seconds (healthy);verify-1 Up 15 seconds;webmail-1 Up 17 seconds (healthy);
+port 25 before: 220 backup.client.test ESMTP
+daemon stopped, +3s: port 25: no answer: ConnectionRefusedError; processes: 0
+daemon stopped, +5s: port 25: no answer: ConnectionRefusedError; processes: 0
+daemon stopped, +8s: port 25: no answer: ConnectionRefusedError; processes: 0
+daemon stopped, +10s: port 25: no answer: ConnectionRefusedError; processes: 0
+daemon stopped, +13s: port 25: no answer: ConnectionRefusedError; processes: 0
+daemon started again: all up after 8s
+after: admin-1 Up 5 seconds (healthy);config-init-1 Exited (0) 39 seconds ago;dkim-1 Up 5 seconds (healthy);dns-1 Exited (0) 22 seconds ago;imap-1 Up 5 seconds (healthy);main-1 Exited (0) 22 seconds ago;mta-1 Up 5 seconds (healthy);sender-domain-1 Up 5 seconds (healthy);verify-1 Exited (137) 12 seconds ago;webmail-1 Up 5 seconds (healthy);
+port 25 after: 220 backup.client.test ESMTP

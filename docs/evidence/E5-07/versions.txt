@@ -1,0 +1,130 @@
+=== Engine 26.0.2, Compose 2.24.0: clean host, restore of the large state, checks
+=== clean host: a new engine, the release images loaded
+ contingency-e506-host:26.0.2-2.24.0  Built
+ Network contingency-e506-drill_default  Creating
+ Network contingency-e506-drill_default  Created
+ Volume "contingency-e506-drill_host-docker"  Creating
+ Volume "contingency-e506-drill_host-docker"  Created
+ Container contingency-e506-drill-host-1  Creating
+ Container contingency-e506-drill-host-1  Created
+ Container contingency-e506-drill-host-1  Starting
+ Container contingency-e506-drill-host-1  Started
+release images loaded in 49s (on a real host: the pull of the release)
+DOCKER_GID of the clean host: 2375
+volumes on the clean host: 0
+=== restore of contingency-backup-20261224T214421Z on the clean host
+restore: backup 20261224T214421Z of contingencia-release, release 0.0.0-local, parts: config keys mail queue webmail
+restore: checking the checksums of the archives
+restore: checking every file in the archives
+restore:   config: 66 files OK
+restore:   keys: 40 files OK
+restore:   mail: 9708 files OK
+restore:   queue: 2032 files OK
+restore:   webmail: 1 files OK
+restore: restoring config into contingencia-release_config
+restore: restoring keys into contingencia-release_dkim-keys
+restore: restoring mail into contingencia-release_mail
+restore: restoring queue into contingencia-release_queue
+restore: restoring webmail into contingencia-release_webmail-db
+restore: restored and checked in 13s
+restore: starting the appliance
+restore: all containers healthy in 14s
+restore: reconcile: nothing to fix; key missing: outside.test; orphaned keys: main
+restore: done in 30s; check the Status page of the admin interface
+restore took 82s
+admin Up 15 seconds (healthy)
+dkim Up 12 seconds (healthy)
+imap Up 12 seconds (healthy)
+mta Up 9 seconds (healthy)
+sender-domain Up 16 seconds (healthy)
+webmail Up 6 seconds (healthy)
+=== checks on the restored appliance
+PASS keys byte-identical (40 files)
+state: 20 domains, 1000 mailboxes
+PASS passwords (4 mailboxes; a wrong one refused)
+PASS stored mail: 3000 messages (source: 3000)
+imap log lines about corrupted indexes: 0
+queue after the restore (main down): 1000 (source: 1000)
+queue empty after 9s
+sink: 1000 messages, 1000 distinct queued ids, duplicates 0, missing 0, other 0
+PASS queue delivered exactly once
+Traceback (most recent call last):
+  File "/src/prototype/tests/lib/smtp_send.py", line 93, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "/src/prototype/tests/lib/smtp_send.py", line 87, in main
+    s.sendmail(args.sender, [args.to], msg)
+  File "/usr/lib/python3.11/smtplib.py", line 887, in sendmail
+    raise SMTPSenderRefused(code, resp, from_addr)
+smtplib.SMTPSenderRefused: (450, b'4.7.1 Error: too much mail from 172.22.0.1', 'u01@big01.test')
+From: alice@client.test
+dkimpy: PASS
+opendkim: PASS (rc=0) stderr=''
+all_ok: True
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+IndexError: list index out of range
+Traceback (most recent call last):
+  File "/verify/verify_msg.py", line 82, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/verify/verify_msg.py", line 64, in main
+    r1 = verify_dkimpy(message)
+  File "/verify/verify_msg.py", line 27, in verify_dkimpy
+    ok = dkim.verify(message, dnsfunc=dkim.get_txt, minkey=1024, timeout=5)
+  File "/usr/lib/python3/dist-packages/dkim/__init__.py", line 1385, in verify
+    d = DKIM(message,logger=logger,minkey=minkey,timeout=timeout,tlsrpt=tlsrpt)
+  File "/usr/lib/python3/dist-packages/dkim/__init__.py", line 530, in __init__
+    self.set_message(message)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3/dist-packages/dkim/__init__.py", line 633, in set_message
+    self.headers, self.body = rfc822_parse(message)
+                              ~~~~~~~~~~~~^^^^^^^^^
+  File "/usr/lib/python3/dist-packages/dkim/__init__.py", line 380, in rfc822_parse
+    raise MessageFormatError("Unexpected characters in RFC822 header: %s" % lines[i])
+dkim.MessageFormatError: Unexpected characters in RFC822 header: b'<a href="/api/v1/message/raw">Moved Permanently</a>.'
+
+=== checks again, after the fix to the drill's two sends (the queue was already delivered by the first run: its FAIL here is expected)
+=== checks on the restored appliance
+PASS keys byte-identical (40 files)
+state: 20 domains, 1000 mailboxes
+PASS passwords (4 mailboxes; a wrong one refused)
+PASS stored mail: 3000 messages (source: 3000)
+imap log lines about corrupted indexes: 0
+queue after the restore (main down): 0 (source: 1000)
+queue empty after 1s
+sink: 1 messages, 0 distinct queued ids, duplicates 0, missing 1000, other 1
+FAIL queue not delivered exactly once
+From: u01@big01.test
+dkimpy: PASS
+opendkim: PASS (rc=0) stderr=''
+all_ok: True
+From: alice@client.test
+dkimpy: PASS
+opendkim: PASS (rc=0) stderr=''
+all_ok: True
+
+=== check.sh on that host
+engine 26.0.2
+Docker Compose version v2.24.0
+ok: admin running and healthy
+ok: dkim running and healthy
+ok: imap running and healthy
+ok: mta running and healthy
+ok: webmail running and healthy
+ok: port 25 (127.0.0.1:2525) answers and offers STARTTLS
+ok: certificate: installed certificate: valid until Dec 17 15:30:24 2036 GMT
+ok: admin answers (127.0.0.1:8080)
+ok: webmail answers (127.0.0.1:8081)
+ok: queue empty
+ok: config: 88% free (909993 MB), inodes 98% free
+ok: dkim-keys: 88% free (909993 MB), inodes 98% free
+ok: mail: 88% free (909993 MB), inodes 98% free
+ok: queue: 88% free (909993 MB), inodes 98% free
+ok: webmail-db: 88% free (909993 MB), inodes 98% free
+ok: container-storage: 88% free (909993 MB), inodes 98% free
+WARNING: the signing key is missing for: outside.test (its mail is not signed)
+ok: admin: the last change finished
+info: host clock: not checked (no timedatectl or chronyc)
+WARNING: the signing key is missing for: outside.test (its mail is not signed); main reachable; queue empty
+exit 1 in 3617 ms

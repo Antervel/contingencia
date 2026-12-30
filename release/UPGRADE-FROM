@@ -1,0 +1,4 @@
+0.1.0
+# The oldest release the next release can be installed over (upgrade.sh
+# refuses an older one, naming this one). Raise it when a release can no
+# longer upgrade older state directly (docs/RELEASE.md).

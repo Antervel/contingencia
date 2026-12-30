@@ -17,7 +17,10 @@ COPY admin/src ./src
 COPY admin/templates ./templates
 COPY admin/static ./static
 
-RUN cargo build --release --locked
+# Test builds only (ticket E5-09): e.g. FEATURES=test-migration. A release
+# image is built without features (CI checks the binary).
+ARG FEATURES=""
+RUN cargo build --release --locked ${FEATURES:+--features "$FEATURES"}
 
 FROM debian:trixie-slim
 

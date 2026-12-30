@@ -1,0 +1,9 @@
+21:09:57 upgrade of "contingency" from release 0.1.0 to release 0.2.0 (kit /opt/contingency-0.2.0)
+21:09:57 step 2: readiness (preflight.sh --upgrade)
+PASS    release: the upgrade from 0.1.0 to 0.2.0 is supported (from 0.1.0 on)
+21:09:58 step 3: the backup (newer than 60 minutes, release 0.1.0, every part)
+21:10:01   backup: /backups/contingency-backup-20261230T210941Z
+21:10:01 step 4: the images of release 0.2.0
+21:10:02   would load or pull: 127.0.0.1:47500/antervel/contingencia/admin@sha256:21920c59d6254157d096eb0b59a40693a187b790483553556a32cd6c25216c12 127.0.0.1:47500/antervel/contingencia/dkim@sha256:98a94ad5c16b7a66bf25589ad779a9405b958dfca0bc205de8045dd5280d3eac 127.0.0.1:47500/antervel/contingencia/imap@sha256:11f04457bb584ff7623326241f37958f10e349fea8ab04d4cec57322c8523d46 127.0.0.1:47500/antervel/contingencia/mta@sha256:edc5a5cba6f678aa1b28c6a4fdc1c918658a7d2b171b1fa873218c16bab0b86e 127.0.0.1:47500/roundcube/roundcubemail@sha256:d01beeb44975aa3b27fedc03f8d5f1cfec6d0f702d565f5ca9692c59a1a99152 
+21:10:02   the images of release 0.1.0 stay on this host for a rollback:
+21:10:02 DRY RUN: would set CONTINGENCY_TAG=0.2.0, stop the appliance (volumes kept), start release 0.2.0 (admin first), and run verify-install.sh

@@ -18,9 +18,16 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use thiserror::Error;
 
+pub mod migrate;
+
 /// Schema version of the state files produced by this version of the product.
-/// The loader refuses any version it does not know (ticket E4-02, part 2).
+/// The loader refuses any version it does not know (ticket E4-02, part 2);
+/// an older one is migrated at start (`migrate`, ticket E5-09). The test
+/// build `--features test-migration` is schema 2 (an added optional field).
+#[cfg(not(feature = "test-migration"))]
 pub const SCHEMA_VERSION: u32 = 1;
+#[cfg(feature = "test-migration")]
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// Maximum number of domains the interface must handle (epic open decisions,
 /// E4-01: "Maximum sizes ... proposed target: 20 domains and 1000 mailboxes").
@@ -42,7 +49,7 @@ pub const MAX_LOCAL_PART_LENGTH: usize = 64;
 /// Error type of the state model and validation (ticket E4-02).
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum StateError {
-    #[error("invalid state: unknown schema version {version}")]
+    #[error("invalid state: unknown schema version {version} (this release reads version {known})", known = SCHEMA_VERSION)]
     UnknownSchemaVersion { version: u32 },
 
     #[error("invalid state: queue_lifetime_days must be between 1 and 36500, got {got}")]
@@ -228,9 +235,9 @@ impl Settings {
              #\n\
              # Plain text source of truth of the appliance (technical.md section 4.3).\n\
              # Canonical form (ticket E4-02, part 3): comments are not preserved, this file is\n\
-             # rewritten in this fixed form on every change. Schema version: 1.\n\
+             # rewritten in this fixed form on every change. Schema version: {}.\n\
              \n\
-             schema_version = 1\n\
+             schema_version = {}\n\
              public_hostname = \"{}\"\n\
              main = \"{}\"\n\
              l_name = \"{}\"\n\
@@ -238,9 +245,12 @@ impl Settings {
              accept_any_recipient = {}\n\
              dkim_selector = \"{}\"\n\
              submission_rate_limit = {}\n\
+             {}\
              \n\
              [admin]\n\
              password_hash = \"{}\"\n",
+            SCHEMA_VERSION,
+            SCHEMA_VERSION,
             self.public_hostname,
             self.main,
             self.l_name,
@@ -248,6 +258,11 @@ impl Settings {
             self.accept_any_recipient,
             self.dkim_selector,
             self.submission_rate_limit,
+            if cfg!(feature = "test-migration") {
+                "site_note = \"\"\n"
+            } else {
+                ""
+            },
             self.admin_password_hash,
         )
     }
@@ -731,6 +746,10 @@ pub struct SettingsFile {
     pub accept_any_recipient: bool,
     pub dkim_selector: String,
     pub submission_rate_limit: u32,
+    /// The test schema 2 (E5-09): an added optional field, carried empty.
+    #[cfg(feature = "test-migration")]
+    #[serde(default)]
+    pub site_note: String,
     pub admin: AdminSettingsFile,
 }
 

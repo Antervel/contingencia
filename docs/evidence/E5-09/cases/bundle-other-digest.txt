@@ -1,0 +1,3 @@
+every file of the bundle matches SHA256SUMS
+release 0.1.0: 5 images
+REFUSED: the bundle does not hold antervel/contingencia/admin at the digest the release lists (sha256:21920c59d6254157d096eb0b59a40693a187b790483553556a32cd6c25216c12): it is not this release's image; get the bundle again

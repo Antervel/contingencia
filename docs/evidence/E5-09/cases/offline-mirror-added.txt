@@ -1,0 +1,17 @@
+# Test settings of the E5-08 kit harness (fake values).
+COMPOSE_PROJECT_NAME=contingency
+CONTINGENCY_INTERNAL_DOMAIN=copies.invalid
+CONTINGENCY_TAG=0.1.0
+CONTINGENCY_PUBLIC_HOSTNAME=backup.client.test
+CONTINGENCY_SMTP_BIND=127.0.0.1:25
+CONTINGENCY_WEBMAIL_BIND=127.0.0.1:8081
+CONTINGENCY_TRUSTED_PROXY=192.0.2.20
+DOCKER_GID=2375
+CONTINGENCY_TLS_CERT=/etc/contingency/cert/fullchain.pem
+CONTINGENCY_TLS_KEY=/etc/contingency/cert/privkey.pem
+CONTINGENCY_TLS_DIR=/etc/contingency/tls
+CONTINGENCY_SECRETS_DIR=/etc/contingency/secrets
+
+# Added by load-bundle.sh (E5-09): the images come from the offline
+# bundle, under this name (docs/RELEASE.md).
+CONTINGENCY_IMAGE_MIRROR=127.0.0.1:47500

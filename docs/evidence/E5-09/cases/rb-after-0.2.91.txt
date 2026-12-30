@@ -1,0 +1,67 @@
+21:21:56 rollback of "contingency" from release 0.2.91 to release 0.1.0, with the backup /backups/contingency-backup-20261230T211917Z
+21:21:56 the queue is kept as it is (the same Postfix in both releases): nothing queued is lost or sent twice
+21:21:56 restoring: config,keys,mail,webmail
+21:22:03 stop
+ Container contingency-webmail-1  Stopping
+ Container contingency-webmail-1  Stopped
+ Container contingency-mta-1  Stopping
+ Container contingency-mta-1  Stopped
+ Container contingency-imap-1  Stopping
+ Container contingency-dkim-1  Stopping
+ Container contingency-imap-1  Stopped
+ Container contingency-dkim-1  Stopped
+ Container contingency-admin-1  Stopping
+ Container contingency-admin-1  Stopped
+21:22:03 CONTINGENCY_TAG=0.1.0 (the earlier settings: /etc/contingency/.env.before-0.1.0)
+21:22:03 restore (safety copies in /var/tmp/contingency-rollback-20261230T212203Z)
+restore: backup 20261230T211917Z of contingency, release 0.1.0, parts: config keys mail queue webmail
+restore: checking the checksums of the archives
+restore: checking every file in the archives
+restore:   config: 30 files OK
+restore:   keys: 2 files OK
+restore:   mail: 204 files OK
+restore:   webmail: 1 files OK
+restore: safety copy of contingency_config into /var/tmp/contingency-rollback-20261230T212203Z/safety-20261230T212208Z/config.tar
+restore: safety copy of contingency_dkim-keys into /var/tmp/contingency-rollback-20261230T212203Z/safety-20261230T212208Z/keys.tar
+restore: safety copy of contingency_mail into /var/tmp/contingency-rollback-20261230T212203Z/safety-20261230T212208Z/mail.tar
+restore: safety copy of contingency_webmail-db into /var/tmp/contingency-rollback-20261230T212203Z/safety-20261230T212208Z/webmail.tar
+restore: safety copies kept in /var/tmp/contingency-rollback-20261230T212203Z/safety-20261230T212208Z (this script never deletes them)
+restore: restoring config into contingency_config
+restore: restoring keys into contingency_dkim-keys
+restore: restoring mail into contingency_mail
+restore: restoring webmail into contingency_webmail-db
+restore: restored and checked in 5s
+restore: done (not started: --no-start)
+21:22:14 start release 0.1.0
+ Container contingency-admin-1  Recreate
+ Container contingency-admin-1  Recreated
+ Container contingency-admin-1  Starting
+ Container contingency-admin-1  Started
+ Container contingency-admin-1  Running
+ Container contingency-admin-1  Waiting
+ Container contingency-admin-1  Waiting
+ Container contingency-admin-1  Healthy
+ Container contingency-dkim-1  Starting
+ Container contingency-admin-1  Healthy
+ Container contingency-imap-1  Starting
+ Container contingency-imap-1  Started
+ Container contingency-dkim-1  Started
+ Container contingency-imap-1  Waiting
+ Container contingency-dkim-1  Waiting
+ Container contingency-admin-1  Waiting
+ Container contingency-admin-1  Healthy
+ Container contingency-imap-1  Healthy
+ Container contingency-dkim-1  Healthy
+ Container contingency-mta-1  Starting
+ Container contingency-mta-1  Started
+ Container contingency-imap-1  Waiting
+ Container contingency-mta-1  Waiting
+ Container contingency-imap-1  Healthy
+ Container contingency-mta-1  Healthy
+ Container contingency-webmail-1  Starting
+ Container contingency-webmail-1  Started
+21:22:29 verify-install.sh
+THE INSTALLATION WORKS
+21:22:36 ROLLED BACK to release 0.1.0 and verified in 40 s
+21:22:36 the mailboxes are those of the backup: the copies that arrived after it are no longer in them (docs/UPGRADE.md, section 3)
+21:22:36 the safety copies of the replaced volumes are in /var/tmp/contingency-rollback-20261230T212203Z: remove them when you are sure

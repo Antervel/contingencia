@@ -1330,3 +1330,175 @@ too little memory or disk, an engine older than 26. Pending: test host
 | Linter, usage blocks, no secrets but the generated password, dry run where it changes anything | **PASS** (shellcheck; `--help` prints each block; install.sh `--dry-run`; preflight and verify change nothing) |
 | The harness exists, results here | **PASS**; offline install: E5-09; CI: E5-14 |
 | Full scenario suite (admin changed) | **PASS**: 37 of 38 scenarios in the run; scenario 21 hit the submission rate limit (two sends in one second, as the E5-07 drill did) and passes with a 2 s pause before its second send (`suite-release.txt`) |
+
+## E5-09: Release process, offline bundle, upgrade and rollback
+
+Laptop (Docker Desktop 28.3.3), 2026-12-30. Release: `release/` (making a
+release, its test stage, the notes template, `UPGRADE-FROM`) and
+`.github/workflows/release.yml`; the offline bundle: `install/bundle/`;
+`install/upgrade.sh`, `install/rollback.sh`; the state migration:
+`admin/src/state/migrate.rs`. Documents: `docs/RELEASE.md`,
+`docs/UPGRADE.md`. Harness: `prototype/tests/e5-09/`. Evidence:
+`docs/evidence/E5-09/`.
+
+The pipeline was played on the laptop: a Docker-in-Docker **build host**
+(standing in for the CI runner, with a local registry standing in for
+ghcr.io) published six test releases with `release/make-release.sh`, exactly
+as the workflow calls it; a Docker-in-Docker **test host** started with
+`--network none` (no registry, no internet) installed, upgraded and rolled
+them back:
+
+| Release | What it is |
+|---|---|
+| 0.1.0 | the current images (state schema 1), webmail 1.7.6 |
+| 0.2.0 | every image changed; admin built with the **test migration** (schema 2: an optional `site_note`); upgrade from 0.1.0 |
+| 0.3.0 | 0.2.0 with only the webmail changed (1.7.7, the repository's pin): a single-component release; upgrade from 0.2.0 only |
+| 0.2.90 / 0.2.91 / 0.2.92 | 0.2.0 broken on purpose: an mta whose health check fails / a migration that fails / an extra published port (verification fails) |
+
+### 1. Findings
+
+- **F1: a saved image loses its registry digest** (E5-08 F4), so a bundle of
+  `docker save` archives cannot start a release pinned by digest. **The
+  bundle carries a registry instead:** the registry image (pinned, checked by
+  fingerprint) and its storage, holding each image by digest. `load-bundle.sh`
+  serves it on 127.0.0.1:47500 and pulls each image **by digest**, so the
+  engine itself checks every digest, and adds
+  `CONTINGENCY_IMAGE_MIRROR=127.0.0.1:47500` to the settings (the release
+  compose reads `${CONTINGENCY_IMAGE_MIRROR:-<registry>}/<image>@sha256:…`).
+  It works the same on overlay2 and containerd stores.
+- **F2 (fixed): `docker ps --format {{.Image}}` shortens a digest reference
+  to the bare name** (which means `:latest`). The scripts that took their
+  helper image from it failed offline (verify's key check said UNKNOWN). Every
+  lookup now reads `docker inspect -f {{.Config.Image}}`.
+- **F3 (fixed): a full rollback was refused by `restore.sh`**: after an
+  upgrade the queue holds new messages (here, the copies to `main` waiting),
+  and restore refuses to overwrite a non-empty queue. Restoring the backup's
+  queue over them would lose the new ones and send old ones to `main` twice.
+  **Decision:** a rollback **keeps the queue** when both releases have the
+  same Postfix (the manifests say so); when Postfix differs it is refused
+  unless `--replace-queue` (then restore's new `--replace-queued`, with a
+  warning about duplicates in `main`). The test of the refusal uses a copy of
+  the 0.1.0 kit whose manifest names another Postfix; the `--replace-queue`
+  path itself was not exercised (no test release has another Postfix).
+- **F4: on the laptop, Dovecot defers a delivery about every 30 s**: Docker
+  Desktop's VM clock steps back (up to 1.1 s), Dovecot logs "Time moved
+  backwards" and pauses new processes, and the LMTP connection of that moment
+  is dropped (`4.4.2 lost connection … while receiving the initial server
+  greeting`). Postfix keeps the message and retries it: **nothing is lost**
+  (checked on a kept host: a queue flush delivered the "missing" message,
+  once). The harness flushes the queue before counting. On a host whose
+  clock is slewed (chrony, `timedatectl`, E5-07) the clock does not step
+  back; pending: test host.
+- **F5 (fixed): an upgrade whose new mta is unhealthy failed with "the
+  services do not start"** without naming one: `up -d` itself fails on the
+  dependency. The failure now names them (`not healthy: mta (unhealthy),
+  webmail (created)`), in `upgrade.sh` and `rollback.sh`.
+- **F6 (fixed): `up --wait` with the test profile always failed** ("container
+  dns has no healthcheck configured", Compose 2.39): the overlay's `dns` and
+  `verify` had `healthcheck: disable: true`, which `--wait` treats as a
+  service with a check and no status. They have real checks now (dns answers
+  a DKIM record; verify's resolver points at dns). Earlier runs ignored the
+  exit code; the release test stage (`release/release-test.sh`, `set -e`)
+  could not have passed. Its teardown before the audit also left `dns` and
+  `verify` running (`down` without `--profile test`), and the audit failed
+  on them ("extra containers"), as it should: fixed. The audit's own test
+  (`install/tests/test-audit.sh`) could not build its "unpinned tag" break
+  from an image pinned by digest (`name@sha256:latest`): fixed.
+- **F7: the bundle is 417 MB** (418 MB with webmail 1.7.7), five images. Not
+  split: it fits any USB key and any transfer that carries the `.sha256` file
+  beside it; `docs/RELEASE.md` describes the transfer.
+- **F8: Dovecot's LMTP logs an error on every connection** ("Can't load SSL
+  certificate … The certificate is empty"): LMTP does not use TLS (internal
+  network), the error is noise for monitoring. Not changed here; for E5-10
+  (logs).
+- **F9: the release's scan works and reports, it does not block**
+  (`sbom-0.1.0/`): `make-release.sh --sbom` on the build host wrote the
+  bill of materials and the scan of each of the five images and listed them
+  in `SHA256SUMS`. The test release reuses the laptop's images built from
+  the layer cache, so they show fixable findings (admin 24, imap 6, mta 6,
+  high or critical with a fix; webmail 1.7.6: 77), as E5-03 found for cached
+  builds; a release from CI uses its fresh builds. Whether a finding blocks
+  a release stays the owner's decision (E5-03, `SCAN_BLOCKING`).
+- The upgrade keeps the old release's images on the host (listed in its
+  report) and never removes a volume (`minor-volumes-never-removed`: the 5
+  volumes through every upgrade and rollback).
+
+### 2. Decisions
+
+- **Version scheme:** `MAJOR.MINOR.PATCH` (`docs/RELEASE.md`); the tag
+  `vX.Y.Z`; `upgrade_from_min` in the manifest (from `release/UPGRADE-FROM`)
+  is the oldest release an upgrade starts from: a skip below it is refused
+  with the release to install first.
+- **The state schema version is the version of the whole state**
+  (`settings.toml` `schema_version`). Admin migrates at start, **after** its
+  safety copy (`/data/config/migration-safety/schema-<old>-<time>/`, written,
+  synced and read back first), validates the result, then writes it; it
+  refuses a newer version (exit 1, nothing changed). Production has no
+  migration step yet; the test build (`--features test-migration`) has one.
+- **Upgrade = backup check + images + orderly stop + admin first + all +
+  verify.** It refuses without a complete backup of the running release
+  younger than 60 minutes (`--take-backup` takes one; `--i-have-no-backup`
+  overrides with a warning), refuses an unsupported jump, and stops before
+  anything changes when the dry run is asked.
+- **Rollback runs from the old release's kit** with the backup taken before
+  the upgrade. Default: config, keys, mail and webmail restored, the queue
+  kept (F3); `--keep-mail` (same Postfix and Dovecot) keeps the mailboxes
+  too, so nothing received on the new release is lost.
+- **Signing is off**, with a hook (`RELEASE_SIGNING` names
+  `release/sign-<method>.sh`): the method is the owner's decision.
+- The release workflow never builds: it checks that the tagged commit has a
+  successful image run and that the four images exist, runs the test stage
+  on exactly those digests (`release-test.sh`: the full suite, the port 25
+  tests, the audit), then publishes the kit, the bundle, the manifest, the
+  bills of materials and scan (E5-03) and `SHA256SUMS`.
+
+### 3. The harness (`cases.md`): 62 of 62
+
+| Group | Cases | Result |
+|---|---|---|
+| Bundle loader: check only; damaged (checksum), damaged inside, truncated, an image of another digest (refused, nothing loaded) | 6 | PASS |
+| Offline install on the `--network none` host: no route; preflight READY; install (57 s); the mirror line added; images by digest; verify; verify after the first-run setup (a domain, two mailboxes); mail | 8 | PASS |
+| Upgrade refusals: skip level (names 0.2.0), no backup, `--no-backup-check` alone, a backup taken by the script, an old backup; the dry run, which changed nothing | 7 | PASS |
+| Upgrade 0.1.0 → 0.2.0 under traffic (37 s): migration logged, schema 2, the safety copy holds schema 1, keys, settings, domains, mailboxes and volumes unchanged, earlier mail kept, old images kept, the tag set; **100 accepted, 100 in the mailbox, 0 duplicated**; port 25 refused for 13.3 s; stopped for 19 s; the mail sent after it received | 11 | PASS |
+| The old release on the schema 2 state: refused ("newer than this release knows (1)"), state unchanged | 2 | PASS |
+| Rollback by decision keeping the mail (39 s): schema 1, the state equals the one before the upgrade, the mail of the upgrade and the 22 received after it kept | 5 | PASS |
+| Upgrade again, 23 messages, full rollback (39 s) under traffic: the 23 gone from the mailbox (as documented), the earlier mail kept, 0 duplicated; the mail accepted until the stop is lost (32), after it kept (49), one deferred copy delivered from the kept queue | 6 | PASS |
+| Failing upgrades, each rolled back to a verified 0.1.0: mta unhealthy (F5), migration fails (state untouched, reason in the log), verification fails (extra port); the earlier mail kept; a Postfix change refused without `--replace-queue`, then rolled back | 12 | PASS |
+| Single-component release 0.2.0 → 0.3.0 (69 s): only the webmail container changed; the earlier mail kept; volumes never removed | 5 | PASS |
+
+Earlier runs: run 3 (`cases-run3.md`) found F3; run 5 had 8 failures, all
+F4 (counting before Postfix's retry) and F5 (the message), fixed.
+
+### 4. The release refusal (`gate-demo.txt`)
+
+The workflow's test and publish stages, run in their order on the build host
+(`prototype/tests/e5-09/gate-demo.sh`, release 0.1.0; in the workflow,
+`needs:` is what stops the publish job, here the shell's `&&`):
+
+- **A. a scenario that fails on purpose** (scenario 99, only in the demo):
+  the release's images started by digest, each checked against the manifest,
+  the suite failed: "FAILED: the scenario suite"; the publish stage was not
+  reached: **no release file was made**.
+- **B. the same without it** (scenario 21 and the full audit, to keep it
+  short: the full suite ran on the laptop): suite passed, the audit 93 checks
+  and 0 failed, the audit's own test 0 failed cases, "RELEASE TEST PASSED";
+  then `SHA256SUMS`, the kit and the manifest were made.
+
+The bundles were made by `builder.sh` with the same script; the bills of
+materials and the scan by `make-release.sh --sbom`, as the publish job
+calls it (F9).
+
+### 5. Acceptance status
+
+| Criterion | Status |
+|---|---|
+| P9: N → N+1 with a migration, under traffic: data, keys, queue, settings kept, verified; rollback to N verified; no message lost or duplicated but the documented ones | **PASS** on the Docker-in-Docker test host (Alpine); pending: test host (Ubuntu 24.04, Debian 12) |
+| P8 (offline): a clean host with no registry and no internet installs from the bundle and passes verification | **PASS** (`--network none` Docker-in-Docker host); pending: test host |
+| The release workflow creates the release from a tag, refuses when a stage fails, produces the manifest, bundle, checksums, bills of materials and scan | written (`release.yml`, actionlint clean); its test and publish stages run locally on the build host: refused with a failing scenario, released without it. **The real run needs a tag pushed to GitHub: waiting for the owner** |
+| The bundle loader refuses a damaged bundle and a mismatched digest | **PASS** |
+| The upgrade script refuses without a recent backup, refuses an unsupported jump, never removes volumes | **PASS** |
+| A state file from a newer schema is refused with a clear message | **PASS** |
+| Version scheme, release process, release notes template written | **PASS** (`docs/RELEASE.md`, `release/RELEASE-NOTES.template.md`, `docs/UPGRADE.md`) |
+| Signing | **off** (hook in place): the method is the owner's decision |
+| Full scenario suite (admin changed) | **PASS**: 38 of 38 scenarios on the laptop's release stack (`suite-release.txt`); compose checks pass; settings checks 25 of 25 on Linux as an ordinary user |
+| Evidence in `docs/evidence/E5-09/` | **PASS** |

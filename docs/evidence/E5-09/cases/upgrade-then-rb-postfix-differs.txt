@@ -1,0 +1,3 @@
+21:26:00 rollback of "contingency" from release 0.2.0 to release 0.1.0, with the backup /backups/contingency-backup-20261230T212441Z
+REFUSED: Postfix differs between release 0.2.0 and release 0.1.0 (or the running release's manifest cannot be found): the queue cannot be kept; give --replace-queue to restore it from the backup (read --help: what that loses)
+nothing was changed

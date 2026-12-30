@@ -1,0 +1,5 @@
+admin: Critical=2 High=87 Medium=104 Low=16 Negligible=53 Unknown=2 packages=78 high-or-critical-with-fix=24
+dkim: Critical=6 High=93 Medium=161 Low=32 Negligible=76 Unknown=11 packages=115 high-or-critical-with-fix=0
+imap: Critical=2 High=94 Medium=125 Low=16 Negligible=76 Unknown=4 packages=111 high-or-critical-with-fix=6
+mta: Critical=2 High=93 Medium=124 Low=16 Negligible=67 Unknown=4 packages=96 high-or-critical-with-fix=6
+roundcubemail: Critical=48 High=337 Medium=506 Low=129 Negligible=856 Unknown=11 packages=333 high-or-critical-with-fix=77

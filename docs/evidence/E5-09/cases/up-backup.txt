@@ -1,0 +1,25 @@
+backup: ************************************************************
+backup: WARNING: the DKIM PRIVATE KEYS are written UNENCRYPTED.
+backup: Anyone who reads this backup can sign mail as the client's
+backup: domains. Protect it, or use --encrypt (docs/SECURITY.md).
+backup: ************************************************************
+backup: writing /backups/contingency-backup-20261230T210941Z
+backup: copying config (contingency_config)
+backup: copying keys (contingency_dkim-keys)
+backup: checksums of config
+backup: checksums of keys
+backup: stopping webmail
+backup: stopping imap
+backup: copying mail (contingency_mail)
+backup: copying webmail (contingency_webmail-db)
+backup: starting imap again
+backup: starting webmail again
+backup: checksums of mail
+backup: checksums of webmail
+backup: stopping mta
+backup: copying queue (contingency_queue)
+backup: starting mta again
+backup: checksums of queue
+backup: done: /backups/contingency-backup-20261230T210941Z (496 KB, 13s)
+backup: check it with: sh install/restore.sh --from /backups/contingency-backup-20261230T210941Z --verify-only
+/backups/contingency-backup-20261230T210941Z

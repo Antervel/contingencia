@@ -1,0 +1,10 @@
+1,9d0
+< 55952cf7121fc18a2f385f1ae0957947f7fe17a406793456e87e2d7f680365e8  ./client.test/client.test.key
+< 15e460602c3731899972de14355a3b23d6f2ad6314424a8b317e59ed4cee2e15  ./client.test/client.test.txt
+< 8766db498948bfec7f8658470008ccc8a07dee36f963b06af8fe5412ce813973  -
+< 1c49cc7d8ca11865e7c4b6c9156bd170edd66eb03e3ea3a12670c52df48e1c98  /c/mail.toml
+< contingency_config
+< contingency_dkim-keys
+< contingency_mail
+< contingency_queue
+< contingency_webmail-db

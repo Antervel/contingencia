@@ -32,3 +32,6 @@ tower = { version = "0.5", features = ["util"] }
 # process exit at once, as if killed (CONTINGENCY_FAILPOINT). Never in a
 # production image; CI checks the release binary does not contain it.
 failpoints = []
+# Test-only build (ticket E5-09): state schema 2, with a migration from
+# schema 1 (an added optional field), to test upgrades and rollbacks.
+test-migration = []

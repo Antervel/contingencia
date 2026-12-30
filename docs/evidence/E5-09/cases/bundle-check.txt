@@ -1,0 +1,9 @@
+the bundle file matches /releases/0.1.0/contingency-0.1.0.bundle.sha256
+every file of the bundle matches SHA256SUMS
+release 0.1.0: 5 images
+  127.0.0.1:5000/antervel/contingencia/admin@sha256:ef5d44c09d09b83992d99f8cffbed92b12eaccbc9259277f7e1eb692991330a3
+  127.0.0.1:5000/antervel/contingencia/dkim@sha256:9494f937fb513981f28e62471a583d14f18f89950c6d227c64c44159e1763037
+  127.0.0.1:5000/antervel/contingencia/imap@sha256:b58f87e557a33276e7569637136953ad7bb5cb70eba4008fb98991b6b3192a60
+  127.0.0.1:5000/antervel/contingencia/mta@sha256:6343a331fd91aa67192aa8c6d692f9047d01dc73a2f109b0698f7edf9e4680d4
+  docker.io/roundcube/roundcubemail@sha256:d01beeb44975aa3b27fedc03f8d5f1cfec6d0f702d565f5ca9692c59a1a99152
+CHECKED (nothing loaded)

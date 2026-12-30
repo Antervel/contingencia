@@ -1,0 +1,2 @@
+no route to the registry or the internet (docker run --network none)
+172.17.0.0/16 dev docker0 scope link  src 172.17.0.1 

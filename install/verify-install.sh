@@ -62,7 +62,7 @@ if [ -n "$smoke_to" ] && [ -z "$smoke_pwfile" ]; then echo "--smoke-send-to need
 # shellcheck source=install/lib/common.sh
 . "$here/lib/common.sh"
 kit_init "$env_file"
-HELPER="ghcr.io/antervel/contingencia/imap:$TAG"
+HELPER=$(kit_helper_image)
 
 main() {
 echo "Installation check of the Contingency Mail Appliance"

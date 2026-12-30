@@ -1,0 +1,6 @@
+21:09:33 upgrade of "contingency" from release 0.1.0 to release 0.3.0 (kit /opt/contingency-0.3.0)
+21:09:33 step 2: readiness (preflight.sh --upgrade)
+FAIL    release: release 0.3.0 can be installed over 0.2.0 or later; this appliance runs 0.1.0
+        -> upgrade to release 0.2.0 first (its release notes), then to 0.3.0
+21:09:34 REFUSED: the readiness check found a FAIL (above)
+21:09:34 nothing was changed

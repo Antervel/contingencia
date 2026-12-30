@@ -49,7 +49,10 @@ TAG=${CONTINGENCY_TAG:-$(env_value CONTINGENCY_TAG)}
 if [ -z "$PROJECT" ] || [ -z "$TAG" ]; then
     echo "check-space: COMPOSE_PROJECT_NAME or CONTINGENCY_TAG is not set" >&2; exit 3
 fi
-HELPER_IMAGE="ghcr.io/antervel/contingencia/imap:$TAG"
+# The helper's image: the one the imap container runs (E5-09: a release pins
+# its images by digest), else the tag.
+HELPER_IMAGE=$(docker inspect -f '{{.Config.Image}}' "$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" --filter label=com.docker.compose.service=imap | head -n 1)" 2>/dev/null)
+[ -n "$HELPER_IMAGE" ] || HELPER_IMAGE="ghcr.io/antervel/contingencia/imap:$TAG"
 
 WORST=0
 for v in config dkim-keys mail queue webmail-db; do

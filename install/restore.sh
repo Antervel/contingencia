@@ -25,6 +25,10 @@
 #                          configured (a newer one is always refused)
 #   --allow-state-mismatch restore a queue without the configuration it was
 #                          taken with (refused otherwise: see below)
+#   --replace-queued       restore the queue over one that still holds
+#                          messages (refused otherwise: see below); they are in
+#                          the safety copy. A rollback of a release whose
+#                          Postfix differs needs it (rollback.sh, E5-09)
 #   --verify-only          check the backup (checksums of the archives and of
 #                          every file in them) and stop
 #   --no-start             restore, but do not start the appliance
@@ -61,6 +65,7 @@ TARGET=clean
 REPLACE=0
 SAFETY_DIR=./restore-safety
 ALLOW_VERSION=0
+REPLACE_QUEUED=0
 ALLOW_STATE=0
 VERIFY_ONLY=0
 NO_START=0
@@ -83,6 +88,7 @@ while [ "$#" -gt 0 ]; do
         --safety-dir) SAFETY_DIR="${2:?}"; shift 2 ;;
         --allow-version-mismatch) ALLOW_VERSION=1; shift ;;
         --allow-state-mismatch) ALLOW_STATE=1; shift ;;
+        --replace-queued) REPLACE_QUEUED=1; shift ;;
         --verify-only) VERIFY_ONLY=1; shift ;;
         --no-start) NO_START=1; shift ;;
         --env) ENV_FILE="${2:?}"; shift 2 ;;
@@ -110,7 +116,6 @@ PROJECT=${COMPOSE_PROJECT_NAME:-$(env_value COMPOSE_PROJECT_NAME)}
 TAG=${CONTINGENCY_TAG:-$(env_value CONTINGENCY_TAG)}
 [ -n "$PROJECT" ] || die "COMPOSE_PROJECT_NAME is not set in $ENV_FILE"
 [ -n "$TAG" ] || die "CONTINGENCY_TAG is not set in $ENV_FILE"
-HELPER_IMAGE="ghcr.io/antervel/contingencia/imap:$TAG"
 if [ -n "$COMPOSE_YAML" ]; then
     COMPOSE="docker compose --env-file $ENV_FILE -f $COMPOSE_YAML"
 elif [ -n "${COMPOSE_FILE:-}" ]; then
@@ -118,6 +123,11 @@ elif [ -n "${COMPOSE_FILE:-}" ]; then
 else
     COMPOSE="docker compose --env-file $ENV_FILE -f compose.release.yaml"
 fi
+# The helper's image (E5-09: a release pins its images by digest): the one the
+# imap container runs, else the definition's, else the tag.
+HELPER_IMAGE=$(docker inspect -f '{{.Config.Image}}' "$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" --filter label=com.docker.compose.service=imap | head -n 1)" 2>/dev/null)
+[ -n "$HELPER_IMAGE" ] || HELPER_IMAGE=$($COMPOSE config --images 2>/dev/null | grep '/imap[:@]' | head -n 1)
+[ -n "$HELPER_IMAGE" ] || HELPER_IMAGE="ghcr.io/antervel/contingencia/imap:$TAG"
 
 volume_of() {
     case "$1" in
@@ -264,7 +274,9 @@ if [ -n "$OCCUPIED" ] || [ "$RUNNING" != 0 ]; then
 fi
 if has queue; then
     n=$(queue_messages "$(volume_of queue)")
-    if [ "$n" != 0 ]; then
+    if [ "$n" != 0 ] && [ "$REPLACE_QUEUED" = 1 ]; then
+        say "WARNING: the queue on this host holds $n message files; they are replaced by the backup's (--replace-queued; the safety copy keeps them)"
+    elif [ "$n" != 0 ]; then
         die "the queue on this host still holds $n message files: restoring the backup's queue could deliver the same messages twice. Let them be delivered (or move them away by hand) first"
     fi
     if ! has config && [ "$ALLOW_STATE" = 0 ]; then

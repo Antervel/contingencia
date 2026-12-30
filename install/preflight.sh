@@ -22,7 +22,11 @@
 #                         DNS, reverse DNS, outgoing port 25, the registry)
 #   --disk-gb N           the disk planned for the volumes (docs/SIZING.md):
 #                         warn if Docker's storage has less free
-#   --bundle DIR          the offline bundle (E5-09) instead of the registry
+#   --bundle BUNDLE       the offline bundle (E5-09: the bundle file or the
+#                         folder it was unpacked into) instead of the registry
+#   --upgrade             the host runs an earlier release, and this kit is the
+#                         new one (upgrade.sh): check that the upgrade from the
+#                         installed release (CONTINGENCY_TAG) is supported
 #   --only-config         check the settings file only (E5-01)
 #
 # Run it as the user that will install (root, or a user in the docker group
@@ -43,6 +47,7 @@ outside=1
 disk_gb=""
 bundle=""
 only_config=0
+upgrade=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --env) env_file=${2:?--env needs a file}; shift 2 ;;
@@ -52,7 +57,8 @@ while [ "$#" -gt 0 ]; do
         --disk-gb) disk_gb=${2:?}; shift 2 ;;
         --bundle) bundle=${2:?}; shift 2 ;;
         --only-config) only_config=1; shift ;;
-        -h|--help) sed -n '3,36p' "$0"; exit 0 ;;
+        --upgrade) upgrade=1; shift ;;
+        -h|--help) sed -n '3,40p' "$0"; exit 0 ;;
         *) echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
     esac
 done
@@ -246,6 +252,26 @@ fi
 
 # ---- 4. settings, certificate ------------------------------------------------
 settings
+
+# ---- the release of this kit (E5-09) ------------------------------------------
+release=$(kit_release)
+if [ -n "$release" ]; then
+    echo "== Release (this kit: $release)"
+    min=$(sed -n 's/^upgrade_from_min=//p' "$KIT_DIR/release-manifest.txt" | head -n 1)
+    if [ "$upgrade" = 0 ] && [ "$TAG" = "$release" ]; then
+        say PASS "release: CONTINGENCY_TAG=$TAG is this kit's release"
+    elif [ "$upgrade" = 0 ]; then
+        say FAIL "release: CONTINGENCY_TAG=$TAG, but this kit is release $release" "a new installation: set CONTINGENCY_TAG=$release; an installed appliance: use install/upgrade.sh of this kit"
+    elif [ "$TAG" = "$release" ]; then
+        say FAIL "release: the appliance is already at release $release" "nothing to upgrade"
+    elif version_ge "$TAG" "$release"; then
+        say FAIL "release: the installed release $TAG is newer than this kit's $release" "a downgrade is a rollback (docs/UPGRADE.md), not an upgrade"
+    elif [ -n "$min" ] && ! version_ge "$TAG" "$min"; then
+        say FAIL "release: release $release can be installed over $min or later; this appliance runs $TAG" "upgrade to release $min first (its release notes), then to $release"
+    else
+        say PASS "release: the upgrade from $TAG to $release is supported (from ${min:-any} on)"
+    fi
+fi
 cert=$(env_value CONTINGENCY_TLS_CERT)
 if [ -r "$cert" ] && have openssl; then
     echo "== Certificate ($cert)"
@@ -261,7 +287,13 @@ fi
 # ---- 5. images ---------------------------------------------------------------
 if [ "$docker_ok" = 1 ] && [ -n "$TAG" ]; then
     echo "== Images (release $TAG)"
-    if [ -n "$bundle" ]; then
+    if [ -n "$bundle" ] && { [ -f "$bundle" ] || [ -r "$bundle/images/BUNDLE.txt" ]; }; then
+        if out=$(sh "$here/bundle/load-bundle.sh" --check "$bundle" 2>&1); then
+            say PASS "bundle: $(printf '%s\n' "$out" | grep '^release ' | head -n 1); every file matches its checksum"
+        else
+            say FAIL "bundle: $(printf '%s\n' "$out" | grep REFUSED | head -n 1)" "copy the bundle again"
+        fi
+    elif [ -n "$bundle" ]; then
         if [ ! -r "$bundle/SHA256SUMS" ]; then
             say FAIL "bundle: $bundle/SHA256SUMS is missing" "copy the whole offline bundle (E5-09)"
         elif (cd "$bundle" && sha256sum -c --quiet SHA256SUMS >/dev/null 2>&1); then

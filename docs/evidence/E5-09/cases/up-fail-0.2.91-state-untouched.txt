@@ -1,0 +1,17 @@
+# State file of the Contingency Mail Appliance (Epic 4, admin service, ticket E4-02).
+#
+# Plain text source of truth of the appliance (technical.md section 4.3).
+# Canonical form (ticket E4-02, part 3): comments are not preserved, this file is
+# rewritten in this fixed form on every change. Schema version: 1.
+
+schema_version = 1
+public_hostname = "backup.client.test"
+main = "main"
+l_name = "copies.invalid"
+queue_lifetime_days = 100
+accept_any_recipient = true
+dkim_selector = "backup"
+submission_rate_limit = 1
+
+[admin]
+password_hash = "(redacted hash)"

@@ -1,0 +1,176 @@
+=== A. a scenario fails on purpose
+== release-test 0.1.0: the release's definition (every image by digest) in place of the repository's
+    image: ${CONTINGENCY_IMAGE_MIRROR:-127.0.0.1:5000}/antervel/contingencia/admin@sha256:ef5d44c09d09b83992d99f8cffbed92b12eaccbc9259277f7e1eb692991330a3
+    image: ${CONTINGENCY_IMAGE_MIRROR:-127.0.0.1:5000}/antervel/contingencia/imap@sha256:b58f87e557a33276e7569637136953ad7bb5cb70eba4008fb98991b6b3192a60
+    image: ${CONTINGENCY_IMAGE_MIRROR:-127.0.0.1:5000}/antervel/contingencia/dkim@sha256:9494f937fb513981f28e62471a583d14f18f89950c6d227c64c44159e1763037
+    image: ${CONTINGENCY_IMAGE_MIRROR:-127.0.0.1:5000}/antervel/contingencia/mta@sha256:6343a331fd91aa67192aa8c6d692f9047d01dc73a2f109b0698f7edf9e4680d4
+    image: ${CONTINGENCY_IMAGE_MIRROR:-docker.io}/roundcube/roundcubemail@sha256:d01beeb44975aa3b27fedc03f8d5f1cfec6d0f702d565f5ca9692c59a1a99152
+== release-test 0.1.0: start the release's images with the test overlay
+== release-test 0.1.0: every service runs the manifest's digest
+  admin: sha256:ef5d44c09d09b83992d99f8cffbed92b12eaccbc9259277f7e1eb692991330a3
+  dkim: sha256:9494f937fb513981f28e62471a583d14f18f89950c6d227c64c44159e1763037
+  imap: sha256:b58f87e557a33276e7569637136953ad7bb5cb70eba4008fb98991b6b3192a60
+  mta: sha256:6343a331fd91aa67192aa8c6d692f9047d01dc73a2f109b0698f7edf9e4680d4
+  webmail: sha256:d01beeb44975aa3b27fedc03f8d5f1cfec6d0f702d565f5ca9692c59a1a99152
+== release-test 0.1.0: the scenario suite
+stack: compose.release.yaml:compose.test-overlay.yaml
+
+--- scenario 99: 99_release_gate_demo.sh ---
+--- 99 (E5-09): a failing scenario, on purpose
+FAIL: 99 (E5-09): this scenario fails on purpose
+
+================ SCENARIO SUITE SUMMARY ================
+RESULT: 1 SCENARIO(S) FAILED:
+  - scenario-99
+=======================================================
+FAILED: the scenario suite
+DEMO A: the test stage failed
+DEMO A: REFUSED, no release file was made
+=== B. the same without the failing scenario
+== release-test 0.1.0: the release's definition (every image by digest) in place of the repository's
+    image: ${CONTINGENCY_IMAGE_MIRROR:-127.0.0.1:5000}/antervel/contingencia/admin@sha256:ef5d44c09d09b83992d99f8cffbed92b12eaccbc9259277f7e1eb692991330a3
+    image: ${CONTINGENCY_IMAGE_MIRROR:-127.0.0.1:5000}/antervel/contingencia/imap@sha256:b58f87e557a33276e7569637136953ad7bb5cb70eba4008fb98991b6b3192a60
+    image: ${CONTINGENCY_IMAGE_MIRROR:-127.0.0.1:5000}/antervel/contingencia/dkim@sha256:9494f937fb513981f28e62471a583d14f18f89950c6d227c64c44159e1763037
+    image: ${CONTINGENCY_IMAGE_MIRROR:-127.0.0.1:5000}/antervel/contingencia/mta@sha256:6343a331fd91aa67192aa8c6d692f9047d01dc73a2f109b0698f7edf9e4680d4
+    image: ${CONTINGENCY_IMAGE_MIRROR:-docker.io}/roundcube/roundcubemail@sha256:d01beeb44975aa3b27fedc03f8d5f1cfec6d0f702d565f5ca9692c59a1a99152
+== release-test 0.1.0: start the release's images with the test overlay
+== release-test 0.1.0: every service runs the manifest's digest
+  admin: sha256:ef5d44c09d09b83992d99f8cffbed92b12eaccbc9259277f7e1eb692991330a3
+  dkim: sha256:9494f937fb513981f28e62471a583d14f18f89950c6d227c64c44159e1763037
+  imap: sha256:b58f87e557a33276e7569637136953ad7bb5cb70eba4008fb98991b6b3192a60
+  mta: sha256:6343a331fd91aa67192aa8c6d692f9047d01dc73a2f109b0698f7edf9e4680d4
+  webmail: sha256:d01beeb44975aa3b27fedc03f8d5f1cfec6d0f702d565f5ca9692c59a1a99152
+== release-test 0.1.0: the scenario suite
+stack: compose.release.yaml:compose.test-overlay.yaml
+
+--- scenario 21: 21_dkim_signing_policy.sh ---
+--- 21 (E2-06): unconfigured sender domain -> no signature, delivered unsigned
+PASS: 21 (E2-06): unconfigured-domain message delivered to sink
+PASS: 21 (E2-06): no DKIM-Signature added for unconfigured domain
+--- 21 (E2-06): From header domain differs from envelope sender -> signed with From domain
+PASS: 21 (E2-06): From-header message delivered to sink
+PASS: 21 (E2-06): From-header message verifies (both verifiers PASS)
+
+================ SCENARIO SUITE SUMMARY ================
+RESULT: ALL SCENARIOS PASSED
+=======================================================
+== release-test 0.1.0: the hardening audit of the release's definition
+Hardening audit of project contingencia-release (2026-12-30T23:23:03Z)
+PASS admin: drops all capabilities
+PASS admin: capabilities = (none)
+PASS admin: no new privileges
+PASS admin: default seccomp and AppArmor profiles kept
+PASS admin: read-only root file system
+PASS admin: writable paths = /tmp
+PASS admin: runs as 9999:9999
+PASS admin: process limit 128
+PASS admin: memory limit 256 MB, no swap beyond it
+PASS admin: mounts as documented (4)
+PASS admin: not privileged
+PASS admin: no host network, process or IPC namespace
+PASS admin: no devices
+PASS admin: networks admin
+PASS admin: publishes only 8080/tcp at 127.0.0.1:8080
+PASS admin: log limit 10m x 5
+PASS admin: restart unless-stopped
+PASS admin: image pinned by digest
+PASS imap: drops all capabilities
+PASS imap: capabilities = CHOWN DAC_OVERRIDE SETGID SETUID SYS_CHROOT
+PASS imap: no new privileges
+PASS imap: default seccomp and AppArmor profiles kept
+PASS imap: read-only root file system
+PASS imap: writable paths = /run/dovecot /tmp /var/lib/dovecot
+PASS imap: starts as root (documented exception)
+PASS imap: process limit 512
+PASS imap: memory limit 512 MB, no swap beyond it
+PASS imap: mounts as documented (2)
+PASS imap: not privileged
+PASS imap: no host network, process or IPC namespace
+PASS imap: no devices
+PASS imap: networks mailbox
+PASS imap: publishes no port
+PASS imap: log limit 10m x 5
+PASS imap: restart unless-stopped
+PASS imap: image pinned by digest
+PASS dkim: drops all capabilities
+PASS dkim: capabilities = CHOWN DAC_READ_SEARCH SETGID SETUID
+PASS dkim: no new privileges
+PASS dkim: default seccomp and AppArmor profiles kept
+PASS dkim: read-only root file system
+PASS dkim: writable paths = /run /tmp /var/spool/rsyslog
+PASS dkim: starts as root (documented exception)
+PASS dkim: process limit 128
+PASS dkim: memory limit 256 MB, no swap beyond it
+PASS dkim: mounts as documented (2)
+PASS dkim: not privileged
+PASS dkim: no host network, process or IPC namespace
+PASS dkim: no devices
+PASS dkim: networks signing
+PASS dkim: publishes no port
+PASS dkim: log limit 10m x 5
+PASS dkim: restart unless-stopped
+PASS dkim: image pinned by digest
+PASS mta: drops all capabilities
+PASS mta: capabilities = CHOWN DAC_OVERRIDE FOWNER SETGID SETUID SYS_CHROOT
+PASS mta: no new privileges
+PASS mta: default seccomp and AppArmor profiles kept
+PASS mta: read-only root file system
+PASS mta: writable paths = /etc/postfix /tmp /var/lib/postfix
+PASS mta: starts as root (documented exception)
+PASS mta: process limit 512
+PASS mta: memory limit 512 MB, no swap beyond it
+PASS mta: mounts as documented (3)
+PASS mta: not privileged
+PASS mta: no host network, process or IPC namespace
+PASS mta: no devices
+PASS mta: networks edge mailbox signing
+PASS mta: publishes only 25/tcp at 127.0.0.1:2525
+PASS mta: log limit 10m x 5
+PASS mta: restart unless-stopped
+PASS mta: image pinned by digest
+PASS webmail: drops all capabilities
+PASS webmail: capabilities = CHOWN SETGID SETUID
+PASS webmail: no new privileges
+PASS webmail: default seccomp and AppArmor profiles kept
+PASS webmail: read-only root file system
+PASS webmail: writable paths = /run /tmp
+PASS webmail: starts as root (documented exception)
+PASS webmail: process limit 256
+PASS webmail: memory limit 512 MB, no swap beyond it
+PASS webmail: mounts as documented (6)
+PASS webmail: not privileged
+PASS webmail: no host network, process or IPC namespace
+PASS webmail: no devices
+PASS webmail: networks mailbox web
+PASS webmail: publishes only 80/tcp at 127.0.0.1:8081
+PASS webmail: log limit 10m x 5
+PASS webmail: restart unless-stopped
+PASS webmail: image pinned by digest
+PASS network mailbox: internal
+PASS network signing: internal
+PASS project: no container other than the five services
+93 checks, 0 failed
+PASS: baseline: the audit passes on the running stack
+PASS: extra capability: FAIL webmail: capabilities are 'CHOWN NET_ADMIN SETGID SETUID', expected 'CHOWN SETGID SETUID'
+PASS: writable root: FAIL dkim: the root file system is writable
+PASS: extra mount: FAIL imap: mounts differ; unexpected: [/extra/README.md|bind|false ] missing: [ ]
+PASS: extra port: FAIL dkim: publishes 8892/tcp=127.0.0.1:18892 (it must publish none)
+PASS: socket in another container: FAIL mta: has the Docker socket (only admin may)
+PASS: privileged: FAIL dkim: runs privileged
+PASS: extra writable path: FAIL admin: writable memory paths are '/tmp /var/tmp', expected '/tmp'
+PASS: webmail on the signing network (E5-05): FAIL webmail: networks are 'mailbox signing web', expected 'mailbox web'
+PASS: unpinned tag: FAIL admin: image '127.0.0.1:5000/antervel/contingencia/admin:latest' is not pinned
+PASS: restored: the audit passes again
+failed cases: 0
+RELEASE TEST PASSED: release 0.1.0
+== the images (linux/amd64)
+  admin sha256:ef5d44c09d09b83992d99f8cffbed92b12eaccbc9259277f7e1eb692991330a3
+  dkim sha256:9494f937fb513981f28e62471a583d14f18f89950c6d227c64c44159e1763037
+  imap sha256:b58f87e557a33276e7569637136953ad7bb5cb70eba4008fb98991b6b3192a60
+  mta sha256:6343a331fd91aa67192aa8c6d692f9047d01dc73a2f109b0698f7edf9e4680d4
+  webmail sha256:d01beeb44975aa3b27fedc03f8d5f1cfec6d0f702d565f5ca9692c59a1a99152 (index sha256:a70c78b630dd451ffad076ffcbc49407edee83615b5dcdfcb99c4b6aefad9afa)
+RELEASE 0.1.0 written to /tmp/pub-B:
+  contingency-0.1.0-kit.tar.gz
+  release-manifest.txt
+DEMO B: RELEASED: SHA256SUMS contingency-0.1.0-kit.tar.gz release-manifest.txt 
+exit 0

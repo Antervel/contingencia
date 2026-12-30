@@ -1,0 +1,6 @@
+21:09:35 upgrade of "contingency" from release 0.1.0 to release 0.2.0 (kit /opt/contingency-0.2.0)
+21:09:35 step 2: readiness (preflight.sh --upgrade)
+PASS    release: the upgrade from 0.1.0 to 0.2.0 is supported (from 0.1.0 on)
+21:09:36 step 3: the backup (newer than 60 minutes, release 0.1.0, every part)
+21:09:36 REFUSED: no complete backup of release 0.1.0 younger than 60 minutes in /backups: take one (--take-backup, or backup.sh), then run this again
+21:09:36 nothing was changed

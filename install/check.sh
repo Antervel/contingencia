@@ -100,7 +100,10 @@ env_value() {
 PROJECT=${COMPOSE_PROJECT_NAME:-$(env_value COMPOSE_PROJECT_NAME)}
 TAG=${CONTINGENCY_TAG:-$(env_value CONTINGENCY_TAG)}
 { [ -n "$PROJECT" ] && [ -n "$TAG" ]; } || unknown "COMPOSE_PROJECT_NAME or CONTINGENCY_TAG is not set in $ENV_FILE"
-HELPER_IMAGE="ghcr.io/antervel/contingencia/imap:$TAG"
+# The helper's image: the one the imap container runs (E5-09: a release pins
+# its images by digest), else the tag.
+HELPER_IMAGE=$(docker inspect -f '{{.Config.Image}}' "$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" --filter label=com.docker.compose.service=imap | head -n 1)" 2>/dev/null)
+[ -n "$HELPER_IMAGE" ] || HELPER_IMAGE="ghcr.io/antervel/contingencia/imap:$TAG"
 SERVICES="admin dkim imap mta webmail"
 NOW=$(date +%s)
 

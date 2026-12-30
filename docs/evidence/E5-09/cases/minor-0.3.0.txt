@@ -1,0 +1,16 @@
+22:28:26 upgrade of "contingency" from release 0.2.0 to release 0.3.0 (kit /opt/contingency-0.3.0)
+22:28:26 step 2: readiness (preflight.sh --upgrade)
+PASS    release: the upgrade from 0.2.0 to 0.3.0 is supported (from 0.2.0 on)
+22:28:28 step 3: taking the backup (backup.sh --dest /backups)
+22:28:47 step 3: the backup (newer than 60 minutes, release 0.2.0, every part)
+22:28:52   backup: /backups/contingency-backup-20261230T222829Z
+22:28:52 step 4: the images of release 0.3.0
+22:29:08   every image of release 0.3.0 is on this host
+22:29:08   the images of release 0.2.0 stay on this host for a rollback:
+22:29:08 step 5: CONTINGENCY_TAG=0.3.0 (the earlier settings: /etc/contingency/.env.before-0.3.0); orderly stop
+22:29:14 step 6: start release 0.3.0: admin first
+22:29:18   admin: [2m2026-12-30T22:28:04.063448Z[0m [32m INFO[0m the state was migrated to the schema of this release [3mfrom[0m[2m=[0m1 [3mto[0m[2m=[0m2 [3msafety_copy[0m[2m=[0m/data/config/migration-safety/schema-1-2026-12-30T22-28-04Z
+22:29:30   every service is healthy: the appliance was stopped for 22 s (port 25 refused connections meanwhile; senders retry)
+22:29:30 step 7: verify-install.sh
+22:29:35 UPGRADED from release 0.2.0 to release 0.3.0 and verified
+22:29:35   keep the backup /backups/contingency-backup-20261230T222829Z, and the images of release 0.2.0, until you are sure; remove the old images then (docs/UPGRADE.md, section 4)

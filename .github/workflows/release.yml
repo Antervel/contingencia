@@ -1,0 +1,176 @@
+name: Release
+
+# A release (ticket E5-09, docs/RELEASE.md): on a tag vX.Y.Z, the images
+# ALREADY built, tested and published for the tagged commit (images.yml) are
+# selected by digest, tested again together, and packaged. Nothing is built
+# here: a release is a promise that these exact images were tested together.
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # 1. The tagged commit has a successful pipeline run and its images exist.
+  gate:
+    name: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      repo: ${{ steps.repo.outputs.name }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: The version (X.Y.Z from the tag)
+        id: version
+        run: |
+          set -euo pipefail
+          v="${GITHUB_REF_NAME#v}"
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag $GITHUB_REF_NAME is not vX.Y.Z"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: The release notes exist (release/notes/X.Y.Z.md)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          test -s "release/notes/$VERSION.md" \
+            || { echo "::error::write release/notes/$VERSION.md (template: release/RELEASE-NOTES.template.md) before tagging"; exit 1; }
+
+      - name: Compute lowercase image repository
+        id: repo
+        run: echo "name=${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - name: The tagged commit passed the pipeline (images.yml, a push to main)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          n=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/images.yml/runs?head_sha=${GITHUB_SHA}&status=success&event=push" --jq '.total_count')
+          [ "$n" -gt 0 ] || { echo "::error::commit ${GITHUB_SHA} has no successful images.yml run on main: release only a commit whose pipeline is green"; exit 1; }
+          echo "successful pipeline runs for ${GITHUB_SHA}: $n"
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772 # v3.4.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: The four images of the commit exist (no rebuild)
+        run: |
+          set -euo pipefail
+          for i in admin dkim imap mta; do
+            docker buildx imagetools inspect "ghcr.io/${{ steps.repo.outputs.name }}/$i:${GITHUB_SHA}" --format '{{json .Manifest.Digest}}' \
+              || { echo "::error::ghcr.io/${{ steps.repo.outputs.name }}/$i:${GITHUB_SHA} is not published"; exit 1; }
+          done
+
+  # 2. The full stage again, against exactly the release's digests.
+  test:
+    name: test
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    env:
+      COMPOSE_FILE: compose.release.yaml:compose.test-overlay.yaml
+      COMPOSE_PROJECT_NAME: contingencia-release
+      # The test overlay's helper services use the dkim image by tag (the
+      # commit's, published with it).
+      CONTINGENCY_TAG: ${{ github.sha }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772 # v3.4.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: The release's definition, by digest (make-release.sh, no bundle)
+        run: |
+          set -euo pipefail
+          sh release/make-release.sh --version "${{ needs.gate.outputs.version }}" --ref "${GITHUB_SHA}" \
+            --source "ghcr.io/${{ needs.gate.outputs.repo }}" --out /tmp/rel --no-bundle
+
+      # The full stage against exactly those digests (release/release-test.sh:
+      # the stack runs the manifest's digests; the scenario suite; port 25
+      # from the outside; the hardening audit). Any failure fails the release.
+      - name: Test the release (suite, port 25, audit)
+        run: sh release/release-test.sh --release /tmp/rel
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v --remove-orphans || true
+
+  # 3. The release files, published only when both stages above passed.
+  publish:
+    name: publish
+    needs: [gate, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      packages: read
+    env:
+      VERSION: ${{ needs.gate.outputs.version }}
+      # Signing (docs/RELEASE.md, section 6): off until the owner chooses a
+      # method; the repository variable RELEASE_SIGNING names the hook to run.
+      RELEASE_SIGNING: ${{ vars.RELEASE_SIGNING }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772 # v3.4.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Make the release (manifest, kit, bundle, bills of materials, checksums)
+        run: |
+          set -euo pipefail
+          sh release/make-release.sh --version "$VERSION" --ref "${GITHUB_SHA}" \
+            --source "ghcr.io/${{ needs.gate.outputs.repo }}" --notes "release/notes/$VERSION.md" \
+            --out /tmp/release --sbom
+          cd /tmp/release
+          tar -czf "contingency-$VERSION-sbom.tar.gz" sbom
+          sha256sum "contingency-$VERSION-sbom.tar.gz" >> SHA256SUMS
+          cat SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Sign the checksums (the hook; off by default)
+        run: |
+          set -euo pipefail
+          if [ -z "${RELEASE_SIGNING:-}" ]; then
+            echo "signing is off (docs/RELEASE.md, section 6)" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            sh "release/sign-$RELEASE_SIGNING.sh" /tmp/release
+          fi
+
+      - name: Publish the release's files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd /tmp/release
+          files="SHA256SUMS release-manifest.txt contingency-$VERSION-kit.tar.gz contingency-$VERSION.bundle contingency-$VERSION.bundle.sha256 contingency-$VERSION-sbom.tar.gz"
+          if [ -f SHA256SUMS.sig ]; then files="$files SHA256SUMS.sig"; fi
+          # shellcheck disable=SC2086
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "Release $VERSION" \
+            --notes-file "contingency-$VERSION/RELEASE-NOTES.md" $files

@@ -1,0 +1,3 @@
+images/registry-storage.tar: FAILED
+sha256sum: WARNING: 1 computed checksum did NOT match
+REFUSED: a file of the bundle does not match its checksum (above): copy the bundle again

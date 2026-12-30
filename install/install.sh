@@ -6,8 +6,11 @@
 #   --env FILE        settings file (default ./.env); never written
 #   --dry-run         print what each step would do; change nothing
 #   --step            ask before each step (y: run it, s: skip it, q: stop)
-#   --bundle DIR      load the images from the offline bundle (E5-09) instead
-#                     of pulling them from the registry
+#   --bundle BUNDLE   load the images from the release's offline bundle (the
+#                     bundle file, or the folder it was unpacked into:
+#                     install/bundle/load-bundle.sh) instead of pulling them;
+#                     a folder of saved images with SHA256SUMS (a development
+#                     bundle, E5-08) is loaded as it is
 #   --no-password     no initial password: the admin service prints a one-time
 #                     setup code in its log instead (the default is to use
 #                     the file admin-password in the secrets folder if it
@@ -72,12 +75,14 @@ done
 case "$timeout" in ''|*[!0-9]*) echo "--timeout takes seconds" >&2; exit 2 ;; esac
 [ -r "$env_file" ] || { echo "the settings file $env_file cannot be read (see install/.env.example)" >&2; exit 2; }
 env_file=$(cd "$(dirname "$env_file")" && pwd)/$(basename "$env_file")
-[ -z "$bundle" ] || bundle=$(cd "$bundle" && pwd)
+if [ -d "$bundle" ]; then bundle=$(cd "$bundle" && pwd)
+elif [ -f "$bundle" ]; then bundle=$(cd "$(dirname "$bundle")" && pwd)/$(basename "$bundle")
+elif [ -n "$bundle" ]; then echo "no such bundle: $bundle" >&2; exit 2; fi
 
 # shellcheck source=install/lib/common.sh
 . "$here/lib/common.sh"
 kit_init "$env_file"
-HELPER="ghcr.io/antervel/contingencia/imap:$TAG"
+HELPER=$(kit_helper_image)
 
 fail() { echo "FAILED: $1"; echo "Fix it, then run install.sh again: it continues where it stopped."; exit 1; }
 n=0
@@ -207,6 +212,9 @@ if begin "images"; then
     for ref in $(kit_images); do docker image inspect "$ref" >/dev/null 2>&1 || all=0; done
     if [ -n "$bundle" ] && [ "$all" = 1 ]; then
         echo "  every image is present: the bundle is not loaded again"
+    elif [ -n "$bundle" ] && { [ -f "$bundle" ] || [ -r "$bundle/images/BUNDLE.txt" ]; }; then
+        # A release bundle (E5-09): checked, then loaded by digest.
+        run sh "$here/bundle/load-bundle.sh" --env "$env_file" "$bundle" || fail "the bundle was refused (above)"
     elif [ -n "$bundle" ]; then
         (cd "$bundle" && sha256sum -c --quiet SHA256SUMS) || fail "the bundle $bundle does not match its checksums; copy it again"
         for f in "$bundle"/*.tar "$bundle"/*.tar.gz; do

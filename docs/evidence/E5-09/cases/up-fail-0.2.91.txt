@@ -1,0 +1,14 @@
+21:19:13 upgrade of "contingency" from release 0.1.0 to release 0.2.91 (kit /opt/contingency-0.2.91)
+21:19:13 step 2: readiness (preflight.sh --upgrade)
+PASS    release: the upgrade from 0.1.0 to 0.2.91 is supported (from 0.1.0 on)
+21:19:15 step 3: taking the backup (backup.sh --dest /backups)
+21:19:36 step 3: the backup (newer than 60 minutes, release 0.1.0, every part)
+21:19:42   backup: /backups/contingency-backup-20261230T211917Z
+21:19:42 step 4: the images of release 0.2.91
+21:19:47   every image of release 0.2.91 is on this host
+21:19:47   the images of release 0.1.0 stay on this host for a rollback:
+21:19:47 step 5: CONTINGENCY_TAG=0.2.91 (the earlier settings: /etc/contingency/.env.before-0.2.91); orderly stop
+21:19:52 step 6: start release 0.2.91: admin first
+21:21:53 FAILED: admin of release 0.2.91 is not healthy after 120s (its log is in the report; a state migration that failed says so there)
+21:21:53 ROLL BACK (docs/UPGRADE.md, section 3), from the kit of release 0.1.0:
+21:21:53   sh /opt/contingency-0.1.0/install/rollback.sh --env /etc/contingency/.env --from /backups/contingency-backup-20261230T211917Z

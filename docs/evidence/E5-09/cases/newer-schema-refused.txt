@@ -1,0 +1,3 @@
+[2m2026-12-30T21:12:10.306622Z[0m [32m INFO[0m admin service starting [3minternal_domain[0m[2m=[0mcopies.invalid [3mbind[0m[2m=[0m0.0.0.0:8080
+[2m2026-12-30T21:12:10.306816Z[0m [31mERROR[0m the state cannot be used [3merror[0m[2m=[0msettings.toml has schema version 2, newer than this release knows (1): it was written by a newer release. Start that release again, or restore the backup taken before the upgrade (docs/UPGRADE.md, rollback). Nothing was changed
+Error: settings.toml has schema version 2, newer than this release knows (1): it was written by a newer release. Start that release again, or restore the backup taken before the upgrade (docs/UPGRADE.md, rollback). Nothing was changed

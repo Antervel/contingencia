@@ -1,0 +1,35 @@
+Installation check of the Contingency Mail Appliance
+  date:     2026-12-30T21:08:18Z
+  host:     kit-host, Alpine Linux v3.22
+  runtime:  Docker 28.3.3, Compose 2.39.2
+  release:  0.1.0, project contingency
+  images:
+    127.0.0.1:47500/antervel/contingencia/admin@sha256:ef5d44c09d09b83992d99f8cffbed92b12eaccbc9259277f7e1eb692991330a3 fingerprint e3fb7b3a6f4843fe07873a9c98003400c14e7dbce2dd3e50dd1d30dedf17c265
+    127.0.0.1:47500/antervel/contingencia/dkim@sha256:9494f937fb513981f28e62471a583d14f18f89950c6d227c64c44159e1763037 fingerprint 17097152d8a602c7fd7dbc35e9ed9c5bfd8c758ef03ea4ac644e3c47a6de297f
+    127.0.0.1:47500/antervel/contingencia/imap@sha256:b58f87e557a33276e7569637136953ad7bb5cb70eba4008fb98991b6b3192a60 fingerprint 63e1a68e2f846b9510c549919c604a5735d67b6559288b7b7f8c08ab593e0f37
+    127.0.0.1:47500/antervel/contingencia/mta@sha256:6343a331fd91aa67192aa8c6d692f9047d01dc73a2f109b0698f7edf9e4680d4 fingerprint a38844683521816a181fcc75d9aed61e004332df78886215441d8e6bae262d70
+    127.0.0.1:47500/roundcube/roundcubemail@sha256:d01beeb44975aa3b27fedc03f8d5f1cfec6d0f702d565f5ca9692c59a1a99152 fingerprint 47f3dca6cba0a8e6aa4a0bd58b6148f42f3b7d23838e02e8a3f7d9532d418b7f
+== Services
+PASS    admin: running and healthy
+PASS    dkim: running and healthy
+PASS    imap: running and healthy
+PASS    mta: running and healthy
+PASS    webmail: running and healthy
+PASS    hardening audit: 93 checks, 0 failed (rules, published ports and addresses)
+== Mail port and certificate
+PASS    certificate: OK: installed certificate: valid until Dec 30 21:06:03 2027 GMT; OK: served on port 25: valid until Dec 30 21:06:03 2027 GMT
+PASS    port 25 (127.0.0.1:25): STARTTLS with the full chain (2 certificates)
+== Web
+PASS    admin: answers on 127.0.0.1:8080, its state is valid
+PASS    webmail: answers on 127.0.0.1:8081
+INFO    webmail through the terminator: not checked (give --url https://...)
+== Appliance conditions (install/check.sh)
+PASS    check: OK: main: no relay destination configured; queue empty
+== Signing keys
+WARN    signing keys: no enabled domain (add one in the admin interface)
+== Backups
+INFO    backup: not checked (give --backup-dir)
+== Smoke test
+INFO    smoke test: not run (it needs --smoke-mailbox; see --help)
+== Result: 11 passed, 1 warning(s), 0 failure(s)
+THE INSTALLATION WORKS

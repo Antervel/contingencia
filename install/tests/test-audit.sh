@@ -98,12 +98,14 @@ services:
     networks: [web, mailbox, signing]'
 
 image=$(docker inspect --format '{{.Config.Image}}' "$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter label=com.docker.compose.service=admin)")
-docker tag "$image" "${image%:*}:latest"
+# The name without its tag or digest (a release pins by digest: name@sha256:...).
+case $image in *@*) base=${image%@*} ;; *) base=${image%:*} ;; esac
+docker tag "$image" "$base:latest"
 case_break "unpinned tag" admin "admin: image" "
 services:
   admin:
-    image: ${image%:*}:latest"
-docker rmi "${image%:*}:latest" >/dev/null 2>&1
+    image: $base:latest"
+docker rmi "$base:latest" >/dev/null 2>&1
 
 if audit; then
     echo "PASS: restored: the audit passes again"

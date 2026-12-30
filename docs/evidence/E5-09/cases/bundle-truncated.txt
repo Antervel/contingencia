@@ -1,0 +1,1 @@
+REFUSED: /tmp/bd/short.bundle cannot be unpacked (damaged or incomplete): copy it again

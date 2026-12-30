@@ -1,0 +1,18 @@
+21:22:36 upgrade of "contingency" from release 0.1.0 to release 0.2.92 (kit /opt/contingency-0.2.92)
+21:22:36 step 2: readiness (preflight.sh --upgrade)
+PASS    release: the upgrade from 0.1.0 to 0.2.92 is supported (from 0.1.0 on)
+21:22:38 step 3: taking the backup (backup.sh --dest /backups)
+21:22:58 step 3: the backup (newer than 60 minutes, release 0.1.0, every part)
+21:23:04   backup: /backups/contingency-backup-20261230T212240Z
+21:23:04 step 4: the images of release 0.2.92
+21:23:09   every image of release 0.2.92 is on this host
+21:23:09   the images of release 0.1.0 stay on this host for a rollback:
+21:23:09 step 5: CONTINGENCY_TAG=0.2.92 (the earlier settings: /etc/contingency/.env.before-0.2.92); orderly stop
+21:23:12 step 6: start release 0.2.92: admin first
+21:23:15   admin: [2m2026-12-30T21:23:11.463991Z[0m [32m INFO[0m the state was migrated to the schema of this release [3mfrom[0m[2m=[0m1 [3mto[0m[2m=[0m2 [3msafety_copy[0m[2m=[0m/data/config/migration-safety/schema-1-2026-12-30T21-23-11Z
+21:23:29   every service is healthy: the appliance was stopped for 20 s (port 25 refused connections meanwhile; senders retry)
+21:23:29 step 7: verify-install.sh
+FAIL    audit: webmail: 80/tcp is published at 127.0.0.1:8081127.0.0.1:8099, the settings say 127.0.0.1:8081
+21:23:35 FAILED: the verification of release 0.2.92 failed (above)
+21:23:35 ROLL BACK (docs/UPGRADE.md, section 3), from the kit of release 0.1.0:
+21:23:35   sh /opt/contingency-0.1.0/install/rollback.sh --env /etc/contingency/.env --from /backups/contingency-backup-20261230T212240Z

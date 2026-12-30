@@ -58,11 +58,26 @@ kit_init() { # ENV_FILE
     IMAGES="admin dkim imap mta"
 }
 
-# The images of the release (the four built ones at TAG, and the webmail
-# image pinned by digest in the definition).
+# The images of the release, as the definition names them after its
+# variables are filled in (a release pins them by digest, under
+# CONTINGENCY_IMAGE_MIRROR when it is set: E5-09).
 kit_images() {
-    for i in $IMAGES; do echo "ghcr.io/antervel/contingencia/$i:$TAG"; done
-    sed -n 's/^ *image: \(roundcube\/roundcubemail@sha256:[0-9a-f]*\).*/\1/p' "$KIT_DIR/compose.release.yaml"
+    $COMPOSE config --images 2>/dev/null | LC_ALL=C sort -u
+}
+
+# The image of the volume helper (the appliance's imap image): the one the
+# imap container runs, else the definition's.
+kit_helper_image() {
+    h=$(docker inspect -f '{{.Config.Image}}' "$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" --filter label=com.docker.compose.service=imap | head -n 1)" 2>/dev/null)
+    [ -n "$h" ] || h=$(kit_images | grep '/imap[:@]' | head -n 1)
+    [ -n "$h" ] || h="ghcr.io/antervel/contingencia/imap:$TAG"
+    echo "$h"
+}
+
+# The release of the kit (its release-manifest.txt), empty for a development
+# kit.
+kit_release() {
+    sed -n 's/^release=//p' "$KIT_DIR/release-manifest.txt" 2>/dev/null | head -n 1
 }
 
 # The content fingerprint of a local image: a hash of its layer contents (the
@@ -74,4 +89,51 @@ kit_images() {
 image_fingerprint() { # REF
     docker image inspect -f '{{json .RootFS.Layers}} {{json .Config.Entrypoint}} {{json .Config.Cmd}} {{json .Config.User}} {{json .Config.Env}}' "$1" 2>/dev/null \
         | sha256sum | cut -d' ' -f1
+}
+
+# Wait until every service is healthy (or TIMEOUT seconds pass). Prints the
+# first service that is not, and returns 1, on a timeout.
+kit_wait_healthy() { # TIMEOUT SERVICE...
+    limit_s=$1; shift
+    t_end=$(( $(date +%s) + limit_s ))
+    while :; do
+        bad=""
+        for s in "$@"; do
+            c=$($COMPOSE ps -q "$s" 2>/dev/null | head -n 1)
+            h=""; [ -z "$c" ] || h=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$c" 2>/dev/null)
+            [ "$h" = healthy ] || { bad="$s (${h:-not created})"; break; }
+        done
+        [ -n "$bad" ] || return 0
+        [ "$(date +%s)" -lt "$t_end" ] || { KIT_UNHEALTHY=$bad; echo "$bad"; return 1; }
+        sleep 3
+    done
+}
+
+# The services that are not healthy now, with their state, comma-separated
+# (for a failure message when "up" itself fails on a dependency).
+kit_not_healthy() { # SERVICE...
+    out=""
+    for s in "$@"; do
+        c=$($COMPOSE ps -aq "$s" 2>/dev/null | head -n 1)
+        h=""; [ -z "$c" ] || h=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$c" 2>/dev/null)
+        [ "$h" = healthy ] || out="${out:+$out, }$s (${h:-not created})"
+    done
+    echo "$out"
+}
+
+# Set CONTINGENCY_TAG in the settings file, in place (its owner and mode
+# kept); the earlier file is kept as FILE.before-VALUE.
+kit_set_tag() { # VALUE
+    cp -p "$KIT_ENV" "$KIT_ENV.before-$1"
+    sed "s/^\([[:space:]]*CONTINGENCY_TAG[[:space:]]*=\).*/\1$1/" "$KIT_ENV" > "$KIT_ENV.tmp.$$"
+    cat "$KIT_ENV.tmp.$$" > "$KIT_ENV"
+    rm -f "$KIT_ENV.tmp.$$"
+    TAG=$1
+}
+
+# The installation folder of the running appliance (the kit it was started
+# from), read from its admin container; empty if none.
+kit_running_dir() {
+    docker ps -a --filter "label=com.docker.compose.project=$PROJECT" --filter label=com.docker.compose.service=admin \
+        --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null | head -n 1
 }

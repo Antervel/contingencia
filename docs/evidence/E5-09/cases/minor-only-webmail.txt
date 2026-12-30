@@ -1,0 +1,12 @@
+before:
+admin 127.0.0.1:47500/antervel/contingencia/admin@sha256:21920c59d6254157d096eb0b59a40693a187b790483553556a32cd6c25216c12
+dkim 127.0.0.1:47500/antervel/contingencia/dkim@sha256:98a94ad5c16b7a66bf25589ad779a9405b958dfca0bc205de8045dd5280d3eac
+imap 127.0.0.1:47500/antervel/contingencia/imap@sha256:11f04457bb584ff7623326241f37958f10e349fea8ab04d4cec57322c8523d46
+mta 127.0.0.1:47500/antervel/contingencia/mta@sha256:edc5a5cba6f678aa1b28c6a4fdc1c918658a7d2b171b1fa873218c16bab0b86e
+webmail 127.0.0.1:47500/roundcube/roundcubemail@sha256:d01beeb44975aa3b27fedc03f8d5f1cfec6d0f702d565f5ca9692c59a1a99152
+after:
+admin 127.0.0.1:47500/antervel/contingencia/admin@sha256:21920c59d6254157d096eb0b59a40693a187b790483553556a32cd6c25216c12
+dkim 127.0.0.1:47500/antervel/contingencia/dkim@sha256:98a94ad5c16b7a66bf25589ad779a9405b958dfca0bc205de8045dd5280d3eac
+imap 127.0.0.1:47500/antervel/contingencia/imap@sha256:11f04457bb584ff7623326241f37958f10e349fea8ab04d4cec57322c8523d46
+mta 127.0.0.1:47500/antervel/contingencia/mta@sha256:edc5a5cba6f678aa1b28c6a4fdc1c918658a7d2b171b1fa873218c16bab0b86e
+webmail 127.0.0.1:47500/roundcube/roundcubemail@sha256:0b5f9c9a3e4dcdf50602644e28831bda512fc08bacd3101a2b320234259b6cbc

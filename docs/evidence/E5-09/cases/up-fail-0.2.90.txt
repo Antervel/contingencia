@@ -1,0 +1,15 @@
+21:16:17 upgrade of "contingency" from release 0.1.0 to release 0.2.90 (kit /opt/contingency-0.2.90)
+21:16:17 step 2: readiness (preflight.sh --upgrade)
+PASS    release: the upgrade from 0.1.0 to 0.2.90 is supported (from 0.1.0 on)
+21:16:18 step 3: taking the backup (backup.sh --dest /backups)
+21:16:40 step 3: the backup (newer than 60 minutes, release 0.1.0, every part)
+21:16:43   backup: /backups/contingency-backup-20261230T211620Z
+21:16:43 step 4: the images of release 0.2.90
+21:16:48   every image of release 0.2.90 is on this host
+21:16:48   the images of release 0.1.0 stay on this host for a rollback:
+21:16:48 step 5: CONTINGENCY_TAG=0.2.90 (the earlier settings: /etc/contingency/.env.before-0.2.90); orderly stop
+21:16:52 step 6: start release 0.2.90: admin first
+21:16:56   admin: [2m2026-12-30T21:16:53.174377Z[0m [32m INFO[0m the state was migrated to the schema of this release [3mfrom[0m[2m=[0m1 [3mto[0m[2m=[0m2 [3msafety_copy[0m[2m=[0m/data/config/migration-safety/schema-1-2026-12-30T21-16-53Z
+21:18:29 FAILED: the services of release 0.2.90 do not start; not healthy: mta (unhealthy), webmail (created)
+21:18:29 ROLL BACK (docs/UPGRADE.md, section 3), from the kit of release 0.1.0:
+21:18:29   sh /opt/contingency-0.1.0/install/rollback.sh --env /etc/contingency/.env --from /backups/contingency-backup-20261230T211620Z

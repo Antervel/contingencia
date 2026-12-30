@@ -265,6 +265,13 @@ async fn main() -> Result<()> {
         std::process::exit(healthcheck());
     }
 
+    // `admin schema-version`: the state schema this build reads and writes
+    // (the release manifest records it, ticket E5-09).
+    if env::args().nth(1).as_deref() == Some("schema-version") {
+        println!("{}", state::SCHEMA_VERSION);
+        return Ok(());
+    }
+
     let config = Config::from_env()?;
 
     // `admin set-admin-password`: set the administrator's password from
@@ -289,6 +296,25 @@ async fn main() -> Result<()> {
         bind = %config.bind,
         "admin service starting"
     );
+
+    // The state schema (ticket E5-09): an older state is migrated (after its
+    // safety copy), a newer one refused, before anything reads it.
+    match state::migrate::migrate_at_start(
+        &PathBuf::from(&config.data_dir),
+        &apply::journal::now_rfc3339(),
+    ) {
+        Ok(Some(done)) => info!(
+            from = done.from,
+            to = done.to,
+            safety_copy = %done.safety_copy.display(),
+            "the state was migrated to the schema of this release"
+        ),
+        Ok(None) => {}
+        Err(e) => {
+            tracing::error!(error = %e, "the state cannot be used");
+            return Err(anyhow::anyhow!(e));
+        }
+    }
 
     // The initial administrator from a secret file (ticket E4-11): the
     // setup page is then never offered. The release stack always names the

@@ -100,7 +100,6 @@ TAG=${CONTINGENCY_TAG:-$(env_value CONTINGENCY_TAG)}
 [ -n "$TAG" ] || die "CONTINGENCY_TAG is not set in $ENV_FILE"
 # The helper that reads and writes the volumes: the appliance's own imap image
 # (GNU tar, coreutils), so a backup needs nothing that is not installed.
-HELPER_IMAGE="ghcr.io/antervel/contingencia/imap:$TAG"
 
 if [ -n "$COMPOSE_YAML" ]; then
     COMPOSE="docker compose --env-file $ENV_FILE -f $COMPOSE_YAML"
@@ -109,6 +108,11 @@ elif [ -n "${COMPOSE_FILE:-}" ]; then
 else
     COMPOSE="docker compose --env-file $ENV_FILE -f compose.release.yaml"
 fi
+# The helper's image (E5-09: a release pins its images by digest): the one the
+# imap container runs, else the definition's, else the tag.
+HELPER_IMAGE=$(docker inspect -f '{{.Config.Image}}' "$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" --filter label=com.docker.compose.service=imap | head -n 1)" 2>/dev/null)
+[ -n "$HELPER_IMAGE" ] || HELPER_IMAGE=$($COMPOSE config --images 2>/dev/null | grep '/imap[:@]' | head -n 1)
+[ -n "$HELPER_IMAGE" ] || HELPER_IMAGE="ghcr.io/antervel/contingencia/imap:$TAG"
 
 volume_of() {
     case "$1" in

@@ -1,0 +1,1 @@
+run between1: accepted 22, refused attempts 0, refusal window 0.0 s, copies in the mailbox 22, missing 0, duplicated 0, unexpected 0

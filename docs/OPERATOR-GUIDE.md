@@ -323,13 +323,17 @@ down` keeps them. **Never run `docker compose down -v`** (or `docker volume
 rm`/`prune` on them): it deletes the mailboxes, the queue, the keys and the
 state, with no confirmation.
 
-## 13. Upgrading admin
+## 13. Upgrading (technical person)
 
-Set the new pinned image version (`CONTINGENCY_TAG` in the release stack), then
-`docker compose -f compose.release.yaml pull admin && docker compose -f
-compose.release.yaml up -d admin`. The state, keys and mail are preserved;
-sessions are lost (log in again). Afterwards check the Status page: "No
-problems found".
+An upgrade is always to a whole **release** (`docs/RELEASE.md`), with the new
+release's kit: `install/upgrade.sh`, after a backup. The procedure, and the
+rollback with `install/rollback.sh` from the earlier release's kit:
+`docs/UPGRADE.md`. Do not change `CONTINGENCY_TAG` or the images by hand: a
+release pins every image by digest, and the scripts check the upgrade path,
+the backup and the result. The state, the keys and the mail are kept; if the
+state schema changes, admin migrates it at its first start, after a safety
+copy. Sessions are lost (log in again). Afterwards check the Status page:
+"No problems found".
 
 ## 14. Security notes
 

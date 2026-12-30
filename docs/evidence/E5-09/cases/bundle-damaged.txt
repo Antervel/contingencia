@@ -1,0 +1,1 @@
+REFUSED: /tmp/bd/contingency-0.1.0.bundle does not match its checksum in /tmp/bd/contingency-0.1.0.bundle.sha256: copy it again

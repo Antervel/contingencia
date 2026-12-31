@@ -48,8 +48,16 @@ jobs:
       - name: Rust linter with warnings treated as errors
         run: cargo clippy --all-targets -- -D warnings
 
+      # A failing test and its message also become annotations (readable on
+      # the run's page and through the API without the full log).
       - name: Rust unit tests
-        run: cargo test
+        run: |
+          set -o pipefail
+          cargo test 2>&1 | tee "$RUNNER_TEMP/test.log" || {
+            grep -E "^test .* FAILED$|panicked at|^  (left|right):|assertion" "$RUNNER_TEMP/test.log" \
+              | head -n 20 | sed 's/^/::error::/'
+            exit 1
+          }
 
       # Drift guard (ticket E4-04, step 7): the reference test compares the
       # renderer output against the files under reference/generated/ and

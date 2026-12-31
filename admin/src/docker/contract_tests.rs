@@ -56,6 +56,10 @@ mod tests {
         if !control.connected().await {
             return;
         }
+        // A daemon without the stack (a CI runner) also skips.
+        if !matches!(control.inspect(Service::Mta).await, Ok(info) if info.running) {
+            return;
+        }
         contract_basic(&mut control).await;
     }
 }

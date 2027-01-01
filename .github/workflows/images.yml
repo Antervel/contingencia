@@ -306,11 +306,16 @@ jobs:
       - name: Hardening audit of the production definition
         run: |
           set -eu
-          docker compose down --remove-orphans
+          # --profile test: the overlay's test services (dns, verify) go too.
+          docker compose --profile test down --remove-orphans
           docker compose -f compose.release.yaml up -d --wait
-          sh install/audit-hardening.sh --project "$COMPOSE_PROJECT_NAME" --env install/test.env
+          # A failed check also becomes an annotation.
+          sh install/audit-hardening.sh --project "$COMPOSE_PROJECT_NAME" --env install/test.env \
+            > "$RUNNER_TEMP/audit.txt" 2>&1 || { cat "$RUNNER_TEMP/audit.txt"; grep -E '^(FAIL|UNKNOWN)' "$RUNNER_TEMP/audit.txt" | head -n 10 | sed 's/^/::error::audit: /'; exit 1; }
+          cat "$RUNNER_TEMP/audit.txt"
           COMPOSE="docker compose -f compose.release.yaml" PROJECT="$COMPOSE_PROJECT_NAME" \
-            sh install/tests/test-audit.sh
+            sh install/tests/test-audit.sh > "$RUNNER_TEMP/test-audit.txt" 2>&1 || { cat "$RUNNER_TEMP/test-audit.txt"; grep -E '^FAIL' "$RUNNER_TEMP/test-audit.txt" | head -n 10 | sed 's/^/::error::test-audit: /'; exit 1; }
+          cat "$RUNNER_TEMP/test-audit.txt"
 
       - name: Collect diagnostics on failure
         if: failure()
@@ -342,7 +347,7 @@ jobs:
 
       - name: Stop the stack
         if: always()
-        run: docker compose down -v --remove-orphans || true
+        run: docker compose --profile test down -v --remove-orphans || true
 
   # Bill of materials and vulnerability scan (ticket E5-03, step 12): one SPDX
   # file and one findings list per image, kept as a pipeline artifact.

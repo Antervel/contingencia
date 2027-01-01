@@ -7,7 +7,7 @@ their sections here.
 
 ### 1. Toolchain and dependencies (ticket E4-01, steps 1-2)
 
-- Rust toolchain pinned: **1.85.0** (rustup default and `rust-version = "1.85.0"` in
+- Rust toolchain pinned: **1.85.0** (raised to 1.88.0 in E5-09: docs/FINDINGS-E5.md, F10) (rustup default and `rust-version = "1.85.0"` in
   `admin/Cargo.toml`; build image `rust:1.85-slim`, final image `debian:trixie-slim`,
   the Debian release recorded in Epic 1). Toolchain version recorded here per ticket
   E4-01 requirement.

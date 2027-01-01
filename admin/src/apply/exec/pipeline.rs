@@ -818,7 +818,7 @@ impl Executor {
             };
             if !old_set.files.iter().any(|f| f.path == relative) {
                 if let Err(e) = fs::remove_file(&path) {
-                    rollback_failures.push((format!("remove:{}", relative), format!("{e:?}")));
+                    rollback_failures.push((format!("remove:{relative}"), format!("{e:?}")));
                 }
             }
         }
@@ -1635,7 +1635,7 @@ mod tests_matrix {
         );
 
         for n in 0..call_count {
-            let dir = std::env::temp_dir().join(format!("exec-matrix-{}", n));
+            let dir = std::env::temp_dir().join(format!("exec-matrix-{n}"));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).unwrap();
             let old = setup_volume(&dir);

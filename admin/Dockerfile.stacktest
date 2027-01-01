@@ -6,7 +6,7 @@
 # `config` and `dkim-keys` volumes as the admin service, as the same user
 # (uid/gid 9999), so the files get the owner and modes the services will see
 # from the real admin.
-FROM rust:1.85-slim AS build
+FROM rust:1.88-slim AS build
 
 WORKDIR /src/admin
 

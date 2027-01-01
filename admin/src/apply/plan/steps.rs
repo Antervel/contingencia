@@ -82,7 +82,7 @@ pub fn build_plan(change_set: &ChangeSet) -> Plan {
         let direction = direction_of(change);
         for file in files_for_change(change) {
             let step = Step {
-                name: format!("write:{}", file),
+                name: format!("write:{file}"),
                 target: Target::FileStore(file.to_string()),
                 action: Action::WriteGeneratedFiles,
                 data: file.to_string(),
@@ -97,7 +97,7 @@ pub fn build_plan(change_set: &ChangeSet) -> Plan {
         match change {
             Change::DomainAdded { domain } => {
                 let step = Step {
-                    name: format!("create-key:{}", domain),
+                    name: format!("create-key:{domain}"),
                     target: Target::KeysVolume,
                     action: Action::CreateKey,
                     data: domain.clone(),
@@ -106,7 +106,7 @@ pub fn build_plan(change_set: &ChangeSet) -> Plan {
             }
             Change::DomainRemoved { domain } => {
                 let step = Step {
-                    name: format!("delete-key:{}", domain),
+                    name: format!("delete-key:{domain}"),
                     target: Target::KeysVolume,
                     action: Action::DeleteKey,
                     data: domain.clone(),
@@ -120,9 +120,9 @@ pub fn build_plan(change_set: &ChangeSet) -> Plan {
     // 3. The mail-data deletion steps: one per removed mailbox.
     for change in &change_set.changes {
         if let Change::MailboxRemoved { domain, local_part } = change {
-            let data = format!("{}:{}", domain, local_part);
+            let data = format!("{domain}:{local_part}");
             let step = Step {
-                name: format!("delete-mailbox-data:{}", data),
+                name: format!("delete-mailbox-data:{data}"),
                 target: Target::Container(Service::Imap),
                 action: Action::DeleteMailboxData,
                 data,

@@ -14,10 +14,7 @@ fn lock() -> &'static Mutex<()> {
 /// The lock is global: a second apply waits (up to the limit)
 /// and is then refused as busy.
 pub async fn acquire(timeout: Duration) -> Option<MutexGuard<'static, ()>> {
-    match tokio::time::timeout(timeout, lock().lock()).await {
-        Ok(guard) => Some(guard),
-        Err(_) => None,
-    }
+    (tokio::time::timeout(timeout, lock().lock()).await).ok()
 }
 
 /// Whether an apply holds the lock now (the pages say so instead of

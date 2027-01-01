@@ -1,0 +1,41 @@
+# cargo-deny policy (dependency check of the CI fast stage, ticket E4-01;
+# admin/DEPENDENCIES.md). `cargo deny check` from admin/.
+
+[graph]
+# The appliance runs on Linux x86-64 only.
+targets = ["x86_64-unknown-linux-gnu"]
+
+[advisories]
+# Every known vulnerability and unmaintained notice fails the check; an
+# exception needs an entry here with the advisory ID and the reason.
+ignore = []
+
+[licenses]
+# Permissive licenses only (the licenses of the dependencies in use). A
+# crate offering a choice passes when one of them is listed.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.9
+
+[licenses.private]
+# The admin crate itself (publish = false) is not licensed to others.
+ignore = true
+
+[bans]
+# Two versions of one crate are reported, not refused.
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

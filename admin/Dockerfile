@@ -1,12 +1,12 @@
 # admin container: Rust admin service (Epic 4, ticket E4-01).
 #
 # Multi-stage build (ticket E4-01, technical.md section 4):
-#   - build stage: pinned Rust toolchain image (rust:1.85-slim, toolchain version
+#   - build stage: pinned Rust toolchain image (rust:1.88-slim, toolchain version
 #     recorded in docs/FINDINGS-E4.md), compiles the binary from the committed
 #     Cargo.lock only;
 #   - final stage: small Debian image carrying the binary, the templates and the
 #     static files, and nothing else (no compiler, no source, no Rust libraries).
-FROM rust:1.85-slim AS build
+FROM rust:1.88-slim AS build
 
 WORKDIR /src
 

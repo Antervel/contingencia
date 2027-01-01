@@ -37,5 +37,6 @@ The pages load only these two files, from the service itself.
 - The build uses the committed `Cargo.lock`; the image build stage compiles with
   `--locked`.
 - CI runs formatting check, linter with warnings as errors and unit tests (fast
-  stage, ticket E4-01); dependency vulnerability and license checks are added to
-  that stage as decided there.
+  stage, ticket E4-01), and the dependency check: `cargo deny check` with the
+  policy in `admin/deny.toml` (every known vulnerability fails; permissive
+  licenses only, the list there; crates.io only).

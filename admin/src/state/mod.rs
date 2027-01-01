@@ -710,7 +710,7 @@ impl Domain {
                 });
             }
             let key = mailbox.local_part.to_lowercase();
-            if seen_local_parts.iter().any(|s| *s == key) {
+            if seen_local_parts.contains(&key) {
                 return Err(StateError::DuplicateMailbox {
                     mailbox: mailbox.local_part.clone(),
                     domain: self.domain.clone(),
@@ -812,7 +812,7 @@ pub fn write_state_file(path: &Path, contents: &str) -> Result<(), StateError> {
         .and_then(|n| n.to_str())
         .unwrap_or("state")
         .to_string();
-    let backup_path = path.with_file_name(format!("{}.bak", file_name));
+    let backup_path = path.with_file_name(format!("{file_name}.bak"));
     let previous: Option<String> = if path.exists() {
         Some(
             fs::read_to_string(path).map_err(|e| StateError::InvalidStateFile {
@@ -840,7 +840,7 @@ fn write_temp_file(path: &Path, contents: &str) -> Result<PathBuf, StateError> {
         .and_then(|n| n.to_str())
         .unwrap_or("state")
         .to_string();
-    let temp_path = path.with_file_name(format!("{}.tmp", file_name));
+    let temp_path = path.with_file_name(format!("{file_name}.tmp"));
     fs::write(&temp_path, contents).map_err(|e| StateError::InvalidStateFile {
         file: file_label_for(path),
         message: format!(
@@ -1237,7 +1237,7 @@ password_hash = "$6$carol"
 
     #[test]
     fn settings_from_toml_rejects_unknown_field() {
-        let bad = format!("{}\ntypo = 1\n", SETTINGS_TOML);
+        let bad = format!("{SETTINGS_TOML}\ntypo = 1\n");
         assert!(matches!(
             Settings::from_toml(&bad),
             Err(StateError::InvalidStateFile { .. })

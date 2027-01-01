@@ -171,8 +171,7 @@ fn check_order(violations: &mut Vec<String>, description: &str, before: &[usize]
         for a in after {
             if *b > *a {
                 violations.push(format!(
-                    "{description}: the step at position {} comes after the step at position {}",
-                    b, a
+                    "{description}: the step at position {b} comes after the step at position {a}"
                 ));
             }
         }

@@ -1419,6 +1419,21 @@ them back:
   high or critical with a fix; webmail 1.7.6: 77), as E5-03 found for cached
   builds; a release from CI uses its fresh builds. Whether a finding blocks
   a release stays the owner's decision (E5-03, `SCAN_BLOCKING`).
+- **F10 (fixed): the image pipeline had never passed on GitHub**: every run
+  since E4 stopped at its first step (the Rust checks ran at the
+  repository's root, which has no `Cargo.toml`), so no image was ever
+  published from CI and no release could be made. Fixed on the way to the
+  first tag: the job runs in `admin/`; two tests against a real Docker now
+  skip when the stack is not running (a CI runner has Docker but no stack);
+  a failing test becomes an annotation (readable without the log); the
+  dependency check runs for the first time: `admin/deny.toml` (permissive
+  licenses only, every advisory fails) and cargo-deny 0.22.3 as a released
+  binary pinned by checksum. It found four advisories: serde_json (three,
+  fixed by 1.0.158) and ctutils (non-constant-time comparisons, used by the
+  password hashes; fixed from 0.4.4, which needs Rust 1.87). **Owner
+  decision: the Rust toolchain is raised from 1.85 to 1.88.0** (CI, the admin
+  images, `rust-version`); the new lints fixed (format arguments, two
+  idioms, no behaviour change); 285 + 61 + 61 unit tests pass.
 - The upgrade keeps the old release's images on the host (listed in its
   report) and never removes a volume (`minor-volumes-never-removed`: the 5
   volumes through every upgrade and rollback).

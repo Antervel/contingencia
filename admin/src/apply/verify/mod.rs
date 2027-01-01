@@ -378,8 +378,7 @@ async fn verify_structure<C: DockerControl>(
     let expected = signing_domains(new_set);
     if listed != expected {
         return Err(format!(
-            "the signer start-up record lists {:?}, the state requires {:?}",
-            listed, expected
+            "the signer start-up record lists {listed:?}, the state requires {expected:?}"
         ));
     }
     Ok(())

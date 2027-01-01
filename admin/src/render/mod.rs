@@ -168,7 +168,7 @@ pub fn render_virtual_mailboxes(settings: &Settings, mail: &Mail) -> String {
     entries.sort_by(|a, b| a.0.cmp(&b.0));
     let data: Vec<String> = entries
         .iter()
-        .map(|(internal, original)| format!("{} {}", internal, original))
+        .map(|(internal, original)| format!("{internal} {original}"))
         .collect();
     render_with_header(header, &data)
 }
@@ -195,7 +195,7 @@ pub fn render_recipient_bcc(settings: &Settings, mail: &Mail) -> String {
             }
             let original = format!("{}@{}", mailbox.local_part, domain.domain);
             let internal = delivery_name(&mailbox.local_part, &domain.domain, &settings.l_name);
-            exact.push(format!("{} {}", original, internal));
+            exact.push(format!("{original} {internal}"));
         }
     }
     let mut catch_all: Vec<String> = Vec::new();
@@ -259,7 +259,7 @@ pub fn render_sender_login(_settings: &Settings, mail: &Mail) -> String {
     for domain in sorted_enabled_domains(mail) {
         for mailbox in sorted_mailboxes(domain) {
             let address = format!("{}@{}", mailbox.local_part, domain.domain);
-            lines.push(format!("{} {}", address, address));
+            lines.push(format!("{address} {address}"));
         }
     }
     lines.sort();

@@ -1419,6 +1419,10 @@ them back:
   high or critical with a fix; webmail 1.7.6: 77), as E5-03 found for cached
   builds; a release from CI uses its fresh builds. Whether a finding blocks
   a release stays the owner's decision (E5-03, `SCAN_BLOCKING`).
+- **F11: release 0.1.0's scan (CI's fresh builds)**: our four images have
+  no high or critical finding with a fix; the upstream webmail image (1.7.7)
+  has 98. Proposal for the owner (as in E5-03): move the webmail pin to the
+  newest upstream image at each release.
 - **F10 (fixed): the image pipeline had never passed on GitHub**: every run
   since E4 stopped at its first step (the Rust checks ran at the
   repository's root, which has no `Cargo.toml`), so no image was ever
@@ -1433,7 +1437,9 @@ them back:
   password hashes; fixed from 0.4.4, which needs Rust 1.87). **Owner
   decision: the Rust toolchain is raised from 1.85 to 1.88.0** (CI, the admin
   images, `rust-version`); the new lints fixed (format arguments, two
-  idioms, no behaviour change); 285 + 61 + 61 unit tests pass.
+  idioms, no behaviour change); 285 + 61 + 61 unit tests pass. Also the
+  CI audit step stopped the test services without `--profile test` (as
+  `release-test.sh`, F6). The first green run: every job, images published.
 - The upgrade keeps the old release's images on the host (listed in its
   report) and never removes a volume (`minor-volumes-never-removed`: the 5
   volumes through every upgrade and rollback).
@@ -1509,7 +1515,7 @@ calls it (F9).
 |---|---|
 | P9: N → N+1 with a migration, under traffic: data, keys, queue, settings kept, verified; rollback to N verified; no message lost or duplicated but the documented ones | **PASS** on the Docker-in-Docker test host (Alpine); pending: test host (Ubuntu 24.04, Debian 12) |
 | P8 (offline): a clean host with no registry and no internet installs from the bundle and passes verification | **PASS** (`--network none` Docker-in-Docker host); pending: test host |
-| The release workflow creates the release from a tag, refuses when a stage fails, produces the manifest, bundle, checksums, bills of materials and scan | written (`release.yml`, actionlint clean); its test and publish stages run locally on the build host: refused with a failing scenario, released without it. **The real run needs a tag pushed to GitHub: waiting for the owner** |
+| The release workflow creates the release from a tag, refuses when a stage fails, produces the manifest, bundle, checksums, bills of materials and scan | **PASS**: tag `v0.1.0` (commit 3600f6d) made release 0.1.0 on GitHub (gate, test, publish all green): kit, bundle (384 MB) and its `.sha256`, manifest (every image by digest), bills of materials and scan, `SHA256SUMS` (checked after download). The refusal: demonstrated on the build host (a failing scenario, no release file) |
 | The bundle loader refuses a damaged bundle and a mismatched digest | **PASS** |
 | The upgrade script refuses without a recent backup, refuses an unsupported jump, never removes volumes | **PASS** |
 | A state file from a newer schema is refused with a clear message | **PASS** |
